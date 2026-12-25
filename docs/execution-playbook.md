@@ -1,0 +1,199 @@
+# HackFusion — Engineering execution playbook v1.1
+
+Status: execution guide; no implementation verified. Canonical scope and architecture remain in requirements.md and architecture.md; this operational companion supplies task prompts. T01–T16 match docs/implementation.md. All prompts are agent-neutral. Pre-event eligibility remains unconfirmed: keep practice work separate from official submission until clarified.
+
+## 1. Bootstrap (lead only)
+
+Clone the empty repository locally (or open the existing clone). Extract the complete v1.1 specification bundle into its root, place this file at docs/execution-playbook.md, and add permitted original organizer documents to docs/sources/ and three CSVs to data/source/ exactly as README specifies. Verify filenames and sharing permission before pushing; use a private repository if source redistribution is uncertain. Never add credentials. Inspect `git status` and `git diff --cached` before committing. Only with source-sharing permission and pre-event eligibility clarified, create the baseline commit on main, push it, then create integration from main and push integration. Otherwise keep practice local/private and separate. Invite teammates with appropriate access. Each member clones separately and uses their own Git identity and authentication.
+
+```sh
+git status
+git add AGENTS.md README.md docs data
+git diff --cached --stat
+git commit -m "docs: establish HackFusion engineering baseline"
+git push -u origin main
+git switch -c integration
+git push -u origin integration
+```
+If the initial branch is not main, rename it before pushing. Inspect staged contents for secrets and source sharing restrictions before commit. Do not run these commands blindly on a nonempty repo.
+
+## 2. Operating model
+
+Sachin is integration owner and final technical decision maker; M2 owns data/backend; M3 owns policy, incidents and testing; M2 owns SLA after T10; M4 owns UI. Confirm assignments with teammates. Sachin backs up critical modules; M2 backs up Sachin. One owner per task; others may review or own explicitly separated subtasks. Use GitHub PRs/issues for live coordination, not a new planning system. Main stays demonstrable; integration is the shared development branch. Lead merges reviewed PRs into integration and promotes verified milestones to main. Protect branches where available; otherwise enforce manually. No direct feature pushes to main, force pushes, or destructive commands. No agent commits/pushes without explicit permission.
+
+### Parallel waves (dependency gates)
+Only docs/implementation.md owns the dependency graph and exact subtask IDs. Use that table rather than treating wave labels as authorization.
+| Wave | Sachin | M2 | M3 | M4 |
+|---|---|---|---|---|
+| A | B00,T01a,T02 | T01b | T01d | T01c |
+| B | contract freeze and review | T03,T04 then T07 | T06 after T04 | T05b shell within frozen contract |
+| C | T05a then T08a | T07 | T06 integration/T10 after T08a | T05b/T09a live integration |
+| D | T08b then T12 | T11 after T10 (only SLA module) | T10 then T09b | T05c,T09c |
+| E | T13, then T15 | verification/deploy | T14a | T14b |
+| F | T16 release | T16 data/deploy evidence | T16 safety/load tests | T16 E2E/demo |
+
+UI can work with contract fixtures before producers merge, but no task marked verified without live integration. T05a confirm delegates to T06; coordinate shared domain service. T08a deliberately precedes complete RAG/voice. T14/T15 await T13. If time constrained cut only optional Tier 2, never safety or mandatory features.
+
+### Shared-file ownership and integration
+
+Lead owns root package files, lockfile, CI, shared contracts, architecture changes and final progress-log merges. M2 owns migrations and import scripts; coordinate migration numbering and use isolated dev databases or approved separate environments. M3 owns policy/lifecycle and incident modules; M2 owns T11 SLA module after approved handoff; M4 owns web routes/layout/components. For cross-module changes agree request/response schemas, errors, auth, events and fixtures first; lead merges contract PR before dependent branches consume it. No parallel uncoordinated edits to shared files. Each developer records task evidence in PR body; lead consolidates docs/implementation.md on merge to avoid log conflicts. This is binding: do not edit the shared progress log on feature branches. UI fixtures must be explicitly marked test-only and removed from production paths.
+
+### Branch workflow (each task)
+
+```sh
+git switch integration
+git pull --ff-only origin integration
+git switch -c feat/t03-data-import
+# implement and verify; inspect git status and git diff
+# stage only reviewed task files, then commit
+git push -u origin HEAD
+```
+Open PR targeting integration. Before merging, fetch and merge origin/integration into the task branch if needed; resolve conflicts with the affected owner, rerun checks, push. Never blindly choose ours/theirs for shared contracts, migrations or safety logic. Lead reviews and merges one PR at a time; verify combined integration after each merge. Teammates update their branches from integration at checkpoints. Do not use a shared production database for destructive tests. Credentials supplied privately per developer; .env.example contains placeholders only.
+
+## 3. Universal prompt prefix and reporting contract
+
+Use this prefix with every task prompt below (or instruct agent to read this section). Open agent in repository root.
+
+> Read AGENTS.md, docs/implementation.md, docs/quality-gates.md and relevant requirements/architecture/UI sections. Inspect Git status, branch, existing code and dependencies. Execute only the assigned task/subtask. Preserve existing changes. Ask before consequential contract, schema, scope or architecture changes. Do not add Tier 3, fake integrations, expose secrets, commit or push without approval. Follow current policy and authorization rules. Run applicable checks and report actual results, including skipped/failed checks. Stop at the task boundary. Prepare a compact progress entry and PR summary; coordinate shared log edits with lead.
+
+Report: task ID; branch; requirement IDs; changed files; commands and actual results; runtime evidence; blockers; remaining acceptance criteria; next dependency. Lead marks verified only after review. If no credentials or browser available, state blocked and provide exact human action needed. Never paste secrets into prompts or traces.
+
+## 4. Copy-paste implementation prompts
+
+### B00 — Baseline audit (lead; before T01)
+> Audit repository layout against README and all canonical v1.1 specs. Confirm three original CSV files and organizer sources exist; inspect headers, counts and joins without altering them. Check Git status, Node/npm availability and secret exclusion. Identify contradictory specifications and missing prerequisites. Do not scaffold application or install packages yet. Report readiness and exact next actions.
+
+### T01 — Feasibility (parallel read-only/disposable spikes)
+> Verify assigned external capability from architecture.md: Gemini structured generation and real function call; embedding model/dimension and usable quota; Supabase connectivity/Auth/pgvector; Marathi/Hindi speech on target browser with editable transcript; Langfuse redacted public trace; frontend/API deployment smoke. Use disposable synthetic inputs and isolated resources, never real contact endpoints. Record exact tested versions/model IDs, observed outputs, limitations, required env variable names and recommended choices. Do not claim success for unavailable services. Lead consolidates decisions and resolves blockers before T02. Avoid committing spike code unless approved.
+
+### T02 — Foundation (lead)
+> Initialize approved npm workspace, React/Vite web, Express TypeScript API and shared Zod contracts. Pin tested dependencies, strict TS, env validation, .gitignore/.env.example, health endpoint, basic responsive shell, lint/typecheck/test/build scripts and CI. Establish error envelope, auth interface and event contracts; instrument tracing adapter boundary. Use T01 decisions; no invented provider configuration. Verify clean npm ci and all scripts, health and browser shell. Publish foundation and contract PR before dependent work.
+
+### T03 — Database and organizer ingestion (M2)
+> Implement migrations and repeatable validated import for all three original CSVs. Preserve all columns, source IDs, foreign keys, nulls and flags; separate history from live records. Record checksums/import versions; reject malformed rows atomically; do not overwrite live cases. Test actual supplied row counts (30/800/20), joins, repeat import and invalid data. Provide reproducible seed commands and migration instructions; use isolated DB. Coordinate schema changes with lead.
+
+### T04 — Authentication and authorization (M2)
+> Implement Supabase Auth integration, trusted profile roles, server JWT validation, ownership and department restrictions, AI_SYSTEM internal identity, restricted identity fields and public redaction. Coordinate frontend auth contract with M4. Test citizen cross-account denial, officer cross-department denial, forged roles, expired tokens and identity-hiding access. No client service keys. Verify real login with synthetic accounts and protected API.
+
+### T05 — Citizen intake (Sachin API / M4 UI)
+> Implement multilingual conversational intake, validated structured drafts, targeted clarification, editable transcript/draft and explicit versioned confirmation. Build text vertical slice first; then Marathi/Hindi/English voice using verified T01 approach and text fallback. API owner publishes schemas; UI owner consumes them without duplicating backend logic. Test missing details, stale confirmation, malformed model output, unseen paraphrases and no persistence before confirmation. Demonstrate browser flow. Keep task pending until voice acceptance passes.
+
+### T06 — Policy and lifecycle (M3)
+> Implement deterministic policy and grievance state transitions from current category master, including sensitivity, identity hiding, uncertainty, unknown policy, SLA and routing flags. Use transactions, version checks, audit events and idempotency. Expose domain services shared by API and agent tools. Test policy changes without code edits, stale policy before mutation, invalid transitions, duplicate submission, sensitive closure denial and human review. Coordinate minimal officer queue and assignment contracts with T08/T09.
+
+### T07 — Historical RAG (M2)
+> Embed organizer historical records using verified model and dimension, persist model/version metadata, support repeatable indexing and safe regeneration. Retrieve relevant top-k cases using semantic and category/metadata compatibility; prefer relevant resolved evidence for recommendations, handle missing resolution and insufficient evidence. Return actual source IDs and evidence, never treat history as policy. Test dimension mismatch, repeat indexing, unseen query, irrelevant results and provider failure. Report real retrieval evidence and quota limitations.
+
+### T08 — Agent workflow and mock execution (Sachin)
+> Implement persisted typed workflow, validated tool registry, bounded retries/checkpoints, current-policy authorization before mutations and audit/tracing events. First integrate confirmed text complaint → assignment → officer view; then integrate T07 retrieval, department/assignee/jurisdiction lookup, mock dispatch, work-order receipts and permitted routine auto-resolution with durable notification; closure only via versioned resolution confirmation or authorized human action. No dispatch to real placeholder endpoints. Sensitive/identity-hiding/uncertain cases route to review. Failed dispatch cannot resolve; duplicate retries cannot duplicate orders. Demonstrate actual DB changes, receipts, recovery and trace. Never fabricate successful actions.
+
+### T09 — Citizen/officer operations (M4 UI / M3 backend)
+> Implement authorized tracking timeline, individual persisted simulated notifications, officer queue/review controls, resolution evidence and citizen feedback/dispute including reopening closed cases. Use shared lifecycle services; do not duplicate state logic. UI includes loading/error/empty states and clear review reasons. Test notification retry, ownership, review restrictions, resolution version, dispute/reopen and individual tracking even for grouped cases. Verify complete browser workflow with real API.
+
+### T10 — Incident fusion (M3)
+> Implement semantic, broad-location and temporal duplicate candidates with configurable thresholds and evidence; allow authorized human confirmation/rejection of incident grouping. Preserve individual IDs, timelines and notifications. Distinguish duplicate reports from distinct recurring incidents. Test same issue/different location, different issue/same location, missing location, repeated incident and candidate rejection. Return real evidence to UI; never silently merge records.
+
+### T11 — Priority, SLA and recurrence (M2; SLA module only)
+> Implement holistic priority using severity, urgency and affected population with explicit unknowns; derive deadlines from current policy. Use historical comparable resolution durations and breach rates for explainable heuristic SLA risk, with insufficient-data fallback. Persist deduplicated escalation alerts and chronic recurrence signals; use approved scheduler and avoid overlapping jobs. Test boundary times, missing history, overdue/reopened cases, repeat alerts and policy changes. Label estimates honestly, not calibrated probabilities.
+
+### T12 — Observability (Sachin)
+> Verify Langfuse integration across actual intake, retrieval, policy gates, tools, errors and recovery. Link correlation IDs to persisted runs/audit events. Public redacted trace must omit identity, exact location, raw private complaint and secrets; show concise decision summaries, not hidden reasoning. Test redaction and trace failures; verify public link in unauthenticated browser using synthetic data. Audit records remain durable even if tracing provider fails.
+
+### T13 — Core integration gate (all; lead owns)
+> Audit every R01–R18 and N01–N18 requirement against actual implementation. Run clean install, migrations/seed in isolated DB, typecheck/lint/test/build and Playwright end-to-end tests. Exercise routine eligible auto-resolution, sensitive human review, duplicate grouping with individual tracking, unseen multilingual inputs, disputes, provider failure, prompt injection, stale policy, unauthorized access and SLA risk. Produce requirement-to-evidence matrix with pass/fail/blocked. Fix failures in scoped PRs; do not start Tier 2 until lead approves core gate.
+
+### T14 — Competitive product experience (M4/M3)
+> Implement approved Tier 2 evidence cards, live workflow visualizer from real events, incident radar, command centre and broad-location map/analytics. Reuse existing contracts and real aggregates; no fake chart numbers, fabricated traces or precise complainant locations. Show execution/failure/recovery/review states. Verify responsive desktop/mobile, keyboard accessibility, empty/loading/error states and screenshot review. Prioritize evidence cards and live visualizer if time constrained.
+
+### T15 — Officer copilot (Sachin/M2)
+> Implement read-only permission-aware operational copilot with bounded validated query tools and grounded references to authorized cases/aggregates. No unrestricted SQL or write tools. Handle insufficient evidence and prompt injection safely. Test cross-department access, fabricated references, unsupported questions and provider failure. Demonstrate real database-grounded answers.
+
+### T16 — Hardening, deployment and demo (all)
+> Run full regression, quality-gates.md performance/recovery/security checks, actual deployment verification and requirement evidence review; fix release blockers first. Verify deployment, env configuration, auth/CORS, migration/seed procedure, scheduler, public redacted trace, responsive UI and clean checkout setup. Update README with actual commands and known limitations. Prepare reproducible synthetic demo scenarios and 2–5 minute video plan; distinguish mock actions from real government integration. Verify official submission checklist and eligibility before submission. Do not claim untested features or submit/publish without lead approval.
+
+## 5. Reusable coordination prompts
+
+### Contract review
+> Compare proposed shared contract/migration with architecture and existing consumers. Identify breaking changes, authorization implications, versioning and affected tasks. Propose smallest compatible change; do not edit until lead approves. Provide sample request/response and error cases.
+
+### PR review (independent agent or human)
+> Review branch diff against origin/integration for assigned task. Check requirement coverage, correctness, safety, data integrity, contract compatibility, regressions, unnecessary dependencies and actual test evidence. Report findings by severity with file/line and reproduction. Do not modify code. Recommend merge only if no blocking findings.
+
+### Integration repair
+> Inspect current merge conflicts or failing integration checks. Identify root cause and affected owners. Preserve both intended behaviors; do not blindly choose one branch. Propose minimal fix, ask for contract/safety decisions, run affected and regression tests, report evidence. Do not force-push or reset.
+
+### Agent handoff
+> Read AGENTS.md, implementation progress, assigned task prompt and relevant specs. Inspect branch, status, diff and last commits. Verify dependencies and existing checks. Continue only unfinished acceptance criteria; preserve uncommitted work. Report actual results and remaining blockers. Do not repeat completed work without reason.
+
+### UI review
+> Run actual web app and inspect citizen/officer/admin screens at desktop and mobile widths. Compare ui-ux.md; identify layout, accessibility, interaction, consistency and real-data issues. Capture screenshots if available. Fix only assigned UI scope, preserve contracts, and verify browser behavior. Do not claim visual inspection if browser unavailable.
+
+### Release review
+> From clean checkout, follow README using isolated synthetic environment. Verify all mandatory requirement evidence, security, real integrations, public trace redaction, demo and submission checklist. Report release blockers separately from polish. No fabricated results or unapproved deployment/submission.
+
+## 6. Lead checklist and time control
+
+Before each wave: confirm dependencies merged, owners/backup, branch names, contracts, environment and acceptance evidence. During wave: short sync on blockers and shared-file changes; integrate small PRs frequently. After wave: run integration checks, demonstrate working slice, update canonical progress and tag/checkpoint only verified milestones. Keep a contingency buffer; avoid simultaneous large agent edits. If an agent hits limits, switch with handoff prompt; if service fails, record blocker and approve a tested alternative rather than silently changing stack. If mandatory feature fails, fix before adding polish. Never present prebuilt work as eligible without organizer clarification.
+
+## 7. Task prompt launcher (recommended for every agent and handoff)
+Paste this only after branch/owner/dependencies are assigned. The task-specific prompts above are grouped by parent T-ID; the scoped subtask register in implementation.md is binding.
+
+```text
+You are the implementation engineer for HackFusion, not the product architect.
+Read root AGENTS.md, docs/implementation.md, docs/quality-gates.md, and
+the relevant sections of docs/requirements.md, docs/architecture.md,
+docs/ui-ux.md and docs/execution-playbook.md. For official ambiguity read
+docs/sources/ and the actual data/source CSVs. Do not re-read unrelated
+artifacts or regenerate completed modules.
+
+ASSIGNED TASK: [e.g. T05b]
+OWNER: [team member]
+BRANCH/BASE SHA: [branch + verified integration commit]
+ALLOWED PATHS: [exact module files/directories]
+MERGED DEPENDENCIES: [actual PRs/SHAs]
+ACCEPTANCE IDs: [from implementation.md and quality-gates.md]
+HUMAN PREREQUISITES: [from lead-runbook, credentials supplied via env only]
+
+First inspect current code/status and give a concise preflight: plan,
+files, shared contracts, tests and blockers. If no consequential blocker,
+implement only the assigned task, reuse existing code, keep contracts and
+schema unchanged unless a lead-approved contract PR exists. Do not commit,
+push, deploy, activate paid services, mutate shared DB, or access credentials
+outside the assigned environment unless explicitly authorized. Never
+invent functionality, fake data/traces, weaken safety, or disable tests.
+
+At task boundary run applicable tests/lint/typecheck/build, browser or
+provider smoke when required. Return:
+- changed files and implementation summary
+- actual commands and pass/fail/blocked results
+- acceptance IDs and evidence, including uncovered tests
+- risks, required human action, next unfinished acceptance criterion
+- branch/base/HEAD or diff status for handoff
+Stop. Do not start the next task.
+```
+
+### Atomic subtask specialization (use with parent prompt)
+| Task | Scope refinement |
+|---|---|
+| T01a | Real Gemini structured call and model-selected allowlisted test tool; embedding dimension/batch + quotas; actual Langfuse redacted public trace smoke. |
+| T01b | DB/Auth/pgvector/pooling and host/worker restart eligibility; document budget, region and quota; no paid activation without approval. |
+| T01c | Real mic tests in Marathi/Hindi/English; editable transcript and fallback; report actual browser/device compatibility. |
+| T01d | Source policy and fixtures only, three languages/negative cases; no product code before permission. |
+| T05a | API only; T06 sole source of case writes; no UI or duplicated persistence. |
+| T05b | Citizen text UI only, shared client/schemas, live draft/confirm flow when producers ready. |
+| T05c | Voice and localization in web only, no new speech provider without T01 decision. |
+| T08a | First minimal real orchestration and assignment; intentionally no full resolution yet. |
+| T08b | Genuine retrieval/tool action, mock completion, safe RESOLVED and separate closure confirmation; no silent auto-close. |
+| T09a | Minimal officer queue and citizen tracker; consume existing endpoints, request missing contract rather than create duplicate service. |
+| T09b | Domain operations and read/query API, review/resolve/close, notifications/outbox/feedback; M3 backend scope. |
+| T09c | Tracking, inbox, confirmation/dispute and review UI; M4 only. |
+| T14a | Real authorized aggregates/incident evidence backend; no duplicate database logic. |
+| T14b | UI/visualizer/dashboard, evidence cards, broad geography using T14a data; no fake charts. |
+
+### Multiple coding agents on one laptop
+Use separate clones or worktrees. Lead confirms clean checkout and branch first. Example: from an existing clone, after fetching origin, create a fresh, uniquely named worktree and branch from origin/integration:
+```sh
+git fetch origin
+git worktree add -b feat/t05b-citizen ../hf-t05b origin/integration
+```
+Open only that directory in that agent. Another agent uses another worktree/branch and isolated dev config/ports. Never share mutable uncommitted files or run two agents in the same branch. Do not remove worktrees if unsaved work remains. On a single laptop, sequentially using agents in one checkout is safe only after task checkpoint, diff inspection and explicit handoff. A reviewer can inspect a read-only diff without editing. GitHub issue/PR status and canonical docs, not vendor memories, coordinate work.
