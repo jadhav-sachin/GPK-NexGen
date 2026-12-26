@@ -1,11 +1,11 @@
-# Sachin's implementation command centre — human lead runbook v1.1
+# Sachin's implementation command centre — human lead runbook v1.2
 
 Read this first. The coding-agent task prompts are in execution-playbook.md; task status/dependencies in implementation.md. This is the human operational checklist, not another product spec. No accounts, code or deployment have been created by the planning revision.
 
 ## 0. Stop/go before coding
-- Ask organizers to confirm AI tool conditions (Codex/Claude Code/Antigravity), whether pre-event implementation/templates/docs/spikes may be reused, teammate repo sharing and any final dataset/API restrictions. Keep competition-specific code separate until eligibility confirmed. If no permission, practice unrelated examples and set up permitted accounts/tools only. Do not misrepresent practice code as competition work.
+- Sachin confirmed (2026-12-25) unrestricted AI tool usage and expects a complete website before the hackathon, with possible event add-ons. Start actual product now. Keep evidence of written/announced rules if available; check later changes and source redistribution rules separately. Do not misrepresent unverified features or official integration.
 - Confirm team availability, ownership (S/M2/M3/M4), laptop/Node/Git access, actual API/hosting budget and account ownership. Create a team private repo or use existing approved repo. Ensure every member can clone, branch, create PR. No shared personal password.
-- Freeze v1.1 specs after review. Product name can remain placeholder during feasibility. Copy original sources to canonical paths; compare hashes in source-audit.md. Keep source files private unless redistribution permitted. Do not push secrets or prohibited source material.
+- Freeze v1.2 specs after review. Apply only Markdown files to existing repository; preserve original sources, code and any task progress. The finalized product name is Nivaran OS. Copy original sources to canonical paths; compare hashes in source-audit.md. Keep source files private unless redistribution permitted. Do not push secrets or prohibited source material.
 - Keep a lead-only list of approved decisions and blocked gates in implementation.md. No unscheduled new technology.
 
 ## 1. Platform/setup checklist — recommended, not locked
@@ -32,14 +32,15 @@ Server only: DATABASE_URL, SUPABASE_URL, auth verification/public key configurat
 The sequence uses task graph in implementation.md; wave labels do not override dependencies.
 | Gate/phase | Agents implement | Sachin/human actions before/during | Exit condition |
 |---|---|---|---|
-| G0/B00 | Read-only audit; no scaffold | confirm event rules, repo access, source permission, review specs, assign team; create permitted accounts | eligible plan approved |
+| G0/B00 | Finish short read-only audit of v1.2; no scaffold | preserve B00 prior evidence, repo access, source permission, review specs, assign team; create permitted accounts | B00 output and baseline SHA reviewed |
 | G1/T01 | isolated spikes: AI, embeddings, DB/Auth, speech, tracing, host | prepare project/key/env privately; test target phone/browser, check quotas and paid options; collect evidence; choose exact stack/model/host once | actual smoke evidence, decisions approved |
-| T02 | build shared foundation, configs/CI/contracts | create initial approved integration branch, confirm feature scope, review contract DTOs/errors/events and naming; give all agents commit SHA | baseline CI and clean setup |
+| T02 | build shared foundation, configs/CI/contracts | verify existing integration branch or create only if absent; confirm feature scope, review contract DTOs/errors/events and naming; give agents commit SHA | baseline CI and clean setup |
+| T02u | original brand/name, design system, route/state/control inventory and English/Hindi/Marathi locale architecture | approve screenshots, identity, components, colors/fonts and locale review plan; allocate actual language reviewer | one cohesive approved shell/design system before feature UI |
 | G2/T03–T06 | data/import, auth, domain policy | create isolated DB and demo accounts, confirm policy note and source hash, review migration/test outputs and shared contract PR | import/auth/policy integrated |
 | G3/T05a/b,T08a,T09a | text + durable assignment + actual queue | inspect actual end-to-end case ID, receipt and trace; record screenshot, verify role restrictions; prep staging URLs | first working vertical slice |
-| G4/T05c,T07,T08b,T09b/c,T10–T12 | voice, retrieval, safe resolution, dispute, incidents and SLA | approve quota-friendly embedding batches, check public trace redaction; test phone microphone and unseen multilingual cases; review parallel PRs | all mandatory workflows working |
-| G5/T13–T15 | core verification then differentiation | run requirement matrix and reject unsupported claims; choose optional polish based on rubric and remaining time, review visuals | core quality gate + selected enhancements |
-| G6/T16 | deploy and harden, tests, docs | verify staging/real hosted link, worker, env, auth, public trace incognito; demo rehearsal, video and submission checklist; confirm final GitHub visibility | tested candidate + judge evidence |
+| G4/T05c,T07,T08b,T09b/c,T10–T12,T12u | voice, retrieval, safe resolution, dispute, incidents, SLA, full core admin and real trace view | approve quota-friendly embedding batches, check public trace redaction; test phone microphone, unseen multilingual cases and confirm-then-dispute; review parallel PRs and all core screens | all mandatory workflows working |
+| G5/T13–T15u | core verification then differentiation | run requirement matrix + actual route/locale/control audit, content/visual review; review surprise change rehearsal; select high-value enhancements, not at expense of baseline | core quality gate + verified selected enhancements |
+| G6/T16 | deploy and harden, tests, docs | verify hosted link, worker, env, auth, public trace incognito; full release screenshot/control/locale audit, demo rehearsal, video and checklist; confirm final GitHub visibility | tested pre-event candidate + judge evidence |
 
 ## 3. Four-person collaboration (confirm before start)
 | Engineer | Primary accountable work | Backup | Tool choice |
@@ -59,27 +60,38 @@ No one owns an entire competing full app; no one independently changes architect
 5. Merge one at a time, rerun relevant integration checks, update canonical task ledger. Promote only demonstrable checkpoint to main. If merge breaks, minimal fix/revert reviewed PR; no force-push or destructive reset. No silent scope changes.
 6. If agent usage limit reached, use handoff prompt, same repo/branch and current progress. Avoid huge repeated prompts; refer to exact docs/task IDs, request concise output and tests.
 
-## 4. 36-hour finale timebox (adapt actual rules/start time)
-| Elapsed | Objective | Gate |
+## 4. Pre-event completion and 36-hour finale readiness
+The new objective is a complete working website BEFORE the competition, not bootstrapping during the event. Confirm actual available hours with team; the plan below is relative and gate-based (not a promise). Parallelize only after contract/design gates, with daily merge checkpoints.
+| Pre-event milestone | Main work | Exit |
 |---|---|---|
-| 0–3h | approved bootstrap, lock contracts, confirm service access; no unapproved reuse | G1 |
-| 3–12h | actual data/auth/policy, confirmed text → case → assignment → officer view | G3 |
-| 12–21h | all six capabilities, speech, RAG, safe resolution/review, dispute, duplicate/SLA, traces | G4 |
-| 21–26h | T13 integrated regression, authorization, restart, unseen scenarios and deployment smoke | G5 core |
-| 26–30h | highest-value Tier 2 evidence and UI polish, optional copilot only if core complete | G5 |
-| 30–34h | freeze code; release checks, public trace, README, rehearse and record video | G6 |
-| 34–36h | contingency, final submission verification, no risky new features | final |
+| P0 | Apply v1.2, finish B00, account/provider feasibility T01 | approved dependency decisions |
+| P1 | T02/T02u foundation and visual/localization approval; data/auth/policy in parallel after T02 | passing foundation/design/data/auth |
+| P2 | first real vertical slice, then voice/RAG/tool resolution/feedback/incidents/SLA/core admin and traces | G3 then G4 |
+| P3 | T13 quality gates: complete official scope + full UI/locale/content/security/interaction review | verified T1 |
+| P4 | approved T2 differentiators, T16 final regression, staging deployment, release evidence, demo and handoff | pre-event release SHA/URL + complete tested candidate |
 
-Rotate rest and breaks. Short sync every gate and when dependency blocked. Stop optional work by hour 30. If time compressed, freeze scope, implement mandatory path end-to-end, then improve only demonstrable differentiators. No promise that all stretch features fit. If actual code cannot legally be prepared, do not move preparation artifacts into event repo without approval.
+If there is insufficient time, finish all T1 and core quality first, implement highest-impact T2 as feasible, report unimplemented features honestly. Do not defer mandatory admin/trace UI, localization or basic polish. Reserve pre-event time for release review; freeze stable baseline via tag/checkpoint only after evidence.
 
+During the 36-hour event (adjust exact clock to organizer schedule):
+| Elapsed | Objective |
+|---|---|
+| 0–3h | verify pre-built release/credentials and fresh judging input; read actual add-ons, classify scope, map to IDs/module owners, approve minimal contracts |
+| 3–14h | parallel scoped add-on implementation; integrate early, test real paths; preserve stable baseline |
+| 14–21h | complete add-ons and test end-to-end in isolated/staging environments; fix safety/deployment blockers |
+| 21–26h | full regression, unseen languages, security/data/worker/trace checks, responsive/locale/control/content review |
+| 26–30h | polish only approved verified features, judge rehearsal, technical evidence and failure fallback |
+| 30–34h | freeze release, deploy verified SHA, verify public trace, README, video and submission checklist |
+| 34–36h | contingency, final submission verification; no risky new features |
+
+If no add-ons, invest available time in failure handling, measured reliability, user tests, mock judging and refinement. Rotate rest. Keep previous known-good release accessible; use scoped task/change prompt and regression before enabling any new feature. Never invent requirements, performance or results. Organizer's actual additional requirements override our optional feature priority (not privacy/safety constraints).
 ## 5. Win-oriented story and final submission
 Core narrative: "One conversation turns a messy citizen grievance into a trackable, policy-governed action; officers see evidence, duplicates and early delays; citizens retain control." Not just a chatbot or dashboard.
-- Routine: fresh Marathi/Hindi/English complaint, real voice/text, versioned citizen confirmation, retrieved precedent IDs, dynamic policy gate, model-selected tool, mock completion receipt, persisted RESOLVED, optional explicit resolution confirmation closes it.
+- Routine: fresh Marathi/Hindi/English complaint, real voice/text, versioned citizen confirmation, retrieved precedent IDs, dynamic policy gate, model-selected tool, mock completion receipt, persisted RESOLVED, explicit resolution confirmation can subsequently close it; demonstrate later dispute reopening.
 - Sensitive: a new synthetic complaint, sensitive/identity-hiding gate, human review, no automated closure; show redacted explanation.
 - Duplicate/SLA: two separate references grouped by authorized officer after evidence, or pre-deadline escalation with historical factors; show independent status and mock escalation receipt. If time show both.
 - Demonstrate one dispute reopening, actual trace and mock backend state. No fake data or private model reasoning. Use synthetic test accounts; no personally identifying data in public links.
 - 2–5 minute demo video: problem/solution 20s; routine voice-to-tool 70s; sensitive gate 40s; duplicate/SLA 50s; trace, dispute and impact 40s. Adjust to fit actual organizer range.
 - Check clean repo and README/architecture/API, actual deployed interface, public redacted Langfuse link opened signed-out, video access and official portal submission requirements. Confirm exact current rules before final submit. Keep a local demo with same real provider and seeded synthetic data as fallback; label any recorded fallback honestly.
 
-## 6. First command to coding agent (only B00)
-Use the launcher in execution-playbook.md with B00 and no allowed product-code paths. Tell agent to inspect root files, exact organizer CSVs, Git status and documentation consistency. Request unresolved items and human prerequisites only. No scaffolding, package install or deployment before gate approval. If rules not yet confirmed, feasibility experiments use unrelated generic examples in separate practice repo. After B00 report, share results with mentor and lock T01 assignments.
+## 6. Immediate command to coding agent (finish B00, then T01)
+Use the launcher in execution-playbook.md with B00 and no allowed product-code paths. Tell agent to inspect root files, exact organizer CSVs, Git status and documentation consistency. Request unresolved items and human prerequisites only. No scaffolding, package install or deployment before gate approval. The user has already run an initial B00; final evidence is not in our conversation. Ask agent for final read-only report against v1.2, no redoing unnecessary checks. After B00 report, share results with mentor and lock T01 assignments. The approved actual product follows; disposable spikes may use safe synthetic inputs. No need to restart existing Git history.

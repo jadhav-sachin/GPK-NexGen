@@ -1,6 +1,6 @@
-# Organizer source audit and revision notes — 2026-12-24
+# Organizer source audit and revision notes — v1.2 (2026-12-25)
 
-Scope: verified the seven supplied v1.0 Markdown documents against the supplied problem statement MHT, 3-page dataset guide, dataset notes, and all three CSVs. Parsed MHT MIME HTML text and PDF text; inspected actual CSV headers, counts, joins, policy notes and dates. This is a static document/data audit, not application validation. No live organizer change verification or final eligibility confirmation performed. The supplied problem statement snapshot is the source of truth unless organizer announces a change.
+Prior v1.1 audit (2026-12-24): verified the seven supplied v1.0 Markdown documents against the supplied problem statement MHT, 3-page dataset guide, dataset notes, and all three CSVs. Parsed MHT MIME HTML text and PDF text; inspected actual CSV headers, counts, joins, policy notes and dates. This is a static document/data audit, not application validation. No live organizer change verification or final eligibility confirmation performed. The supplied problem statement snapshot is the source of truth unless organizer announces a change.
 
 ## Source manifest (byte-preserving input copies)
 Downloaded Library copies had suffixes (2)/(3); keep canonical repo filenames below, preserving exact bytes. Verify redistribution permission before committing public sources. The delivery archive contains revised specs only; put original source files from the user's pack in these paths. Hashes identify this specific pack, not acceptance constraints for replacement datasets.
@@ -69,4 +69,35 @@ GIS hotspot map, real automated email/WhatsApp and image verification are option
 | New: quality-gates.md | — | complete requirement/test traceability, real provider checks, isolated capacity/recovery and release evidence |
 | New: source-audit.md | — | original-source integrity and decisions |
 
-Remaining unresolved: exact AI/pre-event/redistribution rules, hosting budget/quotas and persistent worker deployment, speech support on actual browser, versions/model IDs, auth/project configuration, product name, approved team allocation, exact contract definitions and actual quality measurements. Resolve through B00/T01/T02; do not mark them complete now. No implementation code or credentials supplied; user originals left unchanged. 
+Original v1.1 unresolved list (superseded where addressed by v1.2 below): exact AI/pre-event/redistribution rules, hosting budget/quotas and persistent worker deployment, speech support on actual browser, versions/model IDs, auth/project configuration, approved team allocation, exact contract definitions and actual quality measurements. The product name is finalized as Nivaran OS. Resolve remaining items through B00/T01/T02; do not mark them complete now. No implementation code or credentials supplied; user originals left unchanged.
+
+## v1.2 re-audit — 2026-12-25
+Re-read all ten v1.1 specifications and the supplied six original files, including actual MHT problem description, PDF guide and dataset notes; matched all six SHA-256 values to manifest and repeated CSV counts, unique IDs, joins, sensitive policy consistency, and date checks. No source changed. The user reports directly that AI tools are unrestricted and complete website is expected before the event, with possible add-ons; this instruction is accepted for planning (not independently stated in supplied S1–S4). Public source redistribution and any subsequent written add-ons remain to verify.
+
+### Required vs project decisions
+- All six official powers, sections A–H, 3 CSV ingestion, exact flags, mock actions, individual IDs, uncertainty/human review, auditable AI_SYSTEM, public redacted trace, core citizen + officer/admin views, dispute reopening and 2–5 minute video remain mandatory. R01–R18 unchanged in scope, expanded R19–R20 cover project account journeys and explicit basic staff/admin/trace screens.
+- S1 D and S2 p3 specifically require duplicate groups and escalation alerts visible in admin. v1.1 listed admin features mainly in Tier 2; v1.2 moves the functional core admin/alerts/incidents and run view to T1, keeps advanced map/radar/visualizer/copilot T2.
+- Original source category policy remains authoritative: routine auto-resolution can reach RESOLVED after verified persisted mock completion; no closure merely from dispatch/notification; current version resolution confirmation or authorized human closure required. Sensitive/identity-hiding closure human-only. v1.1 feedback uniqueness per resolution version would prevent later dispute after confirming that version. v1.2 immutable resolution version + separate confirm and dispute decisions preserves both histories.
+- Original requirements say multilingual complaint handling; full static interface localization (all enabled roles/routes), visual identity, sign-up/recovery, content audit, interaction completeness, capacity targets and extension rehearsal are our product requirements, not invented organizer scoring rules. Chosen scope: full English/Hindi/Marathi across shipped screens, rather than citizen-only; human review and actual text/voice tests required.
+- Official optional bonuses remain optional. No unapproved real government integration, real contact dispatch, image verification or extra architecture. Broad-area map remains T2. Existing T2 additions retained; implement only after mandatory core and baseline quality passes.
+- Actual development data excluded from evaluation/live judging per S1; support unseen inputs, validated replacement data when provided/authorized, do not train/claim verified accuracy from synthetic records. Never infer actual government outcomes or precise complainant coordinates.
+- Official references to reasoning are implemented as concise auditable decision explanations, handoffs, policy and evidence, not private model reasoning.
+
+### v1.1 → v1.2 document synchronization
+| File | Reviewed / correction |
+|---|---|
+| README | product status and clarified permission scope, setup still pending, original sources unchanged |
+| AGENTS | consistent gate/owner handoff, strict UI/content/locale rules, add-on change protocol |
+| requirements | retain six powers, R01–R18/E01–E08/N01–N18/D01–D05, explicit R19–R20, N19–N24; mandatory vs optional quality |
+| architecture | role/unknown review routing, versioned resolutions & feedback, safe auth, real run events, shared locale semantics and extensible typed modules |
+| ui-ux | approved visual system, complete route/scope/control/state inventory, three locales, zero-unintended-content and browser review |
+| implementation | T02u design gate, T12u core run UI, T15u copilot UI; dependencies, single accountable owners, pre-event schedule, B00 partial status accurately recorded |
+| execution-playbook | matching agent tasks, independent UI review, scoped add-on prompt, safe existing-repo update |
+| lead-runbook | human prerequisites, verified design and quality gates, pre-event completion then 36-hour add-on/regression plan |
+| quality-gates | test traceability of all R/N/E/D IDs and real UI/locale/content/safety/auth/recovery evidence |
+| source-audit | verified source hashes, original requirement coverage, revision rationale and remaining verification gaps |
+
+Remaining feasibility/approval: B00 final repository report and baseline SHA; actual account/model/API quotas, embedding/STT behavior across three languages, hosting/worker continuity, cost consent, exact dependencies/contracts and approved design name/tokens; actual app, integrations, load, browser/device, accessibility, translations and release results. No application implementation or validation claimed. All original attachments, v1.1 archive and existing Git repository preserved by this separate v1.2 archive.
+
+### Static bundle verification (observed)
+Validated exact Markdown file inventory (10; all revised), Markdown links/fenced-block and table structure checks, no replacement glyphs, all 57 acceptance IDs (R01–R20, N01–N24, E01–E08, D01–D05) each mapped to exactly one explicit evidence row; all prior IDs retained. Parsed 29 unique task rows and verified all dependency IDs exist, directed graph has no cycle (optional T16 branches considered conditional), single accountable owners and execution-playbook task references. All six original SHA-256 hashes matched. These automated static checks complement manual requirement review; they do NOT prove code, browser functionality, provider services, translations, security certification, performance or organizer eligibility beyond the user's report.

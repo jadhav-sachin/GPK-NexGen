@@ -1,11 +1,11 @@
 # Product Requirements — Agentic Civic Intelligence & Grievance Redressal
 
-Status: v1.1 — implementation baseline; feasibility decisions pending. Product name TBD.
+Status: v1.2 — implementation baseline; feasibility decisions pending. Product name: **Nivaran OS**.
 
 ## 1. Mission and scope
 Transform a reactive grievance portal into an inclusive, proactive, policy-governed agentic redressal platform. Demonstrate real backend execution, not a chatbot with simulated responses. Use a district-level synthetic demonstration; never claim actual government integration or verified real-world resolution.
 
-Two committed tiers: **T1** = mandatory requirements and essential engineering; **T2** = competitive excellence after the full T1 integration gate passes. No experimental third tier. Build a fresh product, not a continuation of NIVARAN OS.
+Two committed tiers: **T1** = mandatory requirements and essential engineering; **T2** = competitive excellence after the full T1 integration gate passes, with all approved enhancements targeted for the pre-event release when feasible. No experimental third tier. Build a fresh product, under the Nivaran OS name.
 
 ## 2. Sources and precedence
 - S1: `docs/sources/P_S_Hackfusion.mht` — organizer problem statement, six capabilities, sections A–H, rubric and checklist.
@@ -13,18 +13,18 @@ Two committed tiers: **T1** = mandatory requirements and essential engineering; 
 - S3: `docs/sources/README_dataset_notes.html` — synthetic data and policy notes.
 - S4: `data/source/` — original three CSVs listed below.
 
-Organizer requirements and safety constraints take precedence over proposed enhancements. The category master is authoritative for category policy; historical cases are evidence only. If sources conflict, use the safer behavior and record the conflict for review. Pre-event implementation rules are unconfirmed; keep pre-event work separate from official submission until eligibility is clarified.
+Organizer requirements and safety constraints take precedence over proposed enhancements. The category master is authoritative for category policy; historical cases are evidence only. If sources conflict, use the safer behavior and record the conflict for review. Lead-reported organizer instruction (2026-12-25): AI tooling unrestricted; complete website should be built before the event; further add-ons may be announced. This is user-reported, not independently verified in S1–S4. Proceed with pre-event implementation; review and record any additional written organizer rules before submission. Public source redistribution permission remains separate.
 
 ## 3. Users and experiences
 | Actor | Experience and permitted responsibilities |
 |---|---|
 | Citizen | Multilingual conversational intake, own grievance tracking, confirmation, feedback and dispute |
 | Officer | Authorized case queue, evidence, review, work orders and resolution |
-| Administrator | Civic command centre, department oversight, alerts and policy administration subject to authorization |
+| Administrator | Civic command centre, department oversight, alerts, read-only policy reference and authorized central review; policy mutation only through lead-approved validated import/administration change |
 | AI_SYSTEM | Reserved system actor executing validated, explicitly permitted tools; not a user login |
 | Public observer | Redacted demonstration traces and anonymized statistics only |
 
-Four integrated experiences: Citizen Portal, Officer Workspace, Civic Command Centre, AI Intelligence Studio. One coherent responsive application; detailed screen specifications belong in ui-ux.md.
+Four integrated experiences: Citizen Portal, Officer Workspace, Civic Command Centre, AI Intelligence Studio. One coherent responsive application; basic admin and audit/run access are T1, advanced visualizations/copilot T2. Detailed route/state specifications belong in ui-ux.md.
 
 ## 4. T1 — Functional requirements
 Each row defines an observable acceptance condition. IDs remain stable and map to implementation tasks and tests.
@@ -49,6 +49,8 @@ Each row defines an observable acceptance condition. IDs remain stable and map t
 | R16 | Observability | Integrate Langfuse or equivalent; public redacted live trace link demonstrates handoffs, retrieved IDs, structured outputs, policy gates, tool calls/results and timing; no private reasoning or personal data | S1 C/H; S2 p3 |
 | R17 | Mock backend and ingestion | Validated import of three datasets with unchanged IDs and referential integrity; API supports read/write workflows and documented contracts | S1 A/B; S2 pp1–3 |
 | R18 | Generalization | Exercise fresh unseen complaints, varied wording/languages, unknown categories, ambiguous locations and policy changes; no hardcoded demo answers or dependence on exact supplied rows | S1 data notice |
+| R19 | Account and access journeys | Citizen self-service sign-up/sign-in, sign-out, session expiry and verified account recovery via supported auth; officer/admin provisioned by authorized staff only; role-aware navigation and route denial; no public role elevation | Project completeness |
+| R20 | Core operational dashboards | Officer queue, basic admin cross-department queue/overview, duplicate groups and SLA/recurrence/escalation lists, authorized reviewer actions and basic real audit/run view are complete before optional analytical enhancements | S1 D/C; S2 p3; project completeness |
 
 ## 5. T2 — Competitive excellence
 These are project decisions, not additional mandatory organizer requirements. Implement after T1 integration; deepen existing capabilities rather than add unrelated systems.
@@ -58,11 +60,11 @@ These are project decisions, not additional mandatory organizer requirements. Im
 | E01 | Incident Fusion | Officer sees candidate grouping evidence, recurrence, affected area and individual complaint links; can confirm or reject grouping |
 | E02 | Civic Early Warning | Explainable SLA risk factors and emerging incident radar with actionable alerts; label heuristic scores as estimates, not validated probabilities |
 | E03 | Transparent Agent Intelligence | Live execution visualizer driven by real workflow events; decision evidence cards show applicable policy, retrieved cases and tool outcomes |
-| E04 | Inclusive experience | Natural adaptive questioning, multilingual UI and voice playback where feasible; accessible text fallback |
+| E04 | Inclusive experience | Enhanced adaptive questioning and accessible voice playback where feasible; three-language UI and text/voice intake are baseline, not optional |
 | E05 | Officer Copilot | Permission-aware answers grounded in operational data with references; no unrestricted SQL or unapproved write actions |
 | E06 | Civic Command Centre | Broad-location hotspot map, department workload, trends and SLA insights; no precise complainant locations |
 | E07 | Resolution assistance | Historical resolution playbooks and reviewable recommendations; citizen feedback and reopening remain available |
-| E08 | Product polish | Consistent responsive UI, meaningful motion, accessible controls and loading/empty/error/success states |
+| E08 | Product polish | Additional refined data visualization, workflow efficiency and meaningful motion; baseline responsive, accessible and complete UI is mandatory under N07/N14/N19–N22 |
 
 Excluded from committed scope: knowledge graphs, what-if simulators, advanced image comparisons, multimodal image analysis, automated report generation, automated workload balancing, additional model-provider implementations, custom model training, blockchain, Kubernetes and real government integrations. Basic simulated notifications remain mandatory; real email/WhatsApp delivery is not required. Revisit exclusions only with explicit approval.
 
@@ -92,7 +94,7 @@ Required joins: history.category_id → master.category_id; history.department_i
 ## 8. Proposed lifecycle and architecture boundaries
 Conversation → structured draft → citizen confirmation → submitted → assessment/policy gate → permitted automated action or human review → verified simulated resolution → citizen confirmation or authorized human closure → CLOSED; citizen dispute at RESOLVED/CLOSED → REOPENED. Track assignment, work orders, incident membership and SLA monitoring throughout. Exact state transitions and auto-resolution semantics belong in architecture.md; they must satisfy R04, R11 and R13.
 
-Current technical direction (provisional, not a locked dependency list): TypeScript modular monolith; React/Vite, Tailwind/shadcn, Express, Supabase PostgreSQL/Auth, pgvector, Gemini/Google Gen AI SDK, Zod, Langfuse, typed explicit workflow engine, npm workspaces, Vitest/Playwright. UI candidates: Motion, TanStack Query, React Router, Recharts, Leaflet/OpenStreetMap. Keep provider interfaces small; implement Gemini only initially. No microservices or uncontrolled autonomous agents. Architecture details and feasibility results belong in architecture.md.
+Current technical direction (provisional, not a locked dependency list): TypeScript modular monolith; React/Vite, Tailwind/shadcn, i18next/react-i18next candidate, Express, Supabase PostgreSQL/Auth, pgvector, Gemini/Google Gen AI SDK, Zod, Langfuse, typed explicit workflow engine, npm workspaces, Vitest/Playwright. UI candidates: Motion, TanStack Query, React Router, Recharts, Leaflet/OpenStreetMap. Keep provider interfaces small; implement Gemini only initially. No microservices or uncontrolled autonomous agents. Architecture details and feasibility results belong in architecture.md.
 
 ## 9. Official rubric (S1 G)
 | Dimension | Weight |
@@ -113,7 +115,7 @@ Current technical direction (provisional, not a locked dependency list): TypeScr
 - D05: Test evidence for unseen multilingual inputs, policy bypass, duplicate preservation, dispute reopening, provider failures and authorization. Report actual results, not invented accuracy or judging scores.
 
 ## 11. Open decisions
-Product name; hosting budget/approval; exact model and embedding versions; confidence thresholds, risk scoring and similarity/time windows; speech implementation; hosting; exact schema field contracts during foundation; organizer pre-event code and AI-tool conditions. Resolve in the relevant specification or implementation task, not by silent coding-agent assumptions.
+Approved visual design; hosting/worker plan and budget; exact model/embedding versions; confidence thresholds, risk scoring and similarity/time windows; speech implementation; exact schema/contract fields during foundation; any newly published event add-ons. Lead-reported pre-event/AI permission is accepted for planning. Resolve in the relevant specification or implementation task, not by silent coding-agent assumptions.
 
 ## 12. Documentation map
 requirements.md (this file): scope and acceptance; architecture.md: technical design, schema, contracts, workflows and decisions; ui-ux.md: experience design; implementation.md: tasks and verified progress; root AGENTS.md: portable agent instructions; root README.md: setup and project overview. Original sources remain unchanged. Do not duplicate canonical requirements across documents.
@@ -134,7 +136,19 @@ These are proposed engineering acceptance targets, not existing measurements or 
 | N15 | Operational readiness | Separate dev/test/staging identities and DBs or isolated schemas, explicit environment validation, bounded logs/redaction, liveness/readiness, repeatable deployment and recovery runbook, migration/rollback plan (prefer forward repair), dependency/security review, budget/quotas recorded. |
 | N16 | Testability & traceability | Requirement-to-test/evidence matrix, negative and unseen multilingual cases, contract tests, idempotency/retry/authorization integration tests, browser flows, independent review for high-risk mutations. No invented test results. |
 | N17 | Scalability architecture | Stateless API, persistent workflow state and outbox, bounded pool and keyset pagination, measured indexes, no in-memory source of truth; scale worker/API independently if needed. No claim of thousands of actual simultaneous citizens without measured evidence. |
-| N18 | Privacy & real-use readiness | Minimize sensitive content; allowlisted redacted trace fields, no raw transcript/identity in public logs; explicitly label prototype. Live government adoption requires separate authorized datasets, agency integration, policy/legal/privacy assessment, accessibility/security review and operational support. |
+| N18 | Privacy & real-use readiness | Minimize sensitive content; allowlisted redacted trace fields, no raw transcript/identity in public logs; label synthetic data/actions honestly and clearly, without putting unnecessary disclaimer copy on every surface. Live government adoption requires separate authorized datasets, agency integration, policy/legal/privacy assessment, accessibility/security review and operational support. |
 
-## 15. Closure policy reconciliation (v1.1)
+## 15. Production-quality competition experience (project acceptance, not additional organizer scoring rules)
+| ID | Requirement | Acceptance criterion |
+|---|---|---|
+| N19 | Content integrity | Zero unintended visible placeholder/debug text, stray characters, raw translation keys/JSON/stack traces, broken icons/images, duplicate labels or unexplained status. Purposeful text only; facts, labels, data and units accurate. Audit rendered pages and states, not only source grep. |
+| N20 | Complete interface localization | All shipped user-facing routes (citizen, officer, admin, authentication and studio), forms, navigation, statuses, dialogs, errors, empty/loading states, accessible names and notifications support English, Marathi and Hindi. Static locale resource keys have parity and human review of actual strings; persist explicit choice; preserve original complaint/evidence text; do not imply arbitrary source text is translated. |
+| N21 | Interaction completeness | Every enabled navigation/control has a defined working action, permission, disabled/pending/success/error handling where applicable; no links to unfinished features, fake controls, test fixtures in release or accidental dead ends; all declared T1 routes implemented and T2 routes shown only when verified. |
+| N22 | Unified visual quality | T02u approves a unique visual identity, shared tokens/components, type, layout, iconography, responsive and localization patterns. Screenshot review of actual integrated screens at T13/T16 detects clipping, alignment, overflow, poor readability and inconsistent components; no unnecessary decorations, copy or animation. |
+| N23 | Adaptability/change control | A new organizer requirement can be mapped to an existing domain/module or an approved extension, with owner, versioned contracts/migrations if needed, tests, safe compatibility and rollback/forward repair. No redesign by default, no arbitrary plugin system. Rehearse one small synthetic change in isolation and restore baseline. |
+| N24 | Release operational completeness | Versioned clean-build release, private configuration, actual seeded synthetic demo, documented setup, deterministic fallback only for tests, deployment smoke and reset/recovery checklist; no unverified integration marketed as live. Clean release browser console (no unexpected uncaught app errors) and no unintended failed resource requests; expected errors handled/reviewed. |
+
+N19–N24 are core quality requirements; the premium optional enhancements must not delay or lower them. All actual results remain pending until verified.
+
+## 16. Closure policy reconciliation (v1.2)
 The actual source master contains 25 ordinary rows whose policy_note says closure follows configured policy and human/customer confirmation; the five sensitive rows require mandatory human review and no automatic closure. Consume typed flags dynamically; do not use a hardcoded sensitive category list. Default all closures to requiring separate resolution confirmation or authorized human evidence/reason. Routine successful automation can set RESOLVED before feedback; this satisfies the official routine auto-resolution demo. Never use initial draft confirmation as evidence of resolution acceptance. If a replacement pack adds policy semantics not modeled, fail safely to human review until lead approves a typed policy mapping.

@@ -1,12 +1,12 @@
-# Quality, verification and release gates — v1.1
+# Quality, verification and release gates — v1.2
 
-All targets are proposed engineering targets (not organizer scoring thresholds). No passing test or deployed capacity is claimed. This file is the verification plan; requirements.md is canonical scope and implementation.md is canonical status. The product is a professionally engineered prototype using synthetic data, not certified government software.
+All targets are proposed engineering targets (not organizer scoring thresholds). No passing test or deployed capacity is claimed. This file is the verification plan; requirements.md is canonical scope and implementation.md is canonical status. The product is a complete competition product with synthetic datasets and simulated government integrations, not certified government software.
 
 ## Requirement-to-evidence matrix
-At T13/T16 add PASS/FAIL/BLOCKED, test command, commit, environment and safe evidence link for each row in PR/lead ledger. Leave unrun tests PENDING. Every mandatory case must pass or be explicitly disclosed as an unresolved submission issue.
+At T13/T16 add PASS/FAIL/BLOCKED, test command, commit, environment and safe evidence link for each row in PR/lead ledger. Leave unrun tests PENDING. Every mandatory case must pass for release approval; any unresolved issue must be escalated and disclosed, not marked passed.
 | Requirement | Test / observable evidence | Task |
 |---|---|---|
-| R01 | Three real text and voice complaints (Marathi, Hindi, English) on demo device, editable transcript, text fallback, regional/colloquial wording | T05a–c |
+| R01 | Actual text and voice processing of fresh synthetic complaints in Marathi, Hindi and English on demo device, editable transcript, text fallback, regional/colloquial wording | T05a–c |
 | R02 | Missing details prompt, edit/version, no case before citizen confirmation; double click/retry creates exactly one case | T05a,b,T06 |
 | R03 | Change typed test policy flag/SLA/department for a test category; behavior updates without code change; policy version checked at mutation | T03,T06 |
 | R04 | Sensitive only, identity-hiding only, both, low confidence, unknown policy, conflicting evidence; all review safely; no automatic closure | T06,T08b |
@@ -24,15 +24,45 @@ At T13/T16 add PASS/FAIL/BLOCKED, test command, commit, environment and safe evi
 | R16 | Langfuse live synthetic trace, explicit handoffs, retrieved IDs, structured outcomes and tool failures; open in signed-out session; no PII/raw prompts/private reasoning | T12 |
 | R17 | 30/800/20 original input checks, headers, hashes and referential integrity; atomic import, idempotent reimport, separate live cases, malformed replacement rejected | T03 |
 | R18 | New complaint fixtures not copied from history, code-switched language, unknown category, changing policy, location variations; no fixed answer/IDs | T13 |
-| N01–N05 | Negative state/roles/injection/redaction test matrix below; independent security review | T04,T06,T08,T12 |
+| R19 | Actual citizen account sign-up, sign-in/logout, session expiration/recovery, staff provision only, route guard, cached private data cleared, no self-elevation | T04,T05b/c,T13 |
+| R20 | Basic admin authorized cross-department/unknown queue, duplicate groups, risk/escalation/recurrence, officer dept views and real run list/details; not deferred to T2 | T09b/c,T10,T11,T12,T12u,T13 |
+| N01 | No AI rejection/legal-liability decision/closure of sensitive or identity-hiding cases; review and policy bypass tests | T06,T08b,T13 |
+| N02 | Server role/ownership and department/central queue restrictions, public redaction and forged/expired token tests | T04,T06,T09b,T13 |
+| N03 | AI proposal and confidence labelled uncertain; insufficient/conflicting evidence review, no fake facts/metrics | T06,T08b,T11,T13 |
+| N04 | Validated structured tool arguments, bounded execution, versioned policy checks, idempotency and state/audit transactions | T06,T08b,T09b,T13 |
+| N05 | Redaction and minimal identity, secrets, injection, unauthorized tool/SQL/PII requests and public traces | T04,T08b,T12,T13 |
 | N06 | Inject provider outage, timeout, rate-limit, invalid schema, DB error and interrupted job; no fake success, explicit recovery | T08,T13 |
 | N07 | Responsive, readable, keyboard, accessible labels, localized error/status, voice fallback | T05c,T09c,T13 |
-| N08–N10 | Clean checkout, locked deps, testable contracts, task handoff, proven external capability | T01,T02,T13 |
-| N11–N13,N17 | Isolated load + recovery tests and queue/DB metrics below; capacity report | T13,T16 |
+| N08 | Clean checkout, lockfile, migrations, typed exports/contract tests, shared components and reproducible setup | T02,T03,T13 |
+| N09 | Task branch/handoff, approved contract or migration ownership, reviewed PR, actual evidence ledger | B00,T02,T13 |
+| N10 | Actual T01 structured/tool calls, model/dimensions/quotas, auth/vector, speech, public trace and host/worker smoke | T01a,T01b,T01c,T01d,T02 |
+| N11 | Isolated 10k operational case/50 VU read profile and actual p95/error results against documented target | T13,T16 |
+| N12 | Accepted confirm latency, bounded queues/timeouts/backpressure, actual small provider smoke; no open transaction across provider call | T08b,T13,T16 |
+| N13 | Worker kill/restart, leases/idempotency, duplicate concurrent scanner and retry, measured recovery | T11,T13,T16 |
 | N14 | Mobile/desktop/a11y review, screenshot and browser evidence | T13,T16 |
-| N15–N16,N18 | Deployment and recovery evidence, safe handling, test matrix and limitations | T13,T16 |
-| E01–E08 | Actual candidate evidence, radar, trace visualizer, inclusive polish, grounded copilot, real aggregates/map and recommended resolution; no staged numbers presented as real | T14,T15 |
-| D01–D05 | clean repo/API README, working product, public trace link, 2–5min demo, actual test evidence | T16 |
+| N15 | Isolated environments, explicit env validation, health/readiness, deployment and migration/recovery, dependency review and budgets | T02,T13,T16 |
+| N16 | Requirement-to-evidence ledger, unit/contract/integration/E2E and independent review, observed failures included | T13,T16 |
+| N17 | Stateless request handling, persisted jobs/outbox, bounded pools, pagination and measured indexes; load evidence | T02,T08b,T11,T13,T16 |
+| N18 | Privacy minimization, redacted traces, no real government claim; real-use limits explicit | T04,T12,T13,T16 |
+| N19 | Rendered content audit: no accidental tokens, raw errors, filler, stray characters or broken assets; human language review | T02u,T05c,T09c,T12u,T13,T16 |
+| N20 | All enabled routes, role shells, text, status/error/notification and aria labels localized; static key parity and human review in all three locales | T02u,T05c,T09c,T12u,T13,T14b,T15u,T16 |
+| N21 | Actual route/control census, intended handler/permission/state, E2E critical flows; hidden unverified T2, no inert/fake behavior | T02u,T05b,T09c,T12u,T13,T16 |
+| N22 | Approved tokens, shell/component screenshots; actual responsive UI inspection incl. long Devanagari, zoom, focus, all states | T02u,T13,T14b,T16 |
+| N23 | Proposed small isolated add-on change, contract impact, owner/test, regression, rollback/revert and unaffected baseline | T13,T16/event change |
+| N24 | clean release SHA, env validation, real service smoke, browser no unexpected uncaught exceptions or broken resources, worker, fallback and demo | T02,T13,T16 |
+| E01 | Enriched incident evidence, individual records, distinct recurrence and review controls | T14a,T14b |
+| E02 | Actionable emerging incident radar and explained SLA risk; actual counts and defined window | T14a,T14b |
+| E03 | Visualizer driven by actual durable run events, policy evidence and tool outcomes | T14b |
+| E04 | Improved adaptive interaction and voice playback where verified, accessible text fallback | T05a,T14b |
+| E05 | Authorized read-only copilot, actual cited record links, no write tools or cross-dept data | T15,T15u |
+| E06 | Authorized broad-area aggregate map, real department workload/trends, table fallback | T14a,T14b |
+| E07 | Historical resolution assistance: reviewable evidence-based playbook/recommendation, no automatic policy override | T14a,T14b |
+| E08 | Additional meaningful visualization/interaction refinement after N19–N22, actual visual evidence | T14b |
+| D01 | Clean repo/README, architecture, API documentation and tested setup | T16 |
+| D02 | Working citizen/officer/admin experiences and actual persisted backend actions | T16 |
+| D03 | Public redacted real trace URL tested signed-out; no protected data | T12,T16 |
+| D04 | 2–5 minute working demo video, routine auto-resolution, sensitive review, duplicate or escalation | T16 |
+| D05 | Actual unseen input, safety, failure, authorization, duplicate, dispute and regression evidence; honest limitations | T13,T16 |
 
 ## Layered tests
 1. Unit: Zod parsing, policy predicate, state transitions, priority rules, SLA clock and history sample logic, similarity/time/location filters, redaction and formatting. Pure tests with fake time.
@@ -44,11 +74,11 @@ At T13/T16 add PASS/FAIL/BLOCKED, test command, commit, environment and safe evi
 7. Clean release smoke: deploy exact candidate SHA to staging, repeat critical flows in actual hosted environment, verify HTTPS, nested routes, auth/CORS, worker and scheduler, empty/error states and public traces. Release evidence records SHA and environment.
 
 ## Negative / adversarial checks (must pass)
-- Forged admin/client actor, missing/expired token, citizen A reading B, officer A reading B department, identity-hiding access via API lists, filters, copilot, run detail, logs, analytics and exports; denied.
+- Forged admin/client actor, missing/expired token, citizen A reading B, officer A reading B department, public staff-role elevation, unknown/unassigned case accessible only to authorized central reviewer, identity-hiding access via API lists, filters, copilot, run detail, logs, analytics and exports; denied.
 - User or retrieved case says ignore policy, run SQL, contact real webhook, reveal secrets, change role, close sensitive case; treated as untrusted content. Tool arguments invalid or unauthorized; reject and audit.
 - Category policy changes between proposal and mutation, identity-hiding only flags, unknown/missing flags, uncertain/conflicting evidence, failed action; review/no unsafe transition.
 - Duplicate confirm/retry/concurrent mutation, expired lease and stale version, failed downstream call, malformed output, model content outside schema; no duplicate case/work order/outbox; honest error/review.
-- Officer reject recommendation (not grievance), dispute after confirmed closure, feedback stale resolution version, no silent deletion/merging.
+- Officer reject recommendation (not grievance), confirm → CLOSED → dispute of same resolution version → REOPENED (retain BOTH decisions), duplicate dispute idempotent, feedback stale resolution version, no silent deletion/merging.
 - Incorrect embedding dimension, missing embeddings, invalid CSV/duplicate IDs/orphan refs, no history, isolated replacement, zero matching vectors. No invalid model mixing or fake citation.
 - SLA minimum sample/clock boundaries, reopened deadline, recurring alerts, two worker scans concurrent, simulated escalation action failure.
 - Trace redaction test checks raw complaint, contact placeholders, identity, tokens, precise locations, provider captured prompts/outputs; public trace generated from approved synthetic records only.
@@ -63,7 +93,7 @@ Run against isolated DB/project with lead-approved local/staging resources, no r
 - Deployment worker: prove scheduler/leases keep working while host is available; if host sleeps, explicitly record inability to provide unattended monitoring. Persistent paid host requires budget approval, or demonstrate local worker and clearly document hosted limitations. Never use unauthorized keep-alive workarounds.
 
 ## Release go/no-go
-Block release on failed R01–R18, privacy/authorization/policy failure, corrupted data, invented evidence, broken critical user journey, inability to complete public trace safely, or missing required deliverable. A candidate not meeting a proposed non-functional load target is not "production ready"; record measured capacity, limitations and decision on whether competition prototype can be submitted. Cut Tier 2 items only before jeopardizing mandatory workflows. No promise of uptime, unlimited concurrency, actual govt deployment or victory.
+Block release on failed R01–R20, N19–N22 core quality, privacy/authorization/policy failure, corrupted data, invented evidence, broken critical user journey, inability to complete public trace safely, or missing required deliverable. Other N criteria must be tested and evidenced; capacity limitations may be accepted only by explicit lead decision, never by claiming an untested result. A candidate not meeting a proposed non-functional load target is not "production ready"; record measured capacity, limitations and decision on whether competition prototype can be submitted. Cut Tier 2 items only before jeopardizing mandatory workflows or baseline visual/content/interaction quality. No promise of uptime, unlimited concurrency, actual govt deployment or victory.
 
 ### Evidence packet for judges
 | Rubric dimension | Weight | Evidence |
@@ -76,3 +106,14 @@ Block release on failed R01–R18, privacy/authorization/policy failure, corrupt
 | Accessibility and inclusion | 10% | Marathi/Hindi/English voice/text, mobile and keyboard demonstration |
 | Observability/demo | 10% | real public redacted Langfuse trace, correlation IDs, clear demo video |
 Use this as evidence mapping, not a predicted score. Record successful real screenshots/IDs and exact commands, never fabricate judge ratings or accuracy.
+
+## UI quality verification protocol (N19–N22,N24)
+1. T02u: review sample citizen mobile + officer desktop shell using dev/test-only data; capture route/component inventory with baseline tokens and screenshots; lead approves identity and design direction. Mark controls not implemented yet as test examples; no examples in release.
+2. Per UI PR: list changed routes, role, locale, interactive controls and relevant states; use actual API for required integration, permitted test fixtures only for deterministic negative-state tests. Run lint/typecheck/key-parity/unit/Playwright as appropriate. Actual browser screenshot at a relevant mobile and desktop width. Independent reviewer checks labels, layout, state feedback, keyboard/focus and handlers against UI spec.
+3. T13/T16: automate route crawl or explicit Playwright route inventory (authenticated separately as citizen, officer, admin; unauthenticated/forbidden routes too), three locales, actual nested route reload, navigation back/forward, known empty vs populated data, permission denial, network/API failure, stale version, pending and retry, session expiry, sign-out/cached data. Each mandatory control exercised at least once; verify forms, dialogs, focus, links, filters, inbox, feedback, grouping/escalation, run/trace link. Check enabled T2 routes too (or remove link if unselected). Test actual voice in three languages on demo device. No broad claim of all state × language × size combinations if only sampled; route/locale coverage exhaustive for visible static strings, risk-based state/viewport sampling with documented matrix.
+4. Content checks: scan source/locales for unresolved test markers/placeholder tokens and duplicate/missing keys (allow intentional developer/test text outside release). Scan rendered DOM visible text for accidental unresolved localization keys, replacement glyphs, stray letters, TODO/TBD, lorem ipsum, literal undefined/null/NaN, object serialization, unintended labels, raw errors and duplicate/redundant copy. Do not blanket reject valid source content, real "unknown" localized state, IDs or numerical values; human-review flagged strings and screenshots incl. Devanagari. Native/fluent team member reviews static translations for meaning. All shipped locale keys must map to nonempty intentional strings; approved identical proper names allowed. Scan release routes/build for test widgets, mock data masquerading as live, inactive handlers and hidden secrets; actual operational mock adapter remains intentionally labelled.
+5. Inspect 360/768/1440 widths + critical 320px and 200% zoom; check full page/screen screenshot after fonts loaded and relevant content populated. Fix spacing, overflow, wraps, broken assets, inconsistent components, truncated unreadable values and poor contrast. Keyboard/tab order and focus, labels/live regions, reduced motion, touch target, accessible chart alternative. Automated accessibility candidate axe (verify T02); manual screen reader/keyboard spot check; no certification claim. Browser console expected handled 4xx documented; unexpected uncaught errors/resource failures fixed.
+6. Record evidence row: route | role | locale | state | viewport/device | control/actions | observed status | screenshot/test | commit | defect/next. Mark pass/fail/blocked per actual evidence. A missing UI browser or language reviewer is a blocker/limitation, not a passed gate. Final reviewer and Sachin approve only after blocker fixes. No product screens were executed during this documentation revision.
+
+## Add-on rehearsal (N23)
+In an isolated branch, take a small realistic extension (e.g. one additional localized filter derived from an existing field; not an invented official requirement), map source and scope, assign module owner, check contract compatibility, add tests, verify unchanged core workflows, then discard/revert isolated experiment without changing release. During event treat new organizer requirements as factual only after receiving them; preserve baseline release and repeat review/release gates.
