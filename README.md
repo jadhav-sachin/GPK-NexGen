@@ -3,7 +3,7 @@
 Nivaran OS complete competition product — engineering baseline; product name is finalized as Nivaran OS. Inclusive multilingual grievance intake, policy-governed agentic actions, historical evidence, incident fusion, SLA early warning and officer operations. All supplied records and department actions are synthetic; no real government integration.
 
 ## Status
-The [B00 and T01 feasibility reports](docs/feasibility/README.md) document isolated provider checks and limitations. The application has not been scaffolded. See [implementation](docs/implementation.md) for T02 readiness and the separate deployment gate. Sachin reports pre-event development and AI tools are permitted. Verify later organizer changes and redistribution permission separately.
+The T02 workspace runs a multilingual public shell and a health API. The [feasibility reports](docs/feasibility/README.md) cover isolated provider checks. See [implementation](docs/implementation.md) for lead-reviewed progress and the separate deployment gate. Sachin reports pre-event development and AI tools are permitted. Verify later organizer changes and redistribution permission separately.
 
 ## Repository guide
 - [Requirements](docs/requirements.md): official scope, two tiers, acceptance criteria.
@@ -18,12 +18,39 @@ The [B00 and T01 feasibility reports](docs/feasibility/README.md) document isola
 
 Preserve Git history and the six original inputs under docs/sources/ and data/source/. The [source manifest](docs/source-audit.md) identifies the supplied pack. Check permission before public redistribution.
 
-## Planned setup (commands not yet implemented)
-Feasibility used Node.js v24.18.0 and npm 11.16.0. See [architecture](docs/architecture.md) for provider choices. T02 owns application dependencies and a verified setup procedure. After T02, copy .env.example to local .env, fill credentials privately, run npm ci, apply migrations and seed synthetic data using documented scripts. Planned root commands: npm run dev, npm run lint, npm run typecheck, npm test, npm run build. Exact commands and deployment instructions must be verified and updated by implementing tasks. Never commit .env or service credentials.
+## Run locally
+Use Node.js 24.18.0 and npm 11.16.0 from the repository root. The lockfile covers all three workspaces. No credentials, migrations or seed data are needed for the shell.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [the web app](http://localhost:5173) in Chrome. The dev command builds and watches the contracts, starts Express on loopback port 3000 and proxies `/api` through Vite. Use Ctrl+C to stop. If PowerShell restricts script wrappers, use `npm.cmd` and `npx.cmd`.
+
+### Local configuration
+
+- Keep your existing private `.env`. If needed, copy [.env.example](.env.example) to a new root `.env`. The development API gives process variables precedence. Test and production API processes read only their environment. Restart after changing configuration.
+- Use only the isolated test database. Supply the T01 session pooler `DATABASE_URL` with a percent-encoded password and no query or fragment. Download the trusted project CA from Supabase into ignored `.local/supabase.crt` or set `DATABASE_CA_FILE` to its path. Keep TLS verification enabled.
+- Provider credentials stay server-side. Supply Supabase and Langfuse keys in the groups shown in the example. Keep `TRACE_EXPORT=false` unless an isolated trace export is approved. Production validation requires the database, all three provider groups and an HTTPS web origin. See [architecture](docs/architecture.md) for model pins and limits. Never put secrets in `VITE_*`, screenshots, Git or logs.
+
+### Verify
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+```
+
+Playwright uses installed Chrome on local Windows. On other systems install Chromium before the browser check with `npx --no-install playwright install chromium`. CI installs Chromium with Linux dependencies. The test starts the built API and Vite preview on loopback ports 3173 and 4173 with database and trace export disabled. Screenshots land in ignored `test-results/`. After building, `npm start` runs just the compiled API.
 
 ## API and demo
-Proposed API contracts in architecture.md; update README with working examples after implementation. Demo: routine permitted mock resolution followed by explicit resolution confirmation or authorized human closure, sensitive human review, duplicate or SLA alert, citizen tracking/dispute and public redacted trace. Record 2–5 minute video. No invented results. Deployment URL, trace URL and video link pending.
+Only [GET /api/v1/health](http://127.0.0.1:3000/api/v1/health) is mounted. Expect HTTP 200 with `{"data":{"status":"live"}}` without a database, or `{"data":{"status":"ready"}}` after a successful database probe. A configured database outage returns a sanitized 503 with a request ID. Neither status verifies other providers.
+
+The remaining [v1 contracts](packages/contracts/src/routes.ts) are for later tasks. The planned demonstration covers routine mock resolution, explicit confirmation or authorized human closure, sensitive review, duplicate or SLA alert, tracking, dispute and a public redacted trace. Hosted URL, product trace and 2–5 minute video are pending.
 
 ## Dataset integration
-Use all three original CSVs as development reference data; actual judging uses unseen scenarios, and any authorized replacement pack is validated before activation. Import with preserved IDs, schema validation, checksums and referential integrity; historical text is the embedding corpus, category master is policy authority, directory is mock routing authority. Supplied pack is synthetic and not judging ground truth. No real department/directory notifications or government actions; verified authentication emails may use approved synthetic test accounts only. See requirements and architecture for acceptance conditions. The specification archive does not contain credentials or application code; setup commands above remain planned until verified.
+Use all three original CSVs as development reference data; actual judging uses unseen scenarios, and any authorized replacement pack is validated before activation. Import with preserved IDs, schema validation, checksums and referential integrity; historical text is the embedding corpus, category master is policy authority, directory is mock routing authority. Supplied pack is synthetic and not judging ground truth. No real department/directory notifications or government actions; verified authentication emails may use approved synthetic test accounts only. See requirements and architecture for acceptance conditions.
 
