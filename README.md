@@ -3,7 +3,7 @@
 Nivaran OS complete competition product — engineering baseline; product name is finalized as Nivaran OS. Inclusive multilingual grievance intake, policy-governed agentic actions, historical evidence, incident fusion, SLA early warning and officer operations. All supplied records and department actions are synthetic; no real government integration.
 
 ## Status
-Specification v1.2 implementation baseline (feasibility pending); application not implemented yet. Stack and external dependencies pending T01 feasibility checks. Sachin reports AI tools are unrestricted and the complete website is expected before the event; proceed with pre-event development. Verify any later organizer add-ons and public source redistribution rules separately. No implementation or test result is claimed.
+The [B00 and T01 feasibility reports](docs/feasibility/README.md) document isolated provider checks and limitations. The application has not been scaffolded. See [implementation](docs/implementation.md) for T02 readiness and the separate deployment gate. Sachin reports pre-event development and AI tools are permitted. Verify later organizer changes and redistribution permission separately.
 
 ## Repository guide
 - [Requirements](docs/requirements.md): official scope, two tiers, acceptance criteria.
@@ -16,10 +16,10 @@ Specification v1.2 implementation baseline (feasibility pending); application no
 - [Quality gates](docs/quality-gates.md): requirement-to-evidence matrix, test and release protocol.
 - [Source audit](docs/source-audit.md): verified headers/checksums, requirement crosswalk, policy correction and gaps.
 
-For an existing repository, compare and copy only the ten Markdown specs from this archive; keep source files, code, Git history and any verified progress. Use docs branch/PR if integration exists. Place original organizer MHT, PDF and HTML in docs/sources/ and three original CSVs in data/source/. Use the canonical names in docs/source-audit.md, even if downloaded copies have suffixes; preserve bytes. This archive contains specifications only, not the original organizer files. Verify redistribution permissions before public repository publication.
+Preserve Git history and the six original inputs under docs/sources/ and data/source/. The [source manifest](docs/source-audit.md) identifies the supplied pack. Check permission before public redistribution.
 
 ## Planned setup (commands not yet implemented)
-Node.js 24 LTS candidate and npm; Supabase project, Gemini API access, Langfuse project, Vercel frontend and persistent API host candidate. See lead-runbook; exact versions/hosts pending feasibility. After T02, copy .env.example to local .env, fill credentials privately, run npm ci, apply migrations and seed synthetic data using documented scripts. Planned root commands: npm run dev, npm run lint, npm run typecheck, npm test, npm run build. Exact commands and deployment instructions must be verified and updated by implementing tasks. Never commit .env or service credentials.
+Feasibility used Node.js v24.18.0 and npm 11.16.0. See [architecture](docs/architecture.md) for provider choices. T02 owns application dependencies and a verified setup procedure. After T02, copy .env.example to local .env, fill credentials privately, run npm ci, apply migrations and seed synthetic data using documented scripts. Planned root commands: npm run dev, npm run lint, npm run typecheck, npm test, npm run build. Exact commands and deployment instructions must be verified and updated by implementing tasks. Never commit .env or service credentials.
 
 ## API and demo
 Proposed API contracts in architecture.md; update README with working examples after implementation. Demo: routine permitted mock resolution followed by explicit resolution confirmation or authorized human closure, sensitive human review, duplicate or SLA alert, citizen tracking/dispute and public redacted trace. Record 2–5 minute video. No invented results. Deployment URL, trace URL and video link pending.

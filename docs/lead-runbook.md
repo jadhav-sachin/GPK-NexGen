@@ -22,7 +22,7 @@ Choose one service per capability. Accounts now, paid activation only by explici
 | Speech | voice intake | test target device/browser, mic permissions and Marathi/Hindi/English; if unsupported evaluate one verified STT provider and obtain consent/budget | actual transcript correction tests, no invented compatibility |
 | Coding agents | implementation | each member select available tool; authorize only repo/worktree; enforce AGENTS.md and task scope | diff, tests, handoff, no extra modules |
 
-Hosting note: Vite can deploy to Vercel. Render's documented free web service sleeps on idle, so it is not a reliable unattended worker/scheduler. If budget allows, persistent API/worker host is preferred; if zero budget, verify a supported scheduler/host alternative at T01 or explicitly restrict live hosted prototype and run the same worker locally during demo. Do not claim always-on monitoring on sleeping compute. This decision must be closed before T02. Langfuse supports sharing individual public traces; check actual judging link requirements and public redaction. No need to publish whole private project.
+Hosting is deferred to [DEPLOY](quality-gates.md) and requires lead approval. Check current region, limits, pricing and rollback plan before provisioning. Render Free sleeps on idle. A supervised local worker cannot establish hosted recovery or unattended monitoring. Keep public trace sharing restricted to approved redacted synthetic examples.
 Official verification entrypoints: https://vercel.com/docs/frameworks/frontend/vite ; https://render.com/docs/free ; https://langfuse.com/docs/observability/features/url ; https://supabase.com/docs ; https://ai.google.dev/gemini-api/docs . Recheck availability and cost at setup. No purchases authorized.
 
 ### Environment inventory (names proposed; T02 owns exact .env.example)
@@ -33,7 +33,7 @@ The sequence uses task graph in implementation.md; wave labels do not override d
 | Gate/phase | Agents implement | Sachin/human actions before/during | Exit condition |
 |---|---|---|---|
 | G0/B00 | Finish short read-only audit of v1.2; no scaffold | preserve B00 prior evidence, repo access, source permission, review specs, assign team; create permitted accounts | B00 output and baseline SHA reviewed |
-| G1/T01 | isolated spikes: AI, embeddings, DB/Auth, speech, tracing, host | prepare project/key/env privately; test target phone/browser, check quotas and paid options; collect evidence; choose exact stack/model/host once | actual smoke evidence, decisions approved |
+| G1/T01 | review isolated AI, DB/Auth, speech, policy and trace checks | confirm provider access, quota evidence and open limitations | lead records accepted baseline and assigns T02 |
 | T02 | build shared foundation, configs/CI/contracts | verify existing integration branch or create only if absent; confirm feature scope, review contract DTOs/errors/events and naming; give agents commit SHA | baseline CI and clean setup |
 | T02u | original brand/name, design system, route/state/control inventory and English/Hindi/Marathi locale architecture | approve screenshots, identity, components, colors/fonts and locale review plan; allocate actual language reviewer | one cohesive approved shell/design system before feature UI |
 | G2/T03–T06 | data/import, auth, domain policy | create isolated DB and demo accounts, confirm policy note and source hash, review migration/test outputs and shared contract PR | import/auth/policy integrated |
@@ -93,5 +93,5 @@ Core narrative: "One conversation turns a messy citizen grievance into a trackab
 - 2–5 minute demo video: problem/solution 20s; routine voice-to-tool 70s; sensitive gate 40s; duplicate/SLA 50s; trace, dispute and impact 40s. Adjust to fit actual organizer range.
 - Check clean repo and README/architecture/API, actual deployed interface, public redacted Langfuse link opened signed-out, video access and official portal submission requirements. Confirm exact current rules before final submit. Keep a local demo with same real provider and seeded synthetic data as fallback; label any recorded fallback honestly.
 
-## 6. Immediate command to coding agent (finish B00, then T01)
-Use the launcher in execution-playbook.md with B00 and no allowed product-code paths. Tell agent to inspect root files, exact organizer CSVs, Git status and documentation consistency. Request unresolved items and human prerequisites only. No scaffolding, package install or deployment before gate approval. The user has already run an initial B00; final evidence is not in our conversation. Ask agent for final read-only report against v1.2, no redoing unnecessary checks. After B00 report, share results with mentor and lock T01 assignments. The approved actual product follows; disposable spikes may use safe synthetic inputs. No need to restart existing Git history.
+## 6. Foundation handoff
+Review [B00 and T01](feasibility/README.md) and the [ledger](implementation.md) on integration. Confirm quota limits before sizing workloads. Assign T02 explicitly with base SHA, ownership and allowed paths. Keep deployment, paid activation and release approval separate.
