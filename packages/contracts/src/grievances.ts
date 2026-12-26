@@ -1,0 +1,33 @@
+import { z } from 'zod'
+import { id, mutation, pagination, priority, sourceId, status, text, timestamp, version } from './common.js'
+import { reviewReason } from './policy.js'
+
+export const grievanceQuery = pagination.extend({
+  status: status.optional(), priority: priority.optional(), departmentId: sourceId.optional(),
+  search: z.string().trim().min(1).max(120).optional(),
+})
+export const grievance = z.strictObject({
+  grievanceId: id, reference: sourceId, status, priority, categoryId: sourceId.nullable(),
+  departmentId: sourceId.nullable(), summary: text.nullable(), submittedAt: timestamp,
+  dueAt: timestamp.nullable(), version,
+})
+export const grievanceDetail = grievance.extend({
+  description: text, location: text.nullable(), assignee: text.nullable(),
+  resolutionVersion: version.nullable(), resolution: text.nullable(),
+})
+export const grievanceEvent = z.strictObject({
+  eventId: id, grievanceId: id, previous: status.nullable(), status, at: timestamp,
+})
+export const feedback = z.strictObject({
+  resolutionVersion: version, decision: z.enum(['CONFIRM', 'DISPUTE']),
+  comment: text.optional(), idempotencyKey: id,
+})
+export const review = z.strictObject({ reviewId: id, grievance, reason: reviewReason, version })
+export const reviewDecision = mutation.extend({
+  decision: z.enum(['APPROVE', 'REJECT_RECOMMENDATION']), reason: text,
+})
+export const assignment = mutation.extend({ departmentId: sourceId, assignee: text.optional(), reason: text })
+export const resolution = mutation.extend({ evidence: text, resolution: text })
+export const closure = mutation.extend({ reason: text })
+export type Grievance = z.infer<typeof grievance>
+export type Feedback = z.infer<typeof feedback>

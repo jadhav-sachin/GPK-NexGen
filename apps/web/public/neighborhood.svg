@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 376 180" fill="none">
+  <defs>
+    <pattern id="windows" width="18" height="22" patternUnits="userSpaceOnUse">
+      <rect x="4" y="3" width="9" height="13" rx="1" fill="#6b9de9"/>
+    </pattern>
+    <g id="tree">
+      <path d="M0 0v-23" stroke="#294e89" stroke-width="4"/>
+      <path d="M-16-32c0-10 8-33 16-33s16 23 16 33a16 16 0 0 1-32 0" fill="#38877e"/>
+      <path d="M0-12v-32m0 20 7-9m-7 2-6-7" stroke="#165d63" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <circle cx="186" cy="140" r="126" fill="#d6e6ff"/>
+  <path d="M0 180v-52h26V89h38v25h40V55h40v67h67V70h31V41h40v55h41v33h35v51" fill="#b5d2fc"/>
+  <path d="M34 57h45m228 13h41M70 41h21" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+  <rect x="54" y="83" width="67" height="97" rx="3" fill="#699cee"/>
+  <path fill="#f8fbff" d="M54 83h53v97H54z"/>
+  <path fill="url(#windows)" d="M54 89h53v84H54z"/>
+  <path fill="#3471d9" d="M223 77h79v103h-79z"/>
+  <path d="M239 87h52m-52 15h52m-52 15h52m-52 15h52" stroke="#afceff" stroke-width="6"/>
+  <path d="m94 121 82-39 82 39z" fill="#376ece"/>
+  <path fill="#fff" d="M102 121h148v59H102z"/>
+  <path d="M99 125h155M97 174h158" stroke="#90b5f0" stroke-width="8"/>
+  <path d="M117 130v40m25-40v40m68-40v40m25-40v40" stroke="#6196e5" stroke-width="11"/>
+  <path d="M160 170v-20a16 16 0 0 1 32 0v20" fill="#234f9c"/>
+  <circle cx="176" cy="105" r="7" fill="#fff"/>
+  <use href="#tree" x="38" y="180"/>
+  <use href="#tree" x="304" y="180"/>
+  <use href="#tree" transform="translate(336 180) scale(.7)"/>
+  <path d="M176 78c-7-8-29-29-29-45a29 29 0 0 1 58 0c0 16-22 37-29 45" fill="#2563eb"/>
+  <path d="m164 33 8 8 15-16" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

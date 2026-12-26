@@ -3,7 +3,7 @@
 Canonical scope: [requirements.md](requirements.md). All R/E/N IDs refer to that document. No Tier 3. Product name: **Nivaran OS**. See [feasibility evidence](feasibility/README.md) for the provider baseline. T02 owns application dependency pins and contracts.
 
 ## Stack and boundaries
-Node.js 24 LTS, npm workspaces, TypeScript strict, React/Vite, React Router, TanStack Query, Tailwind/shadcn, react-i18next/i18next candidate (verify at T02; static locale dictionaries), Motion (only useful transitions), Recharts, Leaflet/OSM; Express API; Supabase PostgreSQL/Auth and pgvector; Google Gen AI SDK (Gemini generation and embeddings); Zod; Langfuse; Vitest/Playwright. Pin tested versions in lockfile. Use one web app and one modular API, not microservices. Deploy static web (Vercel candidate) and long-running Node API/worker (Render paid persistent service candidate; DEPLOY requires lead approval before hosting or expense); prefer same-origin proxy, otherwise explicit CORS allowlist. No extra queue infrastructure initially. T02 chooses and pins exact dependency versions using the T01 evidence; all optional UI libraries are candidates, not blanket dependencies.
+Node.js 24 LTS, npm workspaces, TypeScript strict, React/Vite, React Router, TanStack Query, Tailwind/shadcn, react-i18next/i18next with static locale dictionaries, Motion (only useful transitions), Recharts, Leaflet/OSM; Express API; Supabase PostgreSQL/Auth and pgvector; Google Gen AI SDK (Gemini generation and embeddings); Zod; Langfuse; Vitest/Playwright. Pin tested versions in lockfile. Use one web app and one modular API, not microservices. Deploy static web (Vercel candidate) and long-running Node API/worker (Render paid persistent service candidate; DEPLOY requires lead approval before hosting or expense); prefer same-origin proxy, otherwise explicit CORS allowlist. No extra queue infrastructure initially. The T02 lockfile includes the libraries used by the foundation. Other UI libraries remain candidates for their assigned tasks.
 
 ```
 apps/web/src/{routes,features,components,lib}
@@ -71,11 +71,11 @@ Internal tool registry (some tools are workflow-only rather than directly model-
 - Emerging radar: compare recent incident counts by category/locality against prior window; require minimum count and display counts/windows; no causal claims.
 
 ## API contracts (v1)
-Prefix /api/v1; JSON success {data,meta?}; error {error:{code,message,requestId,details?}}. Shared Zod contracts define exact fields. ISO UTC dates, cursor pagination, bounded page size, explicit enums. Auth bearer token except health/public aggregates. Mutation requests carry idempotency key and expected version where applicable. 400 validation, 401 auth, 403 permission, 404 inaccessible/not found, 409 conflict, 429 limits, 503 dependency failure.
+Prefix /api/v1; JSON success {data,meta?}; error {error:{code,message,requestId,details?}}. Shared Zod contracts define exact fields. ISO UTC dates, cursor pagination, bounded page size, explicit enums. Auth bearer token except health/public aggregates. Mutation requests carry idempotency key and expected version where applicable. 400 validation, 401 auth, 403 permission, 404 inaccessible/not found, 409 conflict, 429 limits, 500 unexpected failure, 503 dependency failure.
 
 | Method/path | Request → response / authorization |
 |---|---|
-| GET /health | readiness; no secrets |
+| GET /health | public, no query parameters. HTTP 200 `data.status` is `live` without DB configuration or `ready` after `SELECT 1`. HTTP 503 `DEPENDENCY_UNAVAILABLE` on database failure. Server-generated `X-Request-Id` and `Cache-Control: no-store`. |
 | GET /categories, /departments | reference lists; authenticated |
 | POST /conversations | language → conversation ID; citizen |
 | POST /conversations/:id/messages | text/transcript → assistant reply, draft, version, missing fields; owner |
@@ -101,7 +101,7 @@ Prefix /api/v1; JSON success {data,meta?}; error {error:{code,message,requestId,
 No external write endpoints for internal AI tools. API handlers and tools share domain services. Implement exact request/response schemas with tests before dependent UI tasks; changes require contract review.
 
 ## Observability, deployment and feasibility
-Langfuse spans for generation, retrieval, policy and tools; correlation IDs link DB audit/run records. Public traces use synthetic examples and redacted inputs/outputs; verify public access separately. Never expose hidden reasoning. Retain browser recognition with explicit consent, editable transcripts, retry and mandatory typed fallback. Never submit a transcript automatically. Recheck the actual demo browser in T05c. Use local/mock adapters for tests, not as undisclosed demo substitutes. Environment keys: DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, server-only auth/DB credentials as needed, GEMINI_API_KEY, GEMINI_MODEL, EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL, WEB_ORIGIN, PORT. Finalize exact names in .env.example during foundation. Never expose server secrets through VITE_ variables. Confirm account limits before sizing traffic. Hosted verification follows DEPLOY.
+Langfuse spans for generation, retrieval, policy and tools; correlation IDs link DB audit/run records. Public traces use synthetic examples and redacted inputs/outputs; verify public access separately. Never expose hidden reasoning. Retain browser recognition with explicit consent, editable transcripts, retry and mandatory typed fallback. Never submit a transcript automatically. Recheck the actual demo browser in T05c. Use local/mock adapters for tests, not as undisclosed demo substitutes. Environment keys: DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, server-only auth/DB credentials as needed, GEMINI_API_KEY, GEMINI_MODEL, EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL, WEB_ORIGIN, PORT, DATABASE_CA_FILE, TRACE_EXPORT. See [environment example](../.env.example) and [setup](../README.md#local-configuration). Never expose server secrets through VITE_ variables. Confirm account limits before sizing traffic. Hosted verification follows DEPLOY.
 
 ## Binding implementation refinements
 - Add dataset_imports (source filename, SHA-256, schema version, row count, status, timestamp), notifications (citizen_id, grievance_id, event_id, channel, status, redacted payload, dedupe key unique, timestamps), and restricted grievance_identity storage. Historical embeddings record model, dimensions and source text hash. Reject incompatible vectors; reindex before switching models. Import all three source tables atomically; no destructive replacement without approval.
@@ -129,7 +129,19 @@ Dedicated module ownership:
 - M2: apps/api/src/modules/{data,auth,history,sla}, supabase/migrations and scripts/import/index; DB repository adapters and deployment configuration assigned by lead.
 - M3: apps/api/src/modules/{grievances,policy,dispatch,reviews,incidents,notifications,analytics}, domain state/transactions and tests; no provider SDK in policy domain.
 - M4: apps/web, localized strings, component library, typed client integration, browser tests (T02 lead scaffolds foundation before M4 takes ownership at T02u). API handlers live with their module owner.
-These paths are proposed canonical boundaries; T02 records exact paths and exports before parallel implementation. No duplicate grievance mutation service; orchestration calls the domain service.
+
+### T02 foundation for contract review · 2026-12-27
+
+Owner S. Node 24.18.0, npm 11.16.0, strict TypeScript 6.0.3. [Root scripts](../package.json) and [lockfile](../package-lock.json) pin the workspaces. Both applications depend on `@nivaran/contracts`, which depends only on Zod 4.6.7. Neither application imports the other.
+
+- [Contract exports](../packages/contracts/src/index.ts) include the modules listed above and [routes](../packages/contracts/src/routes.ts). Use `routes` in declaration order and `RouteName`, `RouteInput`, `RouteResponse`. Entries specify method, full path, path parameters, input (decoded query or JSON), success schema and HTTP status. Only health is mounted. Other entries are producer/consumer contracts including the later read-only copilot. Optional public summary remains deferred.
+- `common` exports `status`, `priority`, `pagination` (20 by default, maximum 100), `errorCode`, `errorStatus` and `errorEnvelope`. `auth` exports `profile`, `role`, `session` and `Authenticator.authenticate(bearerToken)` returning a session or null asynchronously. T04 owns JWT validation and trusted role lookup. Schema validity grants no permission.
+- `grievances.feedback` binds to a resolution version, separate from `intake.confirmDraft`. Use `notification`, `runEvent`, `auditEvent`, `analyticWindow` and `overview` for shared events and scoped views. [Fixtures](../tests/fixtures.ts) stay in tests. Contract changes require lead review before dependent work.
+- [API](../apps/api/src/server.ts) loads validated settings, then composes Express 5.3.0 `createApp`, `lib/database.connectDatabase` (pg 8.23.1, verified TLS, one probe connection, 3 s connection and query limits) and `ai/tracing.createTracing`. The dedicated `TraceBoundary` exports only `api.health` with generated request ID and HTTP status when enabled. No global HTTP capture. Langfuse OTEL 6.2.0 uses OpenTelemetry SDK trace 2.12.2. The [provider factory](../apps/api/src/ai/providers/clients.ts) constructs Google Gen AI 3.12.0 and Supabase JS 2.121.0 clients. T02 checks client construction offline and span contents in memory. Live SDK operations need separate verification.
+- [Web](../apps/web/src/main.tsx) uses React 19.3.1, Vite 8.4.6, Tailwind 4.3.5 and `lib/locale` (i18next 27.2.17, react-i18next 18.0.5). [checkHealth](../apps/web/src/lib/api.ts) uses the same-origin proxy and validates responses against shared schemas. T02u owns design and language sign-off.
+- Verification uses Vitest 5.1.2, Playwright 1.66.1 and `@axe-core/playwright` 4.14.1. Use k6 for the later isolated capacity gate. No provider load test or hosted rollout in T02. To roll back before dependent work, revert the foundation PR as a unit. No schema changes.
+
+The remaining module paths above are reserved for their assigned tasks. Orchestration calls the domain service.
 
 ### Asynchronous processing and multi-agent roles
 Intake, evidence/retrieval, decision proposal, policy gate, execution and monitoring are explicit bounded workflow roles with typed handoffs and separate spans; an independent LLM call is only used where it improves reasoning over deterministic code. Actual model-selected allowlisted tool calls must go through the same domain services. Policy and authorization are never delegated to a model. The POST confirm transaction creates a submitted case + unique run job + audit/notification event and returns 202 with case and run references. GET run/events exposes state and polling cadence. The worker claims pending jobs using short DB lease/row-lock transactions, heartbeats/expiry and safe reclaim; never keep DB transaction open during LLM/embedding/network calls. Use transactional outbox for dispatch/notifications, durable receipts and unique operation key; retry only transient errors. Enforce per-user, provider and global concurrency limits; return 429/Retry-After or safe review when capacity is constrained. Report actual queue age and error status. Do not call every LLM role an autonomous agent if implemented deterministically; trace genuine handoffs.
@@ -158,7 +170,7 @@ Record any new accepted decision with date, owner, alternatives, evidence, affec
 
 ### T01 provider choices for foundation · 2026-12-27
 
-Owner S with M2/M3/M4. [Probe reports](feasibility/README.md) record tested versions and failure history. T02 must validate and lock the actual SDKs. Node v24.18.0, npm 11.16.0 and disposable pg 8.23.1 were observed. No Google, Langfuse or Supabase client SDK was tested.
+Owner S with M2/M3/M4. [Probe reports](feasibility/README.md) record tested versions and failure history. Node v24.18.0, npm 11.16.0 and disposable pg 8.23.1 were observed. T01 used HTTP for Google, Langfuse and Supabase Auth. See the T02 pins above for application SDKs.
 
 | Capability | Selected approach and limits |
 |---|---|

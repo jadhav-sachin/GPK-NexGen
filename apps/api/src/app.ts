@@ -1,0 +1,55 @@
+import { randomUUID } from 'node:crypto'
+import express, { type ErrorRequestHandler, type Response } from 'express'
+import { errorEnvelope, errorStatus, routes, type ErrorCode } from '@nivaran/contracts'
+import type { TraceBoundary } from './ai/tracing/index.js'
+
+type Options = {
+  database?: { check(): Promise<void> } | undefined
+  tracing?: TraceBoundary | undefined
+}
+
+function failure(res: Response, code: ErrorCode, message: string) {
+  const error = { code, message, requestId: res.locals.requestId }
+  res.status(errorStatus[code]).json(errorEnvelope.parse({ error }))
+}
+
+export function createApp({ database, tracing }: Options = {}) {
+  const app = express()
+  app.disable('x-powered-by')
+  app.disable('etag')
+  app.use((_req, res, next) => {
+    res.locals.requestId = randomUUID()
+    res.set({ 'X-Request-Id': res.locals.requestId, 'Cache-Control': 'no-store' })
+    next()
+  })
+  // Share an in-flight query so concurrent public probes cannot exhaust the pool.
+  let pending: Promise<void> | undefined
+  app.get(routes.health.path, async (req, res) => {
+    let finish: ReturnType<TraceBoundary['startHealth']> | undefined
+    try {
+      finish = tracing?.startHealth(res.locals.requestId)
+    } catch { console.warn('Trace unavailable') }
+    res.once('finish', () => {
+      try { finish?.(res.statusCode) } catch { console.warn('Trace unavailable') }
+    })
+    if (!routes.health.input.safeParse(req.query).success) {
+      return failure(res, 'VALIDATION', 'Invalid request')
+    }
+    if (database) {
+      try {
+        pending ??= database.check().finally(() => { pending = undefined })
+        await pending
+      } catch {
+        return failure(res, 'DEPENDENCY_UNAVAILABLE', 'Service temporarily unavailable')
+      }
+    }
+    res.json(routes.health.response.parse({ data: { status: database ? 'ready' : 'live' } }))
+  })
+  app.use((_req, res) => failure(res, 'NOT_FOUND', 'Resource not found'))
+  const onError: ErrorRequestHandler = (_error, _req, res, next) => {
+    if (res.headersSent) return next(_error)
+    failure(res, 'INTERNAL', 'Unexpected error')
+  }
+  app.use(onError)
+  return app
+}
