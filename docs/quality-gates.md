@@ -35,10 +35,10 @@ At T13/T16 add PASS/FAIL/BLOCKED, test command, commit, environment and safe evi
 | N07 | Responsive, readable, keyboard, accessible labels, localized error/status, voice fallback | T05c,T09c,T13 |
 | N08 | Clean checkout, lockfile, migrations, typed exports/contract tests, shared components and reproducible setup | T02,T03,T13 |
 | N09 | Task branch/handoff, approved contract or migration ownership, reviewed PR, actual evidence ledger | B00,T02,T13 |
-| N10 | Actual T01 structured/tool calls, model/dimensions/quotas, auth/vector, speech, public trace and host/worker smoke | T01a,T01b,T01c,T01d,T02 |
+| N10 | Isolated model/tool, embedding dimension/batch, Auth/vector, microphone and signed-out trace evidence. Confirm project quotas before sizing. Hosted checks move to DEPLOY. | T01a–d,T02,DEPLOY |
 | N11 | Isolated 10k operational case/50 VU read profile and actual p95/error results against documented target | T13,T16 |
 | N12 | Accepted confirm latency, bounded queues/timeouts/backpressure, actual small provider smoke; no open transaction across provider call | T08b,T13,T16 |
-| N13 | Worker kill/restart, leases/idempotency, duplicate concurrent scanner and retry, measured recovery | T11,T13,T16 |
+| N13 | Worker kill/restart, leases/idempotency, duplicate concurrent scanner and retry, measured recovery | T11,T13,DEPLOY,T16 |
 | N14 | Mobile/desktop/a11y review, screenshot and browser evidence | T13,T16 |
 | N15 | Isolated environments, explicit env validation, health/readiness, deployment and migration/recovery, dependency review and budgets | T02,T13,T16 |
 | N16 | Requirement-to-evidence ledger, unit/contract/integration/E2E and independent review, observed failures included | T13,T16 |
@@ -91,6 +91,15 @@ Run against isolated DB/project with lead-approved local/staging resources, no r
 - Real provider smoke: 3+ short synthetic cases per language as quota allows; timed intake and complete workflow, report raw sample size and observed p50/p95 (small-sample diagnostic only), token/call counts, failures/retries/429, actual speech support. Do NOT send load-test traffic to model/trace provider without separate approval. User gets progress/errors during slow operations; initial targets p95 <=15s intake and <=60s processing, treated as hypotheses to adapt after actual quotas.
 - Browser performance: production build, measure critical route on target phone/device or throttled browser, report settings and observed LCP/JS payload if available; aim <= 2.5s warm route LCP and avoid excessive bundles. Do not present synthetic measurement as field-user performance. Split heavy admin chart/map bundles only when measured.
 - Deployment worker: prove scheduler/leases keep working while host is available; if host sleeps, explicitly record inability to provide unattended monitoring. Persistent paid host requires budget approval, or demonstrate local worker and clearly document hosted limitations. Never use unauthorized keep-alive workarounds.
+
+## DEPLOY — approval and hosted verification
+
+Owner S with M2. Pending lead approval. This gate defers hosted execution and recovery beyond T01. Keep local failure, recovery and idempotency tests at T11/T13. At T13 record the outstanding hosted checks explicitly. Complete them on the approved candidate before T16 release sign-off.
+
+1. Lead approves the environment, region, quota and cost ceiling before provisioning or deploying. Paid activation requires separate explicit approval.
+2. Record candidate SHA, HTTPS frontend and API smoke, nested-route reload, auth/CORS, readiness and redacted diagnostics. Verify actual pool budget and scheduler behavior under the host's idle policy.
+3. Interrupt the worker with a synthetic pending action. Verify lease reclaim, recovery within two scan intervals, continued scheduling and no duplicate case, order, receipt or notification. Run two scanners and check one logical escalation.
+4. Record commands, timings, failures, reviewer and rollback path for N10, N13, N15 and N24. A sleeping host cannot substantiate unattended monitoring. Local polling alone cannot pass DEPLOY.
 
 ## Release go/no-go
 Block release on failed R01–R20, N19–N22 core quality, privacy/authorization/policy failure, corrupted data, invented evidence, broken critical user journey, inability to complete public trace safely, or missing required deliverable. Other N criteria must be tested and evidenced; capacity limitations may be accepted only by explicit lead decision, never by claiming an untested result. A candidate not meeting a proposed non-functional load target is not "production ready"; record measured capacity, limitations and decision on whether competition prototype can be submitted. Cut Tier 2 items only before jeopardizing mandatory workflows or baseline visual/content/interaction quality. No promise of uptime, unlimited concurrency, actual govt deployment or victory.

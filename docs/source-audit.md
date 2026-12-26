@@ -97,6 +97,8 @@ Re-read all ten v1.1 specifications and the supplied six original files, includi
 | quality-gates | test traceability of all R/N/E/D IDs and real UI/locale/content/safety/auth/recovery evidence |
 | source-audit | verified source hashes, original requirement coverage, revision rationale and remaining verification gaps |
 
+At the time of the v1.2 archive, the following items remained open. See [B00 and T01 evidence](feasibility/README.md) and the [current ledger](implementation.md) for subsequent results.
+
 Remaining feasibility/approval: B00 final repository report and baseline SHA; actual account/model/API quotas, embedding/STT behavior across three languages, hosting/worker continuity, cost consent, exact dependencies/contracts and approved design name/tokens; actual app, integrations, load, browser/device, accessibility, translations and release results. No application implementation or validation claimed. All original attachments, v1.1 archive and existing Git repository preserved by this separate v1.2 archive.
 
 ### Static bundle verification (observed)

@@ -1,6 +1,6 @@
 # Implementation and verified progress — v1.2
 
-Status: v1.2 planning baseline. B00 was started by Sachin (partial output supplied: files moved; final audit not evidenced). All implementation tasks remain PENDING; no repo commit, service connection, test or deployment claimed. Re-run/finish B00 briefly against upgraded baseline, then T01. Lead reports pre-event build/AI tools permitted; continue now. Requirements IDs remain stable; quality-gates.md owns verification. Subtask IDs below are atomic work assignments, not additional scope. Single accountable owner per subtask. S=Sachin, M2=data/backend, M3=domain policy, M4=web. S backs up M2/M3/M4; M2 backs up S. Confirm allocations before beginning. Lead may reassign by recording owner/path change; never let two agents edit same files.
+Status on 2026-12-27: B00 and T01a–d evidence is in [feasibility](feasibility/README.md) for lead review. The corrected database URI and test-user JWT passed. T02 is PENDING and technically ready for local foundation work once the lead accepts the evidence and assigns it. Confirm account quotas before locking throughput or indexing the corpus. DEPLOY is pending separate approval and does not block local foundation. No application implementation, hosted deployment or merge claimed. Requirements IDs remain stable; quality-gates.md owns verification. Subtask IDs below are atomic work assignments, not additional scope. Single accountable owner per subtask. S=Sachin, M2=data/backend, M3=domain policy, M4=web. S backs up M2/M3/M4; M2 backs up S. Confirm allocations before beginning. Lead may reassign by recording owner/path change; never let two agents edit same files.
 
 ## Dependency graph and task register
 
@@ -8,7 +8,7 @@ Status: v1.2 planning baseline. B00 was started by Sachin (partial output suppli
 |---|---|---|---|
 | B00 | S | none | audit current repo against v1.2, source manifest, final B00 evidence and missing prerequisites; no code |
 | T01a | S | B00 | disposable Gemini tool/structured outputs, embeddings, model quotas and Langfuse redacted public trace smoke |
-| T01b | M2 | B00 | isolated Supabase Auth/Postgres/pgvector, pool, host and worker restart feasibility, cost ceiling |
+| T01b | M2 | B00 | isolated Supabase Auth/Postgres/pgvector, pool, host eligibility, local polling and budget options. Hosted recovery belongs to DEPLOY. |
 | T01c | M4 | B00 | actual Marathi/Hindi/English speech browser/device smoke and fallback |
 | T01d | M3 | B00 | read source policy notes; fixtures for dynamic flags, confirmation, unsafe bypass and mock receipts |
 | T02 | S | all T01 | lock stack decisions, workspace, CI, env, typed contracts, fixtures and shell; clean install/build/test |
@@ -38,12 +38,13 @@ Status: v1.2 planning baseline. B00 was started by Sachin (partial output suppli
 
 ### Integration gates
 - G0: user-reported pre-event permission, v1.2 repo/source audit; verify no unauthorized sharing. Work now on actual competition product.
-- G1: T01/T02 actual capabilities proven, versions and API/event contracts merged. Foundation smoke on dev/staging. T02u visual identity, tokens, components and locale/route plan approved before UI feature work; backend may proceed after T02.
+- G1: Lead accepts T01 evidence. T02 verifies a clean local foundation, provider configuration, pinned versions and shared contracts. Record outstanding account quotas before final sizing. T02u design and locale approval precedes UI feature work. Hosted smoke follows DEPLOY.
 - G2: T03/T04/T06 domain + data/auth passing. UI may use contracts in isolated test fixtures meanwhile. T06 owns case creation; T05a calls it after T06 merges.
 - G3: T05a/b, T08a, T09a: real confirmed text → one DB grievance → policy → assignment receipt → officer view → trace. Demonstrate on main or release checkpoint. Not full T05/T08/T09 yet.
 - G4: T05c,T07,T08b,T09b/c,T10,T11,T12,T12u: complete all six powers and safety. T13 verifies all mandatory cases. Integrate continuously, not only at gate.
 - G5: T14a/T14b/T15/T15u prioritize actual evidence UI, incident fusion, proactive intelligence, inclusive interactions; optional extras only if core stable.
-- G6: T16 pre-event release candidate, regression, deployment, demo readiness and evidence. During event, apply new requirements using change process and re-run affected/full release gates before official submission; do not publish or submit without lead approval.
+- G6: T16 pre-event release candidate, regression, approved DEPLOY evidence, demo readiness and evidence. During event, apply new requirements using change process and re-run affected/full release gates before official submission; do not publish or submit without lead approval.
+- [DEPLOY](quality-gates.md) (S with M2): PENDING. Approve target and budget first. Verify hosted frontend/API, scheduler continuity, interrupted durable job recovery and deduplication before T16 sign-off. No paid activation authorized.
 
 ## Time and parallelism
 Complete T01–T16 before the event as the working target; actual time available is lead-confirmed, not assumed. Prioritize mandatory end-to-end flows, baseline professional quality, then approved T2 enhancements. During the 36h finale use stable release, analyze add-ons early, implement in small scoped branches then reserve regression/deployment/demo/submission and contingency. See lead-runbook.md for relative schedule, owners and cut lines. No mandatory feature replaced by screenshots or canned demo. Integration/main checkpoints are not proof until checks are observed.
@@ -61,5 +62,12 @@ Complete T01–T16 before the event as the working target; actual time available
 | 2026-12-24 | planning | REVIEW | S | none | v1.1 specification and source audit prepared; no service feasibility |
 | 2026-12-25 | B00 | IN_PROGRESS (user-reported) | S | not supplied | partial agent audit shows moved source files; final B00 output/checks and commit not supplied |
 | 2026-12-25 | v1.2 docs | REVIEW | S | not supplied | complete baseline refinement and static cross-check; apply to repo, finish B00, then T01; no application/hosting test claim |
+| 2026-12-27 | B00 | REVIEW | S | base 64e0924 | [Baseline](feasibility/README.md) checked layout, tools, ignored env, six Git hashes, headers, IDs and joins. Local CRLF differences documented. Redistribution still requires permission. |
+| 2026-12-27 | T01a | REVIEW | S | base 64e0924 | [Gemini and Langfuse](feasibility/T01a.md) structured JSON, AUTO tool round trip, 768-dimensional single/batch, redacted trace read signed out. Confirm actual project quotas. |
+| 2026-12-27 | T01b | REVIEW | M2 | base 64e0924 | [Supabase](feasibility/T01b.md) initial invalid credentials resolved with updated test user. JWT, user, local logout, encoded URI, TLS, pool and rollback-only vector passed. Local polling only. |
+| 2026-12-27 | T01c | REVIEW | M4 | base 64e0924 | [Speech](feasibility/T01c.md) real Chrome microphone in three locales, edited results and denied-mic fallback. Recheck product and demo device in T05c. |
+| 2026-12-27 | T01d | REVIEW | M3 | base 64e0924 | [Fixtures](feasibility/T01d-fixtures.md) 10 fresh utterances and 12 scenarios checked statically. Independent review and later runtime tests pending. |
+| 2026-12-27 | T02 | PENDING | S | none | Next after lead acceptance and assignment. No scaffolding or dependency lock yet. |
+| 2026-12-27 | DEPLOY | PENDING | S | none | Deferred per lead request. Approval, host selection, quota, cost and hosted N10/N13/N15/N24 evidence outstanding. |
 
 Use states PENDING / IN_PROGRESS / BLOCKED / REVIEW / VERIFIED. Never delete failed results. Keep task results in PR bodies; lead appends concise entries on merge. If no PR yet, use a local handoff note outside repository; do not create competing progress logs. 

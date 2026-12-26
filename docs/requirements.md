@@ -1,6 +1,6 @@
 # Product Requirements — Agentic Civic Intelligence & Grievance Redressal
 
-Status: v1.2 — implementation baseline; feasibility decisions pending. Product name: **Nivaran OS**.
+Status: v1.2 implementation baseline for **Nivaran OS**. [Feasibility evidence](feasibility/README.md) informs foundation decisions. Product acceptance remains pending.
 
 ## 1. Mission and scope
 Transform a reactive grievance portal into an inclusive, proactive, policy-governed agentic redressal platform. Demonstrate real backend execution, not a chatbot with simulated responses. Use a district-level synthetic demonstration; never claim actual government integration or verified real-world resolution.
@@ -31,7 +31,7 @@ Each row defines an observable acceptance condition. IDs remain stable and map t
 
 | ID | Requirement | Acceptance criteria | Source |
 |---|---|---|---|
-| R01 | Multilingual conversational intake | Informal Marathi, Hindi and English complaints accepted in text and voice; preserve meaning and allow transcript correction | S1 capability 1 |
+| R01 | Multilingual conversational intake | Informal Marathi, Hindi and English complaints accepted in text and voice; preserve meaning and require editable transcripts, text fallback and explicit confirmation before submission | S1 capability 1 |
 | R02 | Structured draft and clarification | Extract category suggestion, description, location, urgency and missing details; ask targeted follow-ups; no submission before explicit citizen confirmation | S1 capability 1; S2 p2 |
 | R03 | Dynamic category policy | Load sensitive, identity_hiding, auto_resolution_allowed, SLA, priority and routing from master; changing a test policy changes behavior without code edits | S1 capability 2; S2 p2 |
 | R04 | Safe decision gate | Sensitive or identity-hiding cases and uncertain/low-confidence cases enter human review; no sensitive auto-closure; unknown policy fails safely | S1 capability 2; S2 p2; S3 |
@@ -89,7 +89,7 @@ Required joins: history.category_id → master.category_id; history.department_i
 | N07 | Accessible responsive interface, keyboard support, readable contrast, language and text alternatives to voice. |
 | N08 | Maintain modular TypeScript architecture, shared contracts, reproducible setup, migrations, lockfile and automated checks; no dependency on coding-agent conversation history. |
 | N09 | Use repository specifications as source of truth; task acceptance criteria, tests, Git checkpoints and verified progress; agents ask before changing approved scope/architecture. |
-| N10 | Validate critical external dependencies before architecture lock: LLM structured output/tool calling, embeddings quotas, pgvector, multilingual speech, redacted public traces and deployment. |
+| N10 | Validate structured generation, tools, embedding dimensions and quota, Auth, pgvector, multilingual speech and redacted public traces. Track account limits before capacity decisions. Hosted deployment and worker recovery require lead approval and evidence at DEPLOY before release. |
 
 ## 8. Proposed lifecycle and architecture boundaries
 Conversation → structured draft → citizen confirmation → submitted → assessment/policy gate → permitted automated action or human review → verified simulated resolution → citizen confirmation or authorized human closure → CLOSED; citizen dispute at RESOLVED/CLOSED → REOPENED. Track assignment, work orders, incident membership and SLA monitoring throughout. Exact state transitions and auto-resolution semantics belong in architecture.md; they must satisfy R04, R11 and R13.
@@ -115,7 +115,7 @@ Current technical direction (provisional, not a locked dependency list): TypeScr
 - D05: Test evidence for unseen multilingual inputs, policy bypass, duplicate preservation, dispute reopening, provider failures and authorization. Report actual results, not invented accuracy or judging scores.
 
 ## 11. Open decisions
-Approved visual design; hosting/worker plan and budget; exact model/embedding versions; confidence thresholds, risk scoring and similarity/time windows; speech implementation; exact schema/contract fields during foundation; any newly published event add-ons. Lead-reported pre-event/AI permission is accepted for planning. Resolve in the relevant specification or implementation task, not by silent coding-agent assumptions.
+Approved visual design; hosting/worker plan and budget; account quotas and SDK pins; confidence thresholds, risk scoring and similarity/time windows; target-device speech acceptance; exact schema/contract fields during foundation; any newly published event add-ons. Lead-reported pre-event/AI permission is accepted for planning. Resolve in the relevant specification or implementation task, not by silent coding-agent assumptions.
 
 ## 12. Documentation map
 requirements.md (this file): scope and acceptance; architecture.md: technical design, schema, contracts, workflows and decisions; ui-ux.md: experience design; implementation.md: tasks and verified progress; root AGENTS.md: portable agent instructions; root README.md: setup and project overview. Original sources remain unchanged. Do not duplicate canonical requirements across documents.
