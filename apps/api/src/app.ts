@@ -3,11 +3,16 @@ import express, { type ErrorRequestHandler, type Response } from 'express'
 import { apiPrefix, errorEnvelope, errorStatus, routes, type ErrorCode } from '@nivaran/contracts'
 import type { TraceBoundary } from './ai/tracing/index.js'
 import { createAuthRouter, type AuthService } from './modules/auth/index.js'
+import { createGrievancesRouter, type GrievanceService } from './modules/grievances/index.js'
+import { createNotificationsRouter } from './modules/notifications/index.js'
+import { createPolicyRouter, type PolicyRepository } from './modules/policy/index.js'
+import { createReviewsRouter } from './modules/reviews/index.js'
 
 type Options = {
   database?: { check(): Promise<void> } | undefined
   tracing?: TraceBoundary | undefined
   auth?: AuthService | undefined
+  domain?: { policies: PolicyRepository; grievances: GrievanceService } | undefined
 }
 
 function failure(res: Response, code: ErrorCode, message: string) {
@@ -15,7 +20,7 @@ function failure(res: Response, code: ErrorCode, message: string) {
   res.status(errorStatus[code]).json(errorEnvelope.parse({ error }))
 }
 
-export function createApp({ database, tracing, auth }: Options = {}) {
+export function createApp({ database, tracing, auth, domain }: Options = {}) {
   const app = express()
   app.disable('x-powered-by')
   app.disable('etag')
@@ -50,6 +55,13 @@ export function createApp({ database, tracing, auth }: Options = {}) {
   if (auth) {
     app.use(`${apiPrefix}/auth`, express.json({ limit: '16kb' }))
     app.use(createAuthRouter(auth))
+    if (domain) {
+      app.use(apiPrefix, express.json({ limit: '64kb' }))
+      app.use(createPolicyRouter(auth, domain.policies))
+      app.use(createGrievancesRouter(auth, domain.grievances))
+      app.use(createReviewsRouter(auth, domain.grievances))
+      app.use(createNotificationsRouter(auth, domain.grievances))
+    }
   }
   app.use((_req, res) => failure(res, 'NOT_FOUND', 'Resource not found'))
   const onError: ErrorRequestHandler = (_error, _req, res, next) => {
