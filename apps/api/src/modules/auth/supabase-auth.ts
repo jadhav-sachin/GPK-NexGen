@@ -27,18 +27,19 @@ export type SupabaseAuthGateway = {
     refreshToken: string
   }>
   signOutLocal(accessToken: string): Promise<void>
+  completeRecovery(email: string, tokenHash: string, password: string): Promise<void>
   resetPasswordForEmail(email: string, redirectTo: string): Promise<void>
 }
 
 export function createSupabaseAuthGateway(
-  client: SupabaseClient,
+  client: () => SupabaseClient,
   supabaseUrl: string,
   supabaseAnonKey: string,
 ): SupabaseAuthGateway {
   const baseUrl = supabaseUrl.replace(/\/$/, '')
   return {
     async signUp({ email, password, emailRedirectTo }) {
-      const { data, error } = await client.auth.signUp({
+      const { data, error } = await client().auth.signUp({
         email,
         password,
         ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
@@ -57,7 +58,7 @@ export function createSupabaseAuthGateway(
       }
     },
     async signInWithPassword({ email, password }) {
-      const { data, error } = await client.auth.signInWithPassword({ email, password })
+      const { data, error } = await client().auth.signInWithPassword({ email, password })
       if (error || !data.session || !data.user) {
         if (error?.status && error.status >= 500) {
           throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Authentication service unavailable')
@@ -83,8 +84,21 @@ export function createSupabaseAuthGateway(
         throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Unable to complete sign-out')
       }
     },
+    async completeRecovery(email, tokenHash, password) {
+      const isolated = client()
+      const { data, error } = await isolated.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+      if (error || !data.session || data.user?.email?.toLowerCase() !== email) {
+        throw new AuthServiceError('UNAUTHENTICATED', 'Invalid or expired recovery link')
+      }
+      try {
+        const changed = await isolated.auth.updateUser({ password })
+        if (changed.error) throw new AuthServiceError('VALIDATION', 'Password update failed')
+      } finally {
+        await isolated.auth.signOut({ scope: 'local' })
+      }
+    },
     async resetPasswordForEmail(email: string, redirectTo: string) {
-      const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo })
+      const { error } = await client().auth.resetPasswordForEmail(email, { redirectTo })
       if (error) {
         if (error.status && error.status >= 500) {
           throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Recovery service unavailable')
@@ -123,6 +137,7 @@ export type AuthService = Authenticator & {
     refreshToken: string
   }>
   signOut(accessToken: string): Promise<void>
+  completeRecovery(input: { email: string; tokenHash: string; password: string }): Promise<void>
   requestPasswordRecovery(input: { email: string; redirectTo?: string }): Promise<{ accepted: true }>
 }
 
@@ -213,6 +228,11 @@ export function createAuthService(options: SupabaseAuthServiceOptions): AuthServ
     async signOut(accessToken: string) {
       if (!accessToken) throw new AuthServiceError('UNAUTHENTICATED', 'Missing session token')
       await requireGateway().signOutLocal(accessToken)
+    },
+    async completeRecovery(input) {
+      const email = input.email.trim().toLowerCase()
+      if (!isApprovedRecoveryEmail(email, recoveryAllowlist)) throw new AuthServiceError('UNAUTHENTICATED', 'Invalid or expired recovery link')
+      await requireGateway().completeRecovery(email, input.tokenHash, input.password)
     },
     async requestPasswordRecovery(input) {
       const safeRedirect = sanitizeRedirectUrl(input.redirectTo, options.webOrigin)

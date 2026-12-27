@@ -48,11 +48,14 @@ export function createApp({ database, tracing, auth }: Options = {}) {
     res.json(routes.health.response.parse({ data: { status: database ? 'ready' : 'live' } }))
   })
   if (auth) {
-    app.use(`${apiPrefix}/auth`, express.json({ limit: '16kb' }), createAuthRouter(auth))
+    app.use(`${apiPrefix}/auth`, express.json({ limit: '16kb' }))
+    app.use(createAuthRouter(auth))
   }
   app.use((_req, res) => failure(res, 'NOT_FOUND', 'Resource not found'))
   const onError: ErrorRequestHandler = (_error, _req, res, next) => {
     if (res.headersSent) return next(_error)
+    if (_error?.type === 'entity.too.large') return failure(res, 'PAYLOAD_TOO_LARGE', 'Request too large')
+    if (_error?.type === 'entity.parse.failed') return failure(res, 'VALIDATION', 'Invalid JSON')
     failure(res, 'INTERNAL', 'Unexpected error')
   }
   app.use(onError)

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { id, sourceId, timestamp } from './common.js'
+import { id, sourceId, timestamp, language } from './common.js'
 
 export const role = z.enum(['citizen', 'officer', 'admin'])
 export const profile = z.discriminatedUnion('role', [
@@ -15,3 +15,15 @@ export type Session = z.infer<typeof session>
 export interface Authenticator {
   authenticate(bearerToken: string): Promise<Session | null>
 }
+const email = z.email().max(254)
+const password = z.string().min(8).max(128)
+const redirectTo = z.string().min(1).max(512).optional()
+export const signUpBody = z.strictObject({ email, password, preferredLanguage: language.default('en'), redirectTo })
+export const signInBody = z.strictObject({ email, password: z.string().min(1).max(128) })
+export const recoverBody = z.strictObject({ email, redirectTo })
+export const resetBody = z.strictObject({ email, tokenHash: z.string().min(1).max(512), password })
+export const signedIn = z.strictObject({ session, accessToken: z.string().min(1), refreshToken: z.string().min(1) })
+export const signedUp = z.discriminatedUnion('confirmationRequired', [
+  signedIn.extend({ confirmationRequired: z.literal(false) }),
+  z.strictObject({ confirmationRequired: z.literal(true), session: z.null(), accessToken: z.null(), refreshToken: z.null() }),
+])

@@ -23,7 +23,7 @@ export const pagination = z.strictObject({
 export const page = <T extends z.ZodType>(row: T) => success(z.array(row).max(100)).required({ meta: true })
 
 export const errorStatus = {
-  VALIDATION: 400, UNAUTHENTICATED: 401, FORBIDDEN: 403, NOT_FOUND: 404,
+  PAYLOAD_TOO_LARGE: 413, VALIDATION: 400, UNAUTHENTICATED: 401, FORBIDDEN: 403, NOT_FOUND: 404,
   CONFLICT: 409, RATE_LIMITED: 429, INTERNAL: 500, DEPENDENCY_UNAVAILABLE: 503,
 } as const
 export const errorCode = z.enum(Object.keys(errorStatus) as (keyof typeof errorStatus)[])

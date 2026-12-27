@@ -14,6 +14,7 @@ export function connectDatabase(config: Settings) {
   })
   pool.on('error', () => console.warn('Database connection lost'))
   return {
+    pool,
     async check() {
       await pool.query('SELECT 1')
     },
