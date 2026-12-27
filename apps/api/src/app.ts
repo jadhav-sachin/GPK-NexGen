@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import express, { type ErrorRequestHandler, type Response } from 'express'
-import { errorEnvelope, errorStatus, routes, type ErrorCode } from '@nivaran/contracts'
+import { apiPrefix, errorEnvelope, errorStatus, routes, type ErrorCode } from '@nivaran/contracts'
 import type { TraceBoundary } from './ai/tracing/index.js'
+import { createAuthRouter, type AuthService } from './modules/auth/index.js'
 
 type Options = {
   database?: { check(): Promise<void> } | undefined
   tracing?: TraceBoundary | undefined
+  auth?: AuthService | undefined
 }
 
 function failure(res: Response, code: ErrorCode, message: string) {
@@ -13,7 +15,7 @@ function failure(res: Response, code: ErrorCode, message: string) {
   res.status(errorStatus[code]).json(errorEnvelope.parse({ error }))
 }
 
-export function createApp({ database, tracing }: Options = {}) {
+export function createApp({ database, tracing, auth }: Options = {}) {
   const app = express()
   app.disable('x-powered-by')
   app.disable('etag')
@@ -45,6 +47,9 @@ export function createApp({ database, tracing }: Options = {}) {
     }
     res.json(routes.health.response.parse({ data: { status: database ? 'ready' : 'live' } }))
   })
+  if (auth) {
+    app.use(`${apiPrefix}/auth`, express.json({ limit: '16kb' }), createAuthRouter(auth))
+  }
   app.use((_req, res) => failure(res, 'NOT_FOUND', 'Resource not found'))
   const onError: ErrorRequestHandler = (_error, _req, res, next) => {
     if (res.headersSent) return next(_error)
