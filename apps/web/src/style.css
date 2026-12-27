@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 :root {
+  --space-2: 8px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --warning-text: #92400e;
   font-family: system-ui, "Noto Sans Devanagari", sans-serif;
   color: #0f172a;
   background: #f8fafc;

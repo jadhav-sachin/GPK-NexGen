@@ -44,6 +44,33 @@ One app, role-aware shell; route names below are canonical proposals frozen at T
 Desktop staff: persistent left navigation, compact top context bar, main workspace; queue supports dense but legible table and detail page. Mobile citizen: compact header, obvious language selector, bottom navigation Home/New/Track with inbox accessible, no crowded header; staff tables become cards or intentionally scrollable region with accessible label. Use responsive layout instead of hiding necessary data. User can move back/forward and reload nested URLs; valid filters preserved when useful. Browser address and breadcrumbs never expose protected identity. Public trace access separate from private studio.
 
 ## 3. Key interactions and states
+
+### T02u review candidate
+
+**Nivaran OS** pairs the existing blue speech-bubble mark and white check with a plain wordmark. The mark represents reporting and confirmation. A case reference anchors each card. The citizen layout gives one case the full mobile reading width. The officer layout adds a persistent workspace rail and a status filter above the queue. The two samples share the same case panel, status icon, disclosure, focus ring and type scale.
+
+Run `npm.cmd run dev -w @nivaran/web` after building the contracts, then open `/review.html` on the printed local origin. Citizen and officer links switch between synthetic layouts, filtering changes the displayed records, and the native disclosure opens case information. The fixture label stays visible in both layouts. These are design examples. Only the public landing page and health client ship in T02. The canonical route table above defines feature destinations.
+
+**Control and state inventory for implementation.** Each routed data view uses the loading, empty, populated, retry, offline and permission states in §3. For mutations, show pending until the server responds, block repeat submission and recover from version conflict by refreshing the affected record. Preserve source text and individual IDs. Each row below adds the controls and decisions specific to its destinations.
+
+| Destination from §2 | Controls and observable outcomes | Owner / gate |
+|---|---|---|
+| Landing and sign-in | Language, guide disclosure, connection retry on landing. Submit credentials, recover password and redirect by trusted role. Invalid or expired session returns to sign-in. | T02 / T04 / T05b |
+| Sign-up, forgot-password, reset-password | Submit form, correct validation errors, confirm safe recovery instructions, handle expired link and return to sign-in. | T04 / T05b |
+| Citizen home and list | Home/New/Track and inbox open their named views. Search and status filters narrow own cases. Clear filters on empty results. Select reference to open detail. | T05b / T09a |
+| New grievance | Text entry or explicit mic start, stop, cancel, retry, edit transcript, answer clarification, edit draft, confirm exact version. Denial offers typing. Pending or stale drafts never submit twice. | T05a–c / T06 |
+| Citizen detail and inbox | Expand timeline, inspect receipt, confirm or dispute the resolution version. Open notification and mark read. Reopen on authorized dispute, including after closure. | T09a–c |
+| Officer home and admin home | Filter scoped queue, open authorized detail, clear empty filters. Admin can select department and inspect central unassigned cases. | T09a / T09c |
+| Officer/admin detail and reviews | Expand evidence, approve or reject recommendation with reason, assign, resolve, or request human closure. Confirm consequential decisions. Insufficient rights suppress protected detail and actions. | T06 / T09b–c |
+| Officer/admin incidents and alerts | Inspect membership evidence, confirm/reject candidate, inspect risk factors and acknowledge alert. Persist receipt and separate complaint IDs. | T10 / T11 / T09c |
+| Intelligence | Select run, inspect redacted events and vetted trace link. Show retry, review or terminal state from actual events. | T12 / T12u |
+| Forbidden, missing, session expired | Return to authorized workspace or sign in. Clear private state on sign-out. Every role shell exposes language and sign-out. | T04 and route owner |
+| Enhanced admin and intelligence | Select scope/window, inspect trend or map via equivalent table, select step and evidence. Show unknown geography or unavailable data explicitly. | T14a–b after T13 |
+| Officer copilot | Submit question, inspect permitted citations, retry or show insufficient evidence. Read-only. | T15 / T15u after T13 |
+
+**Locale and component review.** Production strings live in `src/lib/locale.ts` under the web workspace. Review-only labels live in `src/review/strings.ts`. Both use a common English key shape, Hindi and Marathi dictionaries, and the shared language enum. Browser tests compare dictionary keys and exercise saved language selection on reload. The same persisted preference sets document language. Future components receive localized labels and original case evidence separately. Fluent reviewers approve policy wording before feature UI ships.
+
+**Lead decision requested.** Review the mobile citizen and desktop officer screenshots from `npm.cmd run test:e2e` under `test-results/design-*/`. Confirm mark and wordmark, colors and focus, panel and filter behavior, route inventory and localized layouts. Record the decision on integration when finalizing T02u.
 - Intake: consent/context before recording; permission only on explicit action; cancel, retry and text fallback. Editable transcript and structured draft, missing fields highlighted; explicit exact draft version confirmation. One persistent grievance/receipt; duplicate click disabled plus backend idempotency. Distinguish draft vs submitted, pending AI run vs assignment; no invented percentages. Preserve draft or safely recover after transient failure; do not silently resubmit.
 - Officer/admin: case header shows status/priority and authorized actions; evidence, policy reason, sensitivity/identity restrictions and actual receipt. Confirm consequential actions with required reason where applicable. Unknown cases centrally reviewed; no automatic rejection. Disable conflicting mutation while pending; 409 stale state refresh and explain. Group confirmation never alters individual case state; no raw private source in public views.
 - Case resolution: distinguish "Resolved — awaiting your confirmation", "Closed", "Reopened", "Human review", "Work order sent", "Mock work completed", "Failed". Show authorized evidence and version. Citizen confirmation may close eligible routine case; citizen may later dispute the same version and reopen; sensitive closure human-only. Do not claim real-world repair.
