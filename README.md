@@ -54,3 +54,22 @@ The remaining [v1 contracts](packages/contracts/src/routes.ts) are for later tas
 ## Dataset integration
 Use all three original CSVs as development reference data; actual judging uses unseen scenarios, and any authorized replacement pack is validated before activation. Import with preserved IDs, schema validation, checksums and referential integrity; historical text is the embedding corpus, category master is policy authority, directory is mock routing authority. Supplied pack is synthetic and not judging ground truth. No real department/directory notifications or government actions; verified authentication emails may use approved synthetic test accounts only. See requirements and architecture for acceptance conditions.
 
+### Migrate and seed an isolated PostgreSQL database
+
+Use PostgreSQL 17 and a fresh database assigned to this pack. Set `T03_DATABASE_URL` privately in the command environment to its PostgreSQL URI, including a username and percent-encoded password. The migration role needs permission to create a schema and should own the imported tables. A numeric loopback address supports a local cluster. Remote connections require verified TLS and support the same `DATABASE_CA_FILE` as the API.
+
+From the repository root, apply the migration once and run the seed. The second seed checks the recorded manifest and row counts and returns `already-imported` for the same pack.
+
+```sh
+npm ci
+npm run build -w @nivaran/contracts
+npx --no-install tsx scripts/import/run.ts migrate
+npx --no-install tsx scripts/import/run.ts seed
+npx --no-install tsx scripts/import/run.ts seed
+```
+
+The [SQL migration](supabase/migrations/20261227000100_organizer_sources.sql) creates the private `nivaran_source` schema. Install it once through either the command above or your migration runner. The importer reads the three named files under `data/source` into `departments`, `categories` and `historical_grievances`. Each successful transaction records the filenames, exact byte hashes, row counts, schema version, pack version and timestamp in `dataset_imports`. Category `policy_version` is the SHA-256 of the imported master file. Line-ending changes produce a different pack version.
+
+For an authorized replacement, set `T03_DATABASE_URL` to a **fresh isolated database**, run the migration, then run `npx --no-install tsx scripts/import/run.ts seed <source-directory>`. Preserve the original filenames and columns. CSV diagnostics identify the file, logical record (header is record 1) and offending field where applicable. Correct a rejected pack in its own directory and retry. A database error rolls back the entire import. Switching an active environment to a new pack requires lead review of IDs, policy snapshots and embeddings.
+
+For the PostgreSQL regression suite, set `T03_TEST_DATABASE_URL` to a dedicated **loopback** PostgreSQL maintenance database with a role that can create databases. Run `npm test`. The suite creates uniquely named disposable databases and removes those it created after the checks. Without that variable, Vitest skips the two database tests and still runs the CSV tests.
