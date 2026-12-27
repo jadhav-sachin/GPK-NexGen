@@ -6,7 +6,7 @@ Read this first. The coding-agent task prompts are in execution-playbook.md; tas
 - Sachin confirmed (2026-12-25) unrestricted AI tool usage and expects a complete website before the hackathon, with possible event add-ons. Start actual product now. Keep evidence of written/announced rules if available; check later changes and source redistribution rules separately. Do not misrepresent unverified features or official integration.
 - Confirm team availability, ownership (S/M2/M3/M4), laptop/Node/Git access, actual API/hosting budget and account ownership. Create a team private repo or use existing approved repo. Ensure every member can clone, branch, create PR. No shared personal password.
 - Freeze v1.2 specs after review. Apply only Markdown files to existing repository; preserve original sources, code and any task progress. The finalized product name is Nivaran OS. Copy original sources to canonical paths; compare hashes in source-audit.md. Keep source files private unless redistribution permitted. Do not push secrets or prohibited source material.
-- Keep a lead-only list of approved decisions and blocked gates in implementation.md. No unscheduled new technology.
+- Keep a lead-owned record of approved decisions and blocked gates in implementation.md. No unscheduled new technology.
 
 ## 1. Platform/setup checklist — recommended, not locked
 Choose one service per capability. Accounts now, paid activation only by explicit approval; don't send keys to an agent chat or share a personal account password. Verify current region, terms, quotas, budget, model and provider use through T01. Service names below are preferred candidates, not claims of available capacity.
@@ -52,13 +52,100 @@ The sequence uses task graph in implementation.md; wave labels do not override d
 
 No one owns an entire competing full app; no one independently changes architecture/route names. Lead owns shared packages/contracts and root config/lockfile; M2 alone writes migrations; M3 owns grievance/policy/incident domain (T11 SLA transferred to M2); M4 owns web. Use the exact file boundaries finalized T02. If teammate unavailable, backup takes the existing branch/worktree/handoff, never restarts the feature. For the same laptop, separate clones/worktrees; configure individual commit identity and authenticate individually; no sharing a token/password.
 
-### PR protocol
-1. Lead assigns task ID, dependencies, base SHA, exact paths and test evidence. Open task-specific branch from latest verified integration; one coding agent at a time per worktree.
-2. Paste reusable launcher + matching task prompt from execution-playbook.md. Agent reads docs and code first. Verify plan before large diff. Let agent implement within task; no unapproved dependency/migration/contracts.
-3. Human inspects git status/diff and actual test results. Ask separate agent/human to review diff (read-only), not to regenerate. Agent reports blockers and next acceptance criterion. Human commits/pushes reviewed changes only.
-4. Open PR to integration. Lead checks requirements, safety, contracts, evidence and conflicts. Green checks alone not sufficient for model/speech/trace features. Approve contract changes separately first.
-5. Merge one at a time, rerun relevant integration checks, update canonical task ledger. Promote only demonstrable checkpoint to main. If merge breaks, minimal fix/revert reviewed PR; no force-push or destructive reset. No silent scope changes.
-6. If agent usage limit reached, use handoff prompt, same repo/branch and current progress. Avoid huge repeated prompts; refer to exact docs/task IDs, request concise output and tests.
+### Completion, review and integration protocol
+1. Lead assigns the task ID, dependencies, base SHA, exact paths, owner and acceptance IDs. Open a task branch from the latest verified integration commit. Use one coding agent per worktree.
+2. Paste the reusable launcher and matching task prompt from docs/execution-playbook.md. The agent reads the docs and code first, gives a preflight and implements only the assigned task.
+3. The agent returns the mandatory completion report. Human review checks the status, diff, acceptance evidence, security implications, test results, blockers, pending checks and next-task guidance. Ask a separate agent or human for read-only review when the task affects policy, auth, data, contracts or tool mutations.
+4. Keep the agent at IMPLEMENTED or READY_FOR_REVIEW until the review is complete. The agent does not commit, push, merge, delete branches or edit docs/implementation.md unless explicit authorization is given.
+5. For independent development, use the reviewed local Git merge commands in docs/execution-playbook.md when repository rules permit it. For collaborative development, significant shared-contract or migration changes, safety review and production releases, push the branch and use a GitHub pull request. PR creation is not mandatory for an independent task.
+6. Merge one task at a time. Use git merge --no-ff --no-edit for a direct local merge unless a custom merge message is required. Rerun the project-specific post-merge checks from docs/execution-playbook.md. Mark the task INTEGRATED in the handoff only after the merge.
+7. Instruct the agent to “Finalize” the merged task by ID. It verifies the integration revision and updates docs/implementation.md directly. Keep REVIEW while any required check, independent review or external evidence is open. Use VERIFIED only when every mandatory check passes and required approvals are recorded. Document each deferred or blocked check.
+8. Commit and push the progress update on integration. Promote only a demonstrable checkpoint to main. If a merge breaks, make a reviewed minimal repair or revert. Never force-push, reset destructively or make silent scope changes.
+9. If agent usage reaches a limit, pass the current completion report and exact handoff commands to the next agent. Continue only unfinished acceptance criteria. Do not automatically start the next task.
+
+### Copy-paste lead handoff
+
+The full command sequence is maintained in docs/execution-playbook.md. Use it in this order after a task is READY_FOR_REVIEW.
+
+~~~powershell
+# Review the task worktree
+git status --short --branch
+git rev-parse HEAD
+git diff --check
+git diff --stat
+git diff --name-only
+git diff
+
+# Stage only the reviewed, allowed paths
+git add -- <exact-allowed-paths>
+git diff --cached --check
+git diff --cached --stat
+git diff --cached
+
+# Commit and push the task branch
+git commit -m "<task-specific commit message>"
+git push -u origin <task-branch>
+
+# Direct local integration when approved
+git fetch origin
+git switch integration
+git pull --ff-only origin integration
+git merge --no-ff --no-edit <task-branch>
+
+# Post-merge verification for this npm workspace
+git pull --ff-only origin integration
+npm.cmd ci
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:e2e
+~~~
+
+For a GitHub pull request, push the task branch, open it against integration, complete the required review and checks, and merge through GitHub. This repository currently has no gh executable, so PR creation uses the GitHub web interface. Do not merge until the same acceptance and safety review is complete.
+
+Review the agent’s actual docs/implementation.md diff and supporting evidence after finalization. Keep the existing ledger states. The current T02 example is:
+
+~~~markdown
+| 2026-12-27 | T02 | REVIEW | S | 976b1ee | Foundation merged into integration. Local evidence includes clean npm ci, lint, typecheck, 27 automated tests, build and 6 browser checks. The finalizing agent must record post-merge results, independent review and remaining provider, quota and deployment limitations before changing the state to VERIFIED. Next: T02u and T03. |
+~~~
+
+The lead reviews, commits and pushes the progress update.
+
+~~~powershell
+git diff -- docs/implementation.md
+git add -- docs/implementation.md
+git diff --cached --check
+git diff --cached -- docs/implementation.md
+git commit -m "docs: record <task-id> integration verification"
+git push origin integration
+~~~
+
+Delete completed branches only after confirming the branch is merged and no reviewer needs it for rollback or audit.
+
+~~~powershell
+git branch --merged integration
+git push origin --delete <task-branch>
+git branch --delete <task-branch>
+~~~
+
+Do not run the deletion commands for unmerged or recovery-only branches.
+
+### Next-task handoff after the current integration checkpoint
+
+The current repository state is integration at 976b1ee, with the T02 foundation merge present. After T02 satisfies its mandatory post-merge checks and approvals, T02u and T03 are newly unblocked and can run in parallel. Allocate T02u to M4 for the design and locale gate and T03 to M2 for isolated migrations and repeatable ingestion. T04, T05a, T06, T07, T08a, T09a, T10 and later tasks remain dependency-blocked according to docs/implementation.md. T04 waits for T03. T06 waits for T03 and T04. T07 waits for T03 and T01a.
+
+Create the two task worktrees from the synchronized integration branch:
+
+~~~powershell
+git fetch origin
+git switch integration
+git pull --ff-only origin integration
+git worktree add -b feat/T02u-design ..\hf-t02u origin/integration
+git worktree add -b feat/t03-data-import ..\hf-t03-data origin/integration
+~~~
+
+Give M4 the T02u prompt in docs/execution-playbook.md and give M2 the T03 prompt in the same file. T02u must complete the lead-approved design and locale gate before feature UI work is verified. T03 must use an isolated database and coordinate migration ownership with the lead. Do not start either task automatically from an agent handoff. The lead assigns the task, confirms the worktree and base SHA, and supplies the applicable acceptance IDs first.
 
 ## 4. Pre-event completion and 36-hour finale readiness
 The new objective is a complete working website BEFORE the competition, not bootstrapping during the event. Confirm actual available hours with team; the plan below is relative and gate-based (not a promise). Parallelize only after contract/design gates, with daily merge checkpoints.

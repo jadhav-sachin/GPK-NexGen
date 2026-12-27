@@ -53,8 +53,8 @@ Complete T01–T16 before the event as the working target; actual time available
 - Dependencies merged; task branch scope and actual changes verified; shared contracts unchanged except approved PR.
 - Acceptance IDs and actual commands/results include passing tests, failed/skipped/blocked tests with reason, live evidence where required, typecheck/lint/build and appropriate security checks.
 - No raw secrets/PII, fake results or fixture-only production endpoints. Browser task tested on working UI against route/control/state and locale inventory, screenshots when changed, no stray/debug/filler content or broken controls; actual model integration verified with real calls.
-- Independent reviewer for policy, auth, data migrations and tool mutations. Lead merges PR, runs combined checks, marks verified only on evidence.
-- Task handoff includes branch, base/HEAD SHA, owner, paths, requirement IDs, test logs or safe screenshots, open risks and next task. Only lead updates this log.
+- Independent reviewer for policy, auth, data migrations and tool mutations. Lead integrates through a reviewed local merge or GitHub pull request. The finalizing agent runs combined checks and records VERIFIED only on complete mandatory evidence.
+- Task handoff includes branch, base/HEAD SHA, owner, paths, requirement IDs, test logs or safe screenshots, open risks and next task. The agent maintains this log on the lead’s behalf during authorized finalization on integration.
 
 ## Progress ledger
 | Date | Task | State | Owner | Commit/PR | Evidence / blocker / next |
@@ -70,4 +70,4 @@ Complete T01–T16 before the event as the working target; actual time available
 | 2026-12-27 | T02 | PENDING | S | none | Next after lead acceptance and assignment. No scaffolding or dependency lock yet. |
 | 2026-12-27 | DEPLOY | PENDING | S | none | Deferred per lead request. Approval, host selection, quota, cost and hosted N10/N13/N15/N24 evidence outstanding. |
 
-Use states PENDING / IN_PROGRESS / BLOCKED / REVIEW / VERIFIED. Never delete failed results. Keep task results in PR bodies; lead appends concise entries on merge. If no PR yet, use a local handoff note outside repository; do not create competing progress logs. 
+Use states PENDING / IN_PROGRESS / BLOCKED / REVIEW / VERIFIED. Never delete failed results. Keep task results in the mandatory completion report and, when used, the PR body. The finalizing agent records actual post-integration results, preserving prior evidence. If no PR is used, keep the handoff in the agent response or a local ignored note. Do not create competing progress logs.

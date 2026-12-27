@@ -21,7 +21,7 @@ For a genuinely new repo, create integration from verified main only if it does 
 
 ## 2. Operating model
 
-Sachin is integration owner and final technical decision maker; M2 owns data/backend; M3 owns policy, incidents and testing; M2 owns SLA after T10; M4 owns UI. Confirm assignments with teammates. Sachin backs up critical modules; M2 backs up Sachin. One owner per task; others may review or own explicitly separated subtasks. Use GitHub PRs/issues for live coordination, not a new planning system. Main stays demonstrable; integration is the shared development branch. Lead merges reviewed PRs into integration and promotes verified milestones to main. Protect branches where available; otherwise enforce manually. No direct feature pushes to main, force pushes, or destructive commands. No agent commits/pushes without explicit permission.
+Sachin is integration owner and final technical decision maker; M2 owns data/backend; M3 owns policy, incidents and testing; M2 owns SLA after T10; M4 owns UI. Confirm assignments with teammates. Sachin backs up critical modules; M2 backs up Sachin. One owner per task; others may review or own explicitly separated subtasks. Use GitHub PRs/issues for collaborative coordination, not a new planning system. Main stays demonstrable; integration is the shared development branch. For independent development, default to a reviewed local Git merge when repository rules permit it. Use a GitHub pull request for collaboration, significant shared-contract changes and production releases. Protect branches where available and enforce the same review manually otherwise. No direct feature pushes to main, force pushes or destructive commands. No agent commits, pushes, merges, branch deletions or progress-log edits without explicit authorization.
 
 ### Parallel waves (dependency gates)
 Only docs/implementation.md owns the dependency graph and exact subtask IDs. Use that table rather than treating wave labels as authorization.
@@ -38,9 +38,11 @@ UI can work with contract fixtures before producers merge, but no task marked ve
 
 ### Shared-file ownership and integration
 
-Lead owns root package files, lockfile, CI, shared contracts, architecture changes and final progress-log merges. M2 owns migrations and import scripts; coordinate migration numbering and use isolated dev databases or approved separate environments. M3 owns policy/lifecycle and incident modules; M2 owns T11 SLA module after approved handoff; M4 owns web routes/layout/components. For cross-module changes agree request/response schemas, errors, auth, events and fixtures first; lead merges contract PR before dependent branches consume it. No parallel uncoordinated edits to shared files. Each developer records task evidence in PR body; lead consolidates docs/implementation.md on merge to avoid log conflicts. This is binding: do not edit the shared progress log on feature branches. UI fixtures must be explicitly marked test-only and removed from production paths.
+Lead owns root package files, lockfile, CI, shared contracts, architecture changes and final progress-log merges. M2 owns migrations and import scripts; coordinate migration numbering and use isolated dev databases or approved separate environments. M3 owns policy/lifecycle and incident modules; M2 owns T11 SLA module after approved handoff; M4 owns web routes/layout/components. For cross-module changes agree request/response schemas, errors, auth, events and fixtures first; lead merges contract PR before dependent branches consume it. No parallel uncoordinated edits to shared files. Record task evidence in the handoff and any PR. The finalizing agent updates docs/implementation.md on integration. This is binding: do not edit the shared progress log on feature branches. UI fixtures must be explicitly marked test-only and removed from production paths.
 
-### Branch workflow (each task)
+### Branch workflow and integration methods (each task)
+
+The command block below is a lead-controlled lifecycle. Agents may use the inspection commands during implementation. They stop before commit, push, merge, branch deletion or progress-log edits unless the user or lead explicitly authorizes that operation.
 
 ```sh
 git switch integration
@@ -50,7 +52,165 @@ git switch -c feat/t03-data-import
 # stage only reviewed task files, then commit
 git push -u origin HEAD
 ```
-Open PR targeting integration. Before merging, fetch and merge origin/integration into the task branch if needed; resolve conflicts with the affected owner, rerun checks, push. Never blindly choose ours/theirs for shared contracts, migrations or safety logic. Lead reviews and merges one PR at a time; verify combined integration after each merge. Teammates update their branches from integration at checkpoints. Do not use a shared production database for destructive tests. Credentials supplied privately per developer; .env.example contains placeholders only.
+Use a reviewed local Git merge for independent development when repository rules permit it. Use a GitHub pull request for collaborative development, significant shared-contract changes, migration or safety review, and production releases. A pull request is not mandatory for an independent task when the lead has approved a direct merge. Both paths require the same review, acceptance evidence, security checks and post-merge verification.
+
+For a direct local merge, the lead runs the following from the repository root after the task branch is reviewed and committed.
+
+~~~powershell
+git fetch origin
+git switch integration
+git pull --ff-only origin integration
+git merge --no-ff --no-edit feat/t03-data-import
+~~~
+
+For the pull-request path, the lead or agent pushes the reviewed branch with the following command.
+
+~~~powershell
+git push -u origin feat/t03-data-import
+~~~
+
+Open the pull request from feat/t03-data-import to integration in the repository at https://github.com/jadhav-sachin/hackfusion. Review the diff, acceptance evidence, safety implications and required checks before merging. Do not use a pull request to bypass the same local review. Before either integration path, fetch the current integration branch. If it advanced, reconcile on the task branch with the affected owner, rerun checks and review the resulting diff. Never blindly choose ours or theirs for shared contracts, migrations or safety logic.
+
+### Mandatory completion report and lead handoff
+
+Every task ends with the following report. The agent returns it in the final response and the lead uses it as the integration record.
+
+~~~text
+TASK COMPLETION REPORT
+Task ID: [Txx or subtask]
+Current branch: [actual branch]
+Baseline commit: [actual integration SHA used to start]
+Current HEAD or worktree state: [actual SHA or uncommitted]
+State: IMPLEMENTED | READY_FOR_REVIEW | INTEGRATED | VERIFIED
+
+Implementation summary:
+- [actual changed behavior and files]
+
+Acceptance criteria and actual verification:
+- [ID] [PASS | FAIL | BLOCKED | SKIPPED] exact command — [observed result]
+- [ID] [PASS | FAIL | BLOCKED | SKIPPED] runtime or browser evidence
+
+Remaining blockers and limitations:
+- [actual blocker or none]
+
+Pending checks:
+- [check] [owner and reason]
+
+Review and integration status:
+- Implemented: [yes/no and meaning]
+- Ready for review: [yes/no and reviewer still needed]
+- Integrated: [no, or integration SHA]
+- Verified: [no, or lead evidence and ledger update]
+
+Next-task guidance:
+- Newly unblocked: [task IDs]
+- Safe parallel work: [task IDs and owners]
+- Dependency blockers: [task IDs and blocker]
+- Suggested allocation: [owner and task]
+- Branch commands: [exact commands]
+- Prompt: [task heading in this playbook]
+~~~
+
+The four states are cumulative but are not interchangeable. IMPLEMENTED means the assigned work exists and local checks ran. READY_FOR_REVIEW means the handoff is complete and independent review is still required. INTEGRATED means the lead merged the branch into integration, with post-merge checks possibly outstanding. VERIFIED requires passing evidence for every applicable mandatory criterion, including required independent review and lead approvals.
+
+The lead runs the applicable commands in this order. Replace only the values in the first block and replace the staging paths with the exact paths allowed by the task. The current T02 values are included as a concrete repository example.
+
+~~~powershell
+$TaskId = 'T02'
+$TaskBranch = 'feat/T02-foundation'
+$IntegrationBranch = 'integration'
+$BaseSha = '6adb9a4'
+$TaskCommitMessage = 'feat: implement T02 foundation and shared contracts'
+$ProgressCommitMessage = 'docs: record T02 integration verification'
+$AllowedPaths = @('README.md', 'docs/architecture.md', '.env.example', '.github', '.npmrc', '.nvmrc', 'apps', 'packages', 'tests', 'eslint.config.js', 'package.json', 'package-lock.json', 'playwright.config.ts', 'tsconfig.base.json', 'tsconfig.json', 'tsconfig.tests.json', 'vitest.config.ts')
+
+git status --short --branch
+git rev-parse HEAD
+git diff --check
+git diff --stat
+git diff --name-only
+git diff
+git add -- $AllowedPaths
+git diff --cached --check
+git diff --cached --stat
+git diff --cached
+git commit -m $TaskCommitMessage
+git rev-parse HEAD
+git push -u origin $TaskBranch
+~~~
+
+The lead chooses one integration path after the review. For an independent local merge, run:
+
+~~~powershell
+git fetch origin
+git switch $IntegrationBranch
+git pull --ff-only origin $IntegrationBranch
+git merge --no-ff --no-edit $TaskBranch
+~~~
+
+For a collaborative pull request, push the branch with git push -u origin $TaskBranch, open the pull request against integration, wait for the required review and checks, then merge through GitHub. This checkout has no gh executable, so the repository web interface is the available PR creation step.
+
+After either merge, the lead can delegate the checks below with “Finalize” and the task ID. Synchronizing integration is a lead operation.
+
+~~~powershell
+git switch $IntegrationBranch
+git pull --ff-only origin $IntegrationBranch
+git status --short --branch
+git rev-parse HEAD
+git diff --check
+npm.cmd ci
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:e2e
+~~~
+
+The finalizing agent directly updates docs/implementation.md on integration. Keep the existing ledger states PENDING, IN_PROGRESS, BLOCKED, REVIEW and VERIFIED. Use REVIEW after integration while required checks or independent review remain open. Use VERIFIED only after the post-merge commands and every task-specific gate pass. Record deferred or blocked checks in the evidence cell and never erase failed results. The proposed row format is:
+
+~~~markdown
+| YYYY-MM-DD | Txx | REVIEW | OWNER | INTEGRATION_SHA or PR | Implemented and integrated. Local evidence: [commands/results]. Post-merge: [commands/results]. Remaining blockers: [items]. Next: [task IDs]. |
+~~~
+
+For the current merged T02 foundation, the proposed row is:
+
+~~~markdown
+| 2026-12-27 | T02 | REVIEW | S | 976b1ee | Foundation merged into integration. Local evidence includes clean npm ci, lint, typecheck, 27 automated tests, build and 6 browser checks. The finalizing agent must record the post-merge command results, independent review and remaining provider, quota and deployment limitations before changing the state to VERIFIED. Next: T02u and T03. |
+~~~
+
+Use current evidence during finalization and update the actual ledger entry.
+
+After reviewing the agent’s ledger diff, the lead commits and pushes the progress update.
+
+~~~powershell
+git diff -- docs/implementation.md
+git add -- docs/implementation.md
+git diff --cached --check
+git diff --cached -- docs/implementation.md
+git commit -m $ProgressCommitMessage
+git push origin $IntegrationBranch
+~~~
+
+After the task is integrated, its remote branch may be deleted when no review, rollback or audit requires it. Verify the branch is merged first, then run:
+
+~~~powershell
+git branch --merged $IntegrationBranch
+git push origin --delete $TaskBranch
+git branch --delete $TaskBranch
+~~~
+
+Do not delete a branch that contains unmerged work or is the only recovery copy. These commands are lead operations. Agents return the report and wait.
+
+### Post-integration finalization
+
+A lead instruction such as **Finalize T03** delegates verification and the ledger edit for that task. Commits, pushes, merges, branch deletion and starting another task require separate authorization.
+
+1. Inspect `git branch --show-current`, `git status --short --branch`, `git log --first-parent --oneline integration` and the task’s dependency row. Work from the integration checkout. If elsewhere, locate it with `git worktree list`. If it is unavailable or unrelated edits affect the checks, report the blocker.
+2. Identify the integration commit and the task’s reviewed commit. Use `git show` and `git merge-base --is-ancestor` to confirm inclusion. For squash merges, match the merged PR and resulting diff. If inclusion is uncertain, stop before editing the ledger. Capture the tested HEAD separately from the integration commit.
+3. Run the applicable workspace scripts above and the task-specific acceptance checks in quality-gates.md on that HEAD. Record command, environment, result and evidence for each criterion, including required human approvals. Record failed, skipped, blocked and deferred checks with reason and owner.
+4. Recheck branch, HEAD and the current ledger diff before editing. Update the task’s status summary and ledger entry with both commit references, actual results and remaining blockers. Preserve unrelated entries, prior failures and concurrent edits. On repeat finalization, update only new evidence. Use REVIEW while evidence or approval is pending, BLOCKED when a prerequisite prevents completion, and VERIFIED only when all mandatory criteria pass.
+5. Consult the dependency table and verified entries. Name newly satisfied dependencies, newly eligible tasks, safe parallel assignments and outstanding blockers, or state that none are eligible. Supply branch creation commands and prompt headings for the lead.
+6. Run `git diff --check -- docs/implementation.md` and review the diff. In the final response provide the exact lead commands to inspect, stage, commit and push just this update, substituting the real task ID in the commit message. Keep the agent’s changes unstaged.
 
 ## 3. Universal prompt prefix and reporting contract
 
@@ -58,7 +218,7 @@ Use this prefix with every task prompt below (or instruct agent to read this sec
 
 > Read AGENTS.md, docs/implementation.md, docs/quality-gates.md and relevant requirements/architecture/UI sections. Inspect Git status, branch, existing code and dependencies. Execute only the assigned task/subtask. Preserve existing changes. Ask before consequential contract, schema, scope or architecture changes. Do not add Tier 3, fake integrations, expose secrets, commit or push without approval. Follow current policy and authorization rules. Run applicable checks and report actual results, including skipped/failed checks. Stop at the task boundary. Prepare a compact progress entry and PR summary; coordinate shared log edits with lead.
 
-Report: task ID; branch; requirement IDs; changed files; commands and actual results; runtime evidence; blockers; remaining acceptance criteria; next dependency. Lead marks verified only after review. If no credentials or browser available, state blocked and provide exact human action needed. Never paste secrets into prompts or traces.
+Report the mandatory completion report above. Include task ID, current branch, baseline commit, implementation summary, requirement IDs, changed files, exact commands and actual results, runtime evidence, blockers, pending checks and next-task guidance. Distinguish IMPLEMENTED, READY_FOR_REVIEW, INTEGRATED and VERIFIED. Record VERIFIED only after mandatory review and post-merge acceptance checks pass. If credentials or a browser are unavailable, state BLOCKED and provide the exact human action needed. Never paste secrets into prompts or traces.
 
 ## 4. Copy-paste implementation prompts
 
@@ -134,7 +294,7 @@ Report: task ID; branch; requirement IDs; changed files; commands and actual res
 > Inspect current merge conflicts or failing integration checks. Identify root cause and affected owners. Preserve both intended behaviors; do not blindly choose one branch. Propose minimal fix, ask for contract/safety decisions, run affected and regression tests, report evidence. Do not force-push or reset.
 
 ### Agent handoff
-> Read AGENTS.md, implementation progress, assigned task prompt and relevant specs. Inspect branch, status, diff and last commits. Verify dependencies and existing checks. Continue only unfinished acceptance criteria; preserve uncommitted work. Report actual results and remaining blockers. Do not repeat completed work without reason.
+> Read AGENTS.md, implementation progress, assigned task prompt and relevant specs. Inspect branch, status, diff and last commits. Verify dependencies and existing checks. Continue only unfinished acceptance criteria and preserve uncommitted work. Return the mandatory completion report with actual results, blockers, pending checks, integration state and next-task guidance. Do not repeat completed work without reason. Do not start the next task.
 
 ### UI review
 > Run actual web app and inspect citizen/officer/admin screens at desktop and mobile widths. Compare ui-ux.md; identify layout, accessibility, interaction, consistency and real-data issues. Capture screenshots if available. Fix only assigned UI scope, preserve contracts, and verify browser behavior. Do not claim visual inspection if browser unavailable.
