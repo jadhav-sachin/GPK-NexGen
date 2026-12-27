@@ -14,6 +14,7 @@ for (const width of [320, 360, 768, 1440]) {
     await page.goto('/')
     const selector = page.getByRole('combobox')
     await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
     await expect(selector).toBeFocused()
     for (const locale of language.options) {
       const strings = dictionaries[locale]
