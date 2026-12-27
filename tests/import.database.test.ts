@@ -12,6 +12,10 @@ import { migrateSources, sourceClient } from '../scripts/import/database.js'
 import { filenames, suppliedDirectory, writeTestPack } from './import-fixtures.js'
 
 const maintenanceUrl = process.env.T03_TEST_DATABASE_URL
+const requireDbTests = process.env.CI === 'true' || process.env.T03_REQUIRE_DB_TESTS === 'true'
+if (requireDbTests && !maintenanceUrl) {
+  throw new Error('T03_TEST_DATABASE_URL is required in CI so T03 PostgreSQL regression tests cannot be skipped.')
+}
 const original = fileURLToPath(suppliedDirectory)
 
 // Create and clean up only a database allocated by this test on the local test cluster.
