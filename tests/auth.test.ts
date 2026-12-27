@@ -241,6 +241,9 @@ describe('T04 ownership, department, unassigned review, identity-hiding and reda
     expect(canAccessIdentity(pAdmin, dept1Hidden)).toBe(false)
     expect(canAccessIdentity(pReviewer, dept1Hidden)).toBe(true)
 
+    expect(canAccessIdentity(asPrincipal({ ...officerA, canAccessProtectedIdentity: true }), {
+      ...dept1Hidden, departmentId: 'other-department',
+    })).toBe(false)
     const redactedForOfficer = redactGrievanceForCaller(pOfficer, dept1Hidden)
     expect(redactedForOfficer.citizenId).toBeUndefined()
     expect(redactedForOfficer.identity).toBeUndefined()
@@ -254,6 +257,7 @@ describe('T04 ownership, department, unassigned review, identity-hiding and reda
     const redacted = redactPublicRecord({
       reference: 'GRV-001',
       status: 'HUMAN_REVIEW',
+      unknown: 'private', children: [{ email: 'synthetic' }],
       citizenId: CITIZEN_A_ID,
       complaintText: 'private narrative',
       exactLocation: 'Flat 12',
@@ -262,9 +266,7 @@ describe('T04 ownership, department, unassigned review, identity-hiding and reda
       nested: { contactName: 'Hidden', categoryId: 'CAT-01' },
     })
     expect(redacted).toEqual({
-      reference: 'GRV-001',
       status: 'HUMAN_REVIEW',
-      nested: { categoryId: 'CAT-01' },
     })
     expect(isSystemActor(AI_SYSTEM_ACTOR)).toBe(true)
     expect(AI_SYSTEM_ACTOR.isHuman).toBe(false)
@@ -332,6 +334,7 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
         refreshToken: 'refresh-token',
       })),
       signOutLocal: vi.fn(async () => {}),
+      completeRecovery: vi.fn(async () => {}),
       resetPasswordForEmail: vi.fn(async () => {}),
     }
 

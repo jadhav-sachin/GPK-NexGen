@@ -1,3 +1,4 @@
+import * as auth from './auth.js'
 import { z } from 'zod'
 import { healthResponse, id, mutation, page, pagination, success } from './common.js'
 import { categoryPolicy, department } from './policy.js'
@@ -27,6 +28,12 @@ function route<const M extends 'GET' | 'POST' | 'PATCH', const P extends string,
 
 // Declaration order is registration order. Only health is mounted by the foundation.
 export const routes = {
+  authSession: route('GET', '/auth/session', empty, success(auth.session)),
+  signUp: { ...route('POST', '/auth/sign-up', auth.signUpBody, success(auth.signedUp), 201), confirmationStatus: 202 },
+  signIn: route('POST', '/auth/sign-in', auth.signInBody, success(auth.signedIn)),
+  signOut: route('POST', '/auth/sign-out', empty, z.undefined(), 204),
+  recover: route('POST', '/auth/recover', auth.recoverBody, success(z.strictObject({ accepted: z.literal(true) }))),
+  resetPassword: route('POST', '/auth/reset-password', auth.resetBody, z.undefined(), 204),
   health: route('GET', '/health', empty, healthResponse),
   categories: route('GET', '/categories', pagination, page(categoryPolicy)),
   departments: route('GET', '/departments', pagination, page(department)),

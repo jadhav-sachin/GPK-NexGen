@@ -17,7 +17,7 @@
     "dev": "npm run build -w @nivaran/contracts && concurrently -k -n contracts,api,web \"npm run watch -w @nivaran/contracts\" \"npm run dev -w @nivaran/api\" \"npm run dev -w @nivaran/web\"",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
-    "test": "npm run build -w @nivaran/contracts && vitest run",
+    "test": "tsc -b apps/api && vitest run",
     "build": "tsc -b && npm run build -w @nivaran/web",
     "start": "npm run start -w @nivaran/api",
     "test:e2e": "playwright test"

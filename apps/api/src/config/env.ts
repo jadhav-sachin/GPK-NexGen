@@ -36,6 +36,7 @@ const settings = z.object({
   LANGFUSE_BASE_URL: z.literal('https://cloud.langfuse.com').default('https://cloud.langfuse.com'),
   LANGFUSE_PUBLIC_KEY: credential.optional(),
   LANGFUSE_SECRET_KEY: credential.optional(),
+  AUTH_RECOVERY_EMAIL: z.email().optional(),
   TRACE_EXPORT: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
 }).superRefine((value, ctx) => {
   const required = (key: keyof typeof value) => {

@@ -1,3 +1,4 @@
+import { status, priority } from '@nivaran/contracts'
 import type { TrustedPrincipal } from './identity.js'
 
 export type GrievanceAccessTarget = {
@@ -53,7 +54,7 @@ export function canAccessIdentity(principal: TrustedPrincipal, target: Grievance
   }
   // Identity-hiding cases deny department access alone; require explicit protected-identity authorization.
   if (target.identityHiding) {
-    return principal.profile.canAccessProtectedIdentity
+    return canAccessGrievance(principal, target) && principal.profile.canAccessProtectedIdentity
   }
   return canAccessGrievance(principal, target)
 }
@@ -73,48 +74,13 @@ export function redactGrievanceForCaller<T extends GrievanceAccessTarget & { ide
   return operational
 }
 
-const PUBLIC_FORBIDDEN_KEYS = new Set([
-  'citizenId',
-  'citizen_id',
-  'userId',
-  'user_id',
-  'contactName',
-  'contact_name',
-  'contactChannel',
-  'contact_channel',
-  'contactEmail',
-  'contact_email_demo',
-  'email',
-  'phone',
-  'exactLocation',
-  'exact_location',
-  'complaintText',
-  'complaint_text',
-  'rawText',
-  'raw_text',
-  'transcript',
-  'prompt',
-  'accessToken',
-  'access_token',
-  'refreshToken',
-  'refresh_token',
-  'authorization',
-  'secret',
-  'apiKey',
-  'identity',
-])
-
-export function redactPublicRecord<T extends Record<string, unknown>>(record: T): Record<string, unknown> {
-  const safe: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(record)) {
-    if (PUBLIC_FORBIDDEN_KEYS.has(key)) continue
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      safe[key] = redactPublicRecord(value as Record<string, unknown>)
-    } else {
-      safe[key] = value
-    }
-  }
-  return safe
+export function redactPublicRecord(record: Record<string, unknown>): Record<string, string> {
+  const result: Record<string, string> = {}
+  const state = status.safeParse(record.status)
+  const level = priority.safeParse(record.priority)
+  if (state.success) result.status = state.data
+  if (level.success) result.priority = level.data
+  return result
 }
 
 export function sanitizeRedirectUrl(candidate: string | undefined, allowedOrigin: string): string | null {
