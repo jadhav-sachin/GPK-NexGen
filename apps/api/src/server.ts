@@ -1,7 +1,10 @@
 import { createClient } from '@supabase/supabase-js'
+import { createFallbackIntakeExtractor, createGeminiIntakeExtractor } from './ai/intake/index.js'
+import { createClients } from './ai/providers/clients.js'
 import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
+import { createIntakeService, createPgConversationStore } from './modules/intake/index.js'
 import { createPgPolicyRepository } from './modules/policy/index.js'
 import { createApp } from './app.js'
 import { createTracing } from './ai/tracing/index.js'
@@ -25,7 +28,21 @@ function start() {
     const store = createPgGrievanceStore(database.pool)
     const dispatchAdapter = createSimulatedDispatchAdapter()
     const grievances = createGrievanceService({ store, policies, dispatchAdapter })
-    return { policies, grievances }
+    const clients = createClients(settings)
+    const extractor = clients.gemini
+      ? createGeminiIntakeExtractor(clients.gemini, settings.GEMINI_MODEL)
+      : settings.NODE_ENV === 'production'
+        ? undefined
+        : createFallbackIntakeExtractor()
+    const intake = extractor
+      ? createIntakeService({
+          store: createPgConversationStore(database.pool),
+          policies,
+          grievances,
+          extractor,
+        })
+      : undefined
+    return { policies, grievances, intake }
   })() : undefined
   const app = createApp({ database, tracing, auth, domain })
   const host = settings.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'

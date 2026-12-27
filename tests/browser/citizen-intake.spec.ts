@@ -244,3 +244,95 @@ test('citizen intake is localized in en, hi, mr and passes axe accessibility at 
     }
   }
 })
+
+test('voice input edits transcript before send, never auto-submits, and preserves typed text on permission denial', async ({ page }) => {
+  const token = 'test-citizen-token'
+  const session = {
+    profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
+    expiresAt: '2026-12-28T12:00:00.000Z',
+  }
+  let capturedSource: string | null = null
+  let capturedText: string | null = null
+
+  await page.addInitScript(t => {
+    sessionStorage.setItem('nivaran.accessToken', t)
+    class FakeSpeechRecognition {
+      lang = ''
+      continuous = false
+      interimResults = false
+      onresult: ((e: unknown) => void) | null = null
+      onerror: ((e: unknown) => void) | null = null
+      onend: (() => void) | null = null
+      private static calls = 0
+      start() {
+        FakeSpeechRecognition.calls++
+        if (FakeSpeechRecognition.calls === 1) {
+          setTimeout(() => {
+            this.onerror?.({ error: 'not-allowed' })
+            this.onend?.()
+          }, 10)
+        } else {
+          setTimeout(() => {
+            this.onresult?.({
+              resultIndex: 0,
+              results: [{ isFinal: true, 0: { transcript: 'पाइप फुटला आहे' } }],
+            })
+            this.onend?.()
+          }, 10)
+        }
+      }
+      stop() { this.onend?.() }
+      abort() { this.onend?.() }
+    }
+    ;(window as unknown as Record<string, unknown>).SpeechRecognition = FakeSpeechRecognition
+  }, token)
+
+  await page.route(routes.authSession.path, async route => {
+    await route.fulfill({ status: 200, json: routes.authSession.response.parse({ data: session }) })
+  })
+  await page.route(`${routes.categories.path}*`, async route => {
+    await route.fulfill({ status: 200, json: routes.categories.response.parse({ data: [], meta: { nextCursor: null } }) })
+  })
+  await page.route(routes.conversations.path, async route => {
+    await route.fulfill({ status: 200, json: routes.conversations.response.parse({ data: { conversationId: CONVERSATION_ID } }) })
+  })
+  await page.route(`/api/v1/conversations/${CONVERSATION_ID}/messages`, async route => {
+    const body = route.request().postDataJSON() as { source: string; text: string }
+    capturedSource = body.source
+    capturedText = body.text
+    await route.fulfill({
+      status: 200,
+      json: routes.messages.response.parse({
+        data: {
+          reply: 'Please add location.',
+          draft: { description: body.text, categoryId: null, location: null, urgency: null },
+          draftVersion: 2,
+          missingFields: ['location', 'urgency'],
+        },
+      }),
+    })
+  })
+
+  await page.goto('/citizen/new')
+  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
+  const textarea = page.getByLabel(dictionaries.en.messageLabel)
+  await textarea.fill('Existing note')
+
+  // First voice attempt denied -> preserves existing typed text and enables retry
+  await page.getByRole('button', { name: dictionaries.en.voiceStart }).click()
+  await expect(page.getByRole('alert')).toHaveText(dictionaries.en.voiceDenied)
+  await expect(textarea).toHaveValue('Existing note')
+
+  // Retry succeeds -> appends transcript, marks source as transcript, does NOT auto-submit
+  await page.getByRole('button', { name: dictionaries.en.voiceRetry }).click()
+  await expect(page.getByText(dictionaries.en.voiceReadyEdit)).toBeVisible()
+  expect(capturedSource).toBeNull()
+  await expect(textarea).toHaveValue('Existing note पाइप फुटला आहे')
+
+  // User edits transcript, then explicitly sends
+  await textarea.fill('Existing note पाइप फुटला आहे (Shivaji Nagar)')
+  await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
+  await expect(page.getByText('Please add location.')).toBeVisible()
+  expect(capturedSource).toBe('transcript')
+  expect(capturedText).toBe('Existing note पाइप फुटला आहे (Shivaji Nagar)')
+})

@@ -1,9 +1,17 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Mic, Square, X } from 'lucide-react'
 import { language, priority, routes, type RouteResponse } from '@nivaran/contracts'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { AppLink } from '../lib/router'
+import {
+  getSpeechRecognitionCtor,
+  mapSpeechError,
+  speechLocaleMap,
+  type BrowserSpeechRecognition,
+  type SpeechErrorKind,
+} from '../lib/speech'
 
 type DraftReply = RouteResponse<'messages'>['data']
 type Draft = DraftReply['draft']
@@ -24,7 +32,14 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const [starting, setStarting] = useState(false)
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [messageText, setMessageText] = useState('')
+  const [messageSource, setMessageSource] = useState<'text' | 'transcript'>('text')
   const [sending, setSending] = useState(false)
+
+  const [speechState, setSpeechState] = useState<'idle' | 'recording' | 'ready' | 'error'>('idle')
+  const [speechError, setSpeechError] = useState<SpeechErrorKind | null>(null)
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null)
+  const cancelledRef = useRef(false)
+  const speechSupported = getSpeechRecognitionCtor() !== null
 
   const [draftVersion, setDraftVersion] = useState<number>(1)
   const [draft, setDraft] = useState<Draft>({
@@ -61,6 +76,90 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     return () => controller.abort()
   }, [accessToken])
 
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true
+      recognitionRef.current?.abort()
+      recognitionRef.current = null
+    }
+  }, [])
+
+  function stopVoice(cancel: boolean) {
+    cancelledRef.current = cancel
+    const active = recognitionRef.current
+    recognitionRef.current = null
+    if (active) {
+      if (cancel) active.abort()
+      else active.stop()
+    }
+    if (cancel) {
+      setSpeechState('idle')
+      setSpeechError(null)
+    }
+  }
+
+  function startVoice() {
+    const Ctor = getSpeechRecognitionCtor()
+    if (!Ctor) {
+      setSpeechState('error')
+      setSpeechError('unsupported')
+      return
+    }
+    stopVoice(true)
+    cancelledRef.current = false
+    setSpeechError(null)
+    const recognition = new Ctor()
+    const lng = language.safeParse(i18n.language).data ?? 'en'
+    recognition.lang = speechLocaleMap[lng]
+    recognition.continuous = false
+    recognition.interimResults = false
+    let capturedFinal = false
+
+    recognition.onresult = event => {
+      if (cancelledRef.current) return
+      const chunks: string[] = []
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i]
+        if (result?.isFinal && result[0]?.transcript) {
+          chunks.push(result[0].transcript.trim())
+        }
+      }
+      const transcript = chunks.filter(Boolean).join(' ').trim()
+      if (transcript) {
+        capturedFinal = true
+        setMessageText(prev => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript))
+        setMessageSource('transcript')
+        setSpeechState('ready')
+      }
+    }
+
+    recognition.onerror = event => {
+      if (cancelledRef.current) return
+      setSpeechError(mapSpeechError(event.error))
+      setSpeechState('error')
+      recognitionRef.current = null
+    }
+
+    recognition.onend = () => {
+      recognitionRef.current = null
+      if (cancelledRef.current) return
+      setSpeechState(prev => {
+        if (prev === 'error') return 'error'
+        return capturedFinal ? 'ready' : 'idle'
+      })
+    }
+
+    recognitionRef.current = recognition
+    try {
+      recognition.start()
+      setSpeechState('recording')
+    } catch {
+      recognitionRef.current = null
+      setSpeechError('failed')
+      setSpeechState('error')
+    }
+  }
+
   function handleAuthFailure(code: string) {
     if (code === 'UNAUTHENTICATED') {
       clearAuth(true)
@@ -95,7 +194,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     const trimmed = messageText.trim()
     const parsed = routes.messages.input.safeParse({
       text: trimmed,
-      source: 'text',
+      source: messageSource,
       expectedVersion: draftVersion,
       idempotencyKey: crypto.randomUUID(),
     })
@@ -124,6 +223,9 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       { id: crypto.randomUUID(), sender: 'assistant', text: reply.reply },
     ])
     setMessageText('')
+    setMessageSource('text')
+    setSpeechState('idle')
+    setSpeechError(null)
     setDraft(reply.draft)
     setDraftVersion(reply.draftVersion)
     setMissingFields(reply.missingFields)
@@ -219,9 +321,12 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
             type="button"
             className="secondary-btn"
             onClick={() => {
+              stopVoice(true)
               setSubmission(null)
               setConversationId(null)
               setTurns([])
+              setMessageText('')
+              setMessageSource('text')
               setDraftVersion(1)
               setDraft({ description: null, categoryId: null, location: null, urgency: null })
               setMissingFields(['description', 'location', 'urgency'])
@@ -272,6 +377,63 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               </ol>
             )}
             <form onSubmit={sendMessage} noValidate>
+              <div className="voice-box" aria-labelledby="voice-heading">
+                <div className="voice-header">
+                  <h3 id="voice-heading">{t('voiceHeading')}</h3>
+                  {messageSource === 'transcript' && (
+                    <span className="version-tag">{t('voiceSourceBadge')}</span>
+                  )}
+                </div>
+                <p className="voice-note">{t('voiceConsentNote')}</p>
+                {!speechSupported ? (
+                  <p role="status" className="voice-feedback">{t('voiceUnsupported')}</p>
+                ) : (
+                  <div className="voice-controls">
+                    {speechState !== 'recording' ? (
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={startVoice}
+                        disabled={sending}
+                      >
+                        <Mic size={16} aria-hidden />
+                        {speechState === 'error' ? t('voiceRetry') : t('voiceStart')}
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => stopVoice(false)}>
+                          <Square size={16} aria-hidden />
+                          {t('voiceStop')}
+                        </button>
+                        <button type="button" className="secondary-btn" onClick={() => stopVoice(true)}>
+                          <X size={16} aria-hidden />
+                          {t('voiceCancel')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {speechState === 'recording' && (
+                  <p role="status" className="voice-feedback recording">{t('voiceRecording')}</p>
+                )}
+                {speechState === 'ready' && (
+                  <p role="status" className="voice-feedback">{t('voiceReadyEdit')}</p>
+                )}
+                {speechState === 'error' && speechError && (
+                  <p role="alert" className="voice-feedback error">
+                    {t(
+                      speechError === 'denied'
+                        ? 'voiceDenied'
+                        : speechError === 'noSpeech'
+                          ? 'voiceNoSpeech'
+                          : speechError === 'unsupported'
+                            ? 'voiceUnsupported'
+                            : 'voiceFailed',
+                    )}
+                  </p>
+                )}
+              </div>
+
               <div className="field">
                 <label htmlFor="intake-message">{t('messageLabel')}</label>
                 <textarea
@@ -282,7 +444,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                   onChange={e => setMessageText(e.target.value)}
                 />
               </div>
-              <button type="submit" disabled={sending}>
+              <button type="submit" disabled={sending || speechState === 'recording'}>
                 {sending ? t('sendingMessage') : t('sendMessage')}
               </button>
             </form>

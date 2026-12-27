@@ -4,6 +4,7 @@ import { apiPrefix, errorEnvelope, errorStatus, routes, type ErrorCode } from '@
 import type { TraceBoundary } from './ai/tracing/index.js'
 import { createAuthRouter, type AuthService } from './modules/auth/index.js'
 import { createGrievancesRouter, type GrievanceService } from './modules/grievances/index.js'
+import { createIntakeRouter, type IntakeService } from './modules/intake/index.js'
 import { createNotificationsRouter } from './modules/notifications/index.js'
 import { createPolicyRouter, type PolicyRepository } from './modules/policy/index.js'
 import { createReviewsRouter } from './modules/reviews/index.js'
@@ -12,7 +13,7 @@ type Options = {
   database?: { check(): Promise<void> } | undefined
   tracing?: TraceBoundary | undefined
   auth?: AuthService | undefined
-  domain?: { policies: PolicyRepository; grievances: GrievanceService } | undefined
+  domain?: { policies: PolicyRepository; grievances: GrievanceService; intake?: IntakeService | undefined } | undefined
 }
 
 function failure(res: Response, code: ErrorCode, message: string) {
@@ -61,6 +62,9 @@ export function createApp({ database, tracing, auth, domain }: Options = {}) {
       app.use(createGrievancesRouter(auth, domain.grievances))
       app.use(createReviewsRouter(auth, domain.grievances))
       app.use(createNotificationsRouter(auth, domain.grievances))
+      if (domain.intake) {
+        app.use(createIntakeRouter(auth, domain.intake))
+      }
     }
   }
   app.use((_req, res) => failure(res, 'NOT_FOUND', 'Resource not found'))

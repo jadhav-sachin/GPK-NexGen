@@ -1,0 +1,71 @@
+import { Router } from 'express'
+import { pathParams, routes } from '@nivaran/contracts'
+import { getPrincipal, requireAuth, requireRole, type AuthService } from '../auth/index.js'
+import { makeHumanCaller } from '../grievances/index.js'
+import { handleDomainError, sendDomainError } from '../policy/index.js'
+import type { IntakeService } from './service.js'
+
+function requestIdOf(res: { locals: Record<string, unknown> }): string {
+  return typeof res.locals.requestId === 'string' ? res.locals.requestId : '00000000-0000-4000-8000-000000000000'
+}
+
+export function createIntakeRouter(
+  auth: Pick<AuthService, 'authenticatePrincipal'>,
+  service: IntakeService,
+) {
+  const router = Router()
+  const citizen = [requireAuth(auth), requireRole(['citizen'])] as const
+
+  router.post(routes.conversations.path, ...citizen, async (req, res) => {
+    const parsed = routes.conversations.input.safeParse(req.body)
+    if (!parsed.success) return sendDomainError(res, 'VALIDATION', 'Invalid conversation request')
+    try {
+      const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
+      const data = await service.startConversation(caller, parsed.data)
+      res.status(routes.conversations.status).json(routes.conversations.response.parse({ data }))
+    } catch (error) {
+      handleDomainError(res, error)
+    }
+  })
+
+  router.post(routes.messages.path, ...citizen, async (req, res) => {
+    const params = pathParams.safeParse(req.params)
+    const body = routes.messages.input.safeParse(req.body)
+    if (!params.success || !body.success) return sendDomainError(res, 'VALIDATION', 'Invalid message request')
+    try {
+      const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
+      const data = await service.postMessage(caller, params.data.id, body.data)
+      res.status(routes.messages.status).json(routes.messages.response.parse({ data }))
+    } catch (error) {
+      handleDomainError(res, error)
+    }
+  })
+
+  router.patch(routes.editDraft.path, ...citizen, async (req, res) => {
+    const params = pathParams.safeParse(req.params)
+    const body = routes.editDraft.input.safeParse(req.body)
+    if (!params.success || !body.success) return sendDomainError(res, 'VALIDATION', 'Invalid draft edit request')
+    try {
+      const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
+      const data = await service.editDraft(caller, params.data.id, body.data)
+      res.status(routes.editDraft.status).json(routes.editDraft.response.parse({ data }))
+    } catch (error) {
+      handleDomainError(res, error)
+    }
+  })
+
+  router.post(routes.confirm.path, ...citizen, async (req, res) => {
+    const params = pathParams.safeParse(req.params)
+    const body = routes.confirm.input.safeParse(req.body)
+    if (!params.success || !body.success) return sendDomainError(res, 'VALIDATION', 'Invalid confirmation request')
+    try {
+      const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
+      const data = await service.confirmDraft(caller, params.data.id, body.data)
+      res.status(routes.confirm.status).json(routes.confirm.response.parse({ data }))
+    } catch (error) {
+      handleDomainError(res, error)
+    }
+  })
+
+  return router
+}
