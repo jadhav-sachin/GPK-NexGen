@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
+import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
+import { createPgPolicyRepository } from './modules/policy/index.js'
 import { createApp } from './app.js'
 import { createTracing } from './ai/tracing/index.js'
 import { loadSettings } from './config/env.js'
@@ -17,7 +20,14 @@ function start() {
       persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
     } }), url, key),
   }) : undefined
-  const app = createApp({ database, tracing, auth })
+  const domain = auth && database ? (() => {
+    const policies = createPgPolicyRepository(database.pool)
+    const store = createPgGrievanceStore(database.pool)
+    const dispatchAdapter = createSimulatedDispatchAdapter()
+    const grievances = createGrievanceService({ store, policies, dispatchAdapter })
+    return { policies, grievances }
+  })() : undefined
+  const app = createApp({ database, tracing, auth, domain })
   const host = settings.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'
   const server = app.listen(settings.PORT, host, error => {
     if (error) {

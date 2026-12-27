@@ -1,0 +1,1444 @@
+import { randomUUID } from 'node:crypto'
+import {
+  grievance,
+  grievanceDetail,
+  review,
+  type ErrorCode,
+} from '@nivaran/contracts'
+import {
+  canAccessGrievance,
+  canAccessIdentity,
+  canAccessUnassignedQueue,
+  toHumanActor,
+  type GrievanceIdentityRecord,
+} from '../auth/index.js'
+import type { DispatchKind, SimulatedDispatchAdapter, WorkOrder } from '../dispatch/index.js'
+import {
+  DomainError,
+  canCloseWithCurrentPolicy,
+  canResolveWithCurrentPolicy,
+  checkPolicyCurrency,
+  computeDueAt,
+  decodeTimeCursor,
+  evaluatePolicyGate,
+  hashRequestPayload,
+  isJurisdictionCompatible,
+  toPolicySnapshot,
+  type PolicyRepository,
+  type ReviewReason,
+} from '../policy/index.js'
+import { isLegalTransition } from './transitions.js'
+import type {
+  AuditEventDto,
+  DomainCaller,
+  FeedbackDecision,
+  GrievanceDetailDto,
+  GrievanceDto,
+  GrievanceEventDto,
+  GrievancePriority,
+  GrievanceStatus,
+  GrievanceStore,
+  GrievanceTx,
+  HumanCaller,
+  NotificationDto,
+  NotificationKey,
+  ReviewDto,
+  StoredGrievance,
+} from './types.js'
+
+export type CreateGrievanceInput = {
+  readonly idempotencyKey: string
+  readonly description: string
+  readonly categoryId?: string | null
+  readonly broadLocation?: string | null
+  readonly priority?: GrievancePriority | null
+  readonly summary?: string | null
+  readonly identity?: GrievanceIdentityRecord | undefined
+}
+
+export type AssessGrievanceInput = {
+  readonly grievanceId: string
+  readonly expectedVersion: number
+  readonly idempotencyKey: string
+  readonly categoryId: string | null
+  readonly confidence: number | null
+  readonly summary: string
+  readonly sentiment?: string | null
+  readonly priority?: GrievancePriority | null
+  readonly conflictingEvidence?: boolean
+}
+
+function toGrievanceDto(g: StoredGrievance): GrievanceDto {
+  return grievance.parse({
+    grievanceId: g.grievanceId,
+    reference: g.reference,
+    status: g.status,
+    priority: g.priority,
+    categoryId: g.categoryId,
+    departmentId: g.departmentId,
+    summary: g.summary,
+    submittedAt: g.submittedAt,
+    dueAt: g.dueAt,
+    version: g.version,
+  })
+}
+
+function toGrievanceDetailDto(g: StoredGrievance): GrievanceDetailDto {
+  return grievanceDetail.parse({
+    ...toGrievanceDto(g),
+    description: g.description,
+    location: g.broadLocation,
+    assignee: g.assignee,
+    resolutionVersion: g.currentResolutionVersion,
+    resolution: g.resolutionText,
+  })
+}
+
+function callerId(caller: DomainCaller): string {
+  return caller.kind === 'system' ? caller.actor.actorId : caller.principal.profile.userId
+}
+
+function callerRole(caller: DomainCaller): AuditEventDto['actor'] {
+  return caller.kind === 'system' ? 'AI_SYSTEM' : caller.principal.profile.role
+}
+
+function assertStaff(caller: DomainCaller): HumanCaller {
+  if (caller.kind !== 'human') {
+    throw new DomainError('FORBIDDEN', 'Human staff authorization required')
+  }
+  if (caller.principal.profile.role === 'citizen') {
+    throw new DomainError('FORBIDDEN', 'Staff permissions required')
+  }
+  return caller
+}
+
+function assertGrievanceReadAccess(caller: DomainCaller, target: StoredGrievance): void {
+  if (caller.kind === 'system') return
+  const allowed = canAccessGrievance(caller.principal, {
+    citizenId: target.citizenId,
+    departmentId: target.departmentId,
+    identityHiding: target.identityHiding,
+  })
+  if (!allowed) {
+    throw new DomainError('FORBIDDEN', 'Access denied for this grievance')
+  }
+}
+
+function assertStaffMutationAccess(caller: DomainCaller, target: StoredGrievance): void {
+  if (caller.kind === 'system') return
+  if (caller.principal.profile.role === 'citizen') {
+    throw new DomainError('FORBIDDEN', 'Staff permissions required')
+  }
+  assertGrievanceReadAccess(caller, target)
+}
+
+function notificationKeyForStatus(status: GrievanceStatus): NotificationKey | null {
+  switch (status) {
+    case 'SUBMITTED': return 'grievance.submitted'
+    case 'HUMAN_REVIEW': return 'grievance.review'
+    case 'ASSIGNED': return 'grievance.assigned'
+    case 'IN_PROGRESS': return 'grievance.inProgress'
+    case 'RESOLVED': return 'grievance.resolved'
+    case 'CLOSED': return 'grievance.closed'
+    case 'REOPENED': return 'grievance.reopened'
+    default: return null
+  }
+}
+
+function makeReference(): string {
+  const short = randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()
+  return `GRV-${short}`
+}
+
+export function createGrievanceService(deps: {
+  store: GrievanceStore
+  policies: PolicyRepository
+  dispatchAdapter: SimulatedDispatchAdapter
+  now?: () => Date
+}) {
+  const { store, policies, dispatchAdapter } = deps
+  const now = deps.now ?? (() => new Date())
+
+  async function recordAudit(
+    tx: GrievanceTx,
+    caller: DomainCaller,
+    entry: {
+      targetId: string
+      action: string
+      confidence?: number | null
+      policyVersion?: string | null
+      reason?: ReviewReason | null
+      decisionSummary: string
+      outcome: AuditEventDto['outcome']
+      at: string
+    },
+  ) {
+    await tx.insertAuditLog({
+      eventId: randomUUID(),
+      requestId: caller.requestId,
+      runId: caller.kind === 'system' ? (caller.runId ?? null) : null,
+      targetId: entry.targetId,
+      at: entry.at,
+      actor: callerRole(caller),
+      actorId: callerId(caller),
+      action: entry.action,
+      model: caller.kind === 'system' ? (caller.model ?? null) : null,
+      tool: caller.kind === 'system' ? (caller.tool ?? null) : null,
+      confidence: entry.confidence ?? null,
+      policyVersion: entry.policyVersion ?? null,
+      reason: entry.reason ?? null,
+      decisionSummary: entry.decisionSummary,
+      outcome: entry.outcome,
+    })
+  }
+
+  async function recordAuditIsolated(
+    caller: DomainCaller,
+    entry: Parameters<typeof recordAudit>[2],
+  ) {
+    await store.withTransaction(tx => recordAudit(tx, caller, entry))
+  }
+
+  async function checkIdempotency<T>(
+    tx: GrievanceTx,
+    scope: string,
+    actorId: string,
+    idempotencyKey: string,
+    payload: unknown,
+  ): Promise<{ hit: true; value: T } | { hit: false; requestHash: string }> {
+    const requestHash = hashRequestPayload(payload)
+    const existing = await tx.getIdempotency(scope, actorId, idempotencyKey)
+    if (!existing) return { hit: false, requestHash }
+    if (existing.requestHash !== requestHash) {
+      throw new DomainError('CONFLICT', 'Idempotency key reused with a different request payload')
+    }
+    return { hit: true, value: existing.responseBody as T }
+  }
+
+  async function emitTransitionEffects(
+    tx: GrievanceTx,
+    caller: DomainCaller,
+    params: {
+      grievance: StoredGrievance
+      previousStatus: GrievanceStatus | null
+      nextStatus: GrievanceStatus
+      reason: string | null
+      resolutionVersion?: number
+      at: string
+    },
+  ) {
+    const actorKind = caller.kind === 'system' ? 'system' : 'human'
+    const event = await tx.insertEvent({
+      eventId: randomUUID(),
+      grievanceId: params.grievance.grievanceId,
+      actorKind,
+      actorId: callerId(caller),
+      previous: params.previousStatus,
+      status: params.nextStatus,
+      reason: params.reason,
+      at: params.at,
+    })
+    const nKey = notificationKeyForStatus(params.nextStatus)
+    if (nKey) {
+      await tx.insertNotification({
+        notificationId: randomUUID(),
+        citizenId: params.grievance.citizenId,
+        grievanceId: params.grievance.grievanceId,
+        eventId: event.eventId,
+        key: nKey,
+        resolutionVersion: params.resolutionVersion,
+        dedupeKey: `${nKey}:${event.eventId}`,
+        createdAt: params.at,
+      })
+    }
+    return event
+  }
+
+  async function forceReviewOnStalePolicy(
+    caller: DomainCaller,
+    grievanceId: string,
+    reason: ReviewReason,
+    action: string,
+    policyVersion: string | null,
+    summary: string,
+  ): Promise<never> {
+    const at = now().toISOString()
+    await store.withTransaction(async tx => {
+      const current = await tx.getGrievanceForUpdate(grievanceId)
+      if (current && current.status !== 'HUMAN_REVIEW' && current.status !== 'CLOSED') {
+        const updated = await tx.updateGrievanceVersioned(current.grievanceId, current.version, {
+          status: 'HUMAN_REVIEW',
+          sensitive: current.sensitive || reason === 'SENSITIVE',
+          identityHiding: current.identityHiding || reason === 'IDENTITY_HIDING',
+          updatedAt: at,
+        })
+        if (updated) {
+          await emitTransitionEffects(tx, caller, {
+            grievance: updated,
+            previousStatus: current.status,
+            nextStatus: 'HUMAN_REVIEW',
+            reason,
+            at,
+          })
+          if (!(await tx.hasOpenReview(grievanceId))) {
+            await tx.insertReview({
+              reviewId: randomUUID(),
+              grievanceId,
+              reason,
+              at,
+            })
+          }
+        }
+      }
+      await recordAudit(tx, caller, {
+        targetId: grievanceId,
+        action,
+        policyVersion,
+        reason,
+        decisionSummary: summary,
+        outcome: 'DENIED',
+        at,
+      })
+    })
+    throw new DomainError('CONFLICT', 'Category policy changed; routed to human review')
+  }
+
+  return {
+    // Callable only by authenticated citizen confirmation handler (never by AI_SYSTEM).
+    async createGrievance(caller: DomainCaller, input: CreateGrievanceInput): Promise<GrievanceDto> {
+      if (caller.kind !== 'human' || caller.principal.profile.role !== 'citizen') {
+        throw new DomainError('FORBIDDEN', 'Only an authenticated citizen confirmation can create a grievance')
+      }
+      const citizenId = caller.principal.profile.userId
+      const policy = input.categoryId ? await policies.getCategoryById(input.categoryId) : null
+      const department = policy ? await policies.getDepartmentById(policy.responsibleDepartmentId) : null
+
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDto>(
+          tx,
+          'create_grievance',
+          citizenId,
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const submittedAt = now().toISOString()
+        const snapshot = policy ? toPolicySnapshot(policy) : null
+        const dueAt = policy ? computeDueAt(submittedAt, policy.slaDays) : null
+        const created = await tx.insertGrievance({
+          grievanceId: randomUUID(),
+          reference: makeReference(),
+          citizenId,
+          categoryId: policy ? policy.categoryId : null,
+          departmentId: policy && department ? department.departmentId : null,
+          assignee: policy ? policy.defaultAssignee : null,
+          broadLocation: input.broadLocation ?? null,
+          description: input.description,
+          summary: input.summary ?? null,
+          priority: input.priority ?? policy?.defaultPriority ?? 'MEDIUM',
+          policyVersion: policy ? policy.policyVersion : null,
+          policySnapshot: snapshot,
+          sensitive: policy ? policy.sensitive : false,
+          identityHiding: policy ? policy.identityHiding : false,
+          status: 'SUBMITTED',
+          dueAt,
+          submittedAt,
+          identity: input.identity,
+        })
+
+        await emitTransitionEffects(tx, caller, {
+          grievance: created,
+          previousStatus: null,
+          nextStatus: 'SUBMITTED',
+          reason: null,
+          at: submittedAt,
+        })
+
+        await recordAudit(tx, caller, {
+          targetId: created.grievanceId,
+          action: 'grievance.create',
+          policyVersion: created.policyVersion,
+          decisionSummary: 'Grievance created after explicit citizen confirmation',
+          outcome: 'SUCCEEDED',
+          at: submittedAt,
+        })
+
+        const dto = toGrievanceDto(created)
+        await tx.saveIdempotency({
+          scope: 'create_grievance',
+          callerId: citizenId,
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 201,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async assessAndGate(caller: DomainCaller, input: AssessGrievanceInput): Promise<GrievanceDto> {
+      const policy = input.categoryId ? await policies.getCategoryById(input.categoryId) : null
+      const department = policy ? await policies.getDepartmentById(policy.responsibleDepartmentId) : null
+
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDto>(
+          tx,
+          `assess:${input.grievanceId}`,
+          callerId(caller),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getGrievanceForUpdate(input.grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(caller, existing)
+        if (!['SUBMITTED', 'ASSESSING', 'REOPENED'].includes(existing.status)) {
+          throw new DomainError('CONFLICT', 'Grievance cannot be assessed in its current status')
+        }
+        if (existing.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale grievance version')
+        }
+
+        const jurisdictionKnown = Boolean(
+          department &&
+            existing.broadLocation &&
+            isJurisdictionCompatible(department, existing.broadLocation),
+        )
+
+        const decision = evaluatePolicyGate({
+          policy,
+          confidence: input.confidence,
+          ...(input.conflictingEvidence !== undefined ? { conflictingEvidence: input.conflictingEvidence } : {}),
+          jurisdictionKnown,
+        })
+
+        const at = now().toISOString()
+        const nextStatus = decision.targetStatus
+        const nextDeptId =
+          nextStatus === 'ASSIGNED' && department
+            ? department.departmentId
+            : policy && department && decision.reason !== 'UNKNOWN_JURISDICTION'
+              ? department.departmentId
+              : null
+        const dueAt = existing.dueAt ?? (policy ? computeDueAt(existing.submittedAt, policy.slaDays) : null)
+
+        const updated = await tx.updateGrievanceVersioned(existing.grievanceId, existing.version, {
+          categoryId: policy ? policy.categoryId : null,
+          departmentId: nextDeptId,
+          assignee: policy ? policy.defaultAssignee : null,
+          summary: input.summary,
+          sentiment: input.sentiment ?? null,
+          confidence: input.confidence,
+          priority: input.priority ?? policy?.defaultPriority ?? existing.priority,
+          policyVersion: policy ? policy.policyVersion : null,
+          policySnapshot: policy ? toPolicySnapshot(policy) : null,
+          sensitive: policy ? policy.sensitive : existing.sensitive,
+          identityHiding: policy ? policy.identityHiding : existing.identityHiding,
+          status: nextStatus,
+          dueAt,
+          updatedAt: at,
+        })
+        if (!updated) throw new DomainError('CONFLICT', 'Concurrent update detected')
+
+        await emitTransitionEffects(tx, caller, {
+          grievance: updated,
+          previousStatus: existing.status,
+          nextStatus,
+          reason: decision.reason,
+          at,
+        })
+
+        if (nextStatus === 'HUMAN_REVIEW' && decision.reason && !(await tx.hasOpenReview(updated.grievanceId))) {
+          await tx.insertReview({
+            reviewId: randomUUID(),
+            grievanceId: updated.grievanceId,
+            reason: decision.reason,
+            at,
+          })
+        }
+
+        await recordAudit(tx, caller, {
+          targetId: updated.grievanceId,
+          action: 'grievance.assess_gate',
+          confidence: input.confidence,
+          policyVersion: updated.policyVersion,
+          reason: decision.reason,
+          decisionSummary:
+            nextStatus === 'HUMAN_REVIEW'
+              ? `Routed to human review (${decision.reason})`
+              : `Assigned to ${nextDeptId} under current policy`,
+          outcome: nextStatus === 'HUMAN_REVIEW' ? 'REVIEW' : 'SUCCEEDED',
+          at,
+        })
+
+        const dto = toGrievanceDto(updated)
+        await tx.saveIdempotency({
+          scope: `assess:${input.grievanceId}`,
+          callerId: callerId(caller),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async assignGrievance(
+      caller: DomainCaller,
+      grievanceId: string,
+      input: {
+        departmentId: string
+        assignee?: string | undefined
+        reason: string
+        expectedVersion: number
+        idempotencyKey: string
+      },
+    ): Promise<GrievanceDto> {
+      const dept = await policies.getDepartmentById(input.departmentId)
+      if (!dept) {
+        await recordAuditIsolated(caller, {
+          targetId: grievanceId,
+          action: 'grievance.assign',
+          decisionSummary: 'Denied assignment to unknown department',
+          outcome: 'DENIED',
+          at: now().toISOString(),
+        })
+        throw new DomainError('VALIDATION', 'Unknown target department')
+      }
+
+      const existingPrecheck = await store.getGrievance(grievanceId, false)
+      if (!existingPrecheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      assertStaffMutationAccess(caller, existingPrecheck)
+
+      if (caller.kind === 'system' && existingPrecheck.categoryId) {
+        const currentPolicy = await policies.getCategoryById(existingPrecheck.categoryId)
+        const currency = checkPolicyCurrency(existingPrecheck.policySnapshot, currentPolicy)
+        if (currency.stale || currentPolicy?.sensitive || currentPolicy?.identityHiding) {
+          await forceReviewOnStalePolicy(
+            caller,
+            grievanceId,
+            currency.stale ? currency.reason : currentPolicy?.identityHiding ? 'IDENTITY_HIDING' : 'SENSITIVE',
+            'grievance.assign',
+            currentPolicy?.policyVersion ?? null,
+            'Blocked automated assignment due to changed or protected category policy',
+          )
+        }
+      }
+
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDto>(
+          tx,
+          `assign:${grievanceId}`,
+          callerId(caller),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getGrievanceForUpdate(grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(caller, existing)
+        if (existing.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale grievance version')
+        }
+        if (existing.status !== 'ASSIGNED' && !isLegalTransition(existing.status, 'ASSIGNED')) {
+          throw new DomainError('CONFLICT', 'Invalid state transition to ASSIGNED')
+        }
+
+        const at = now().toISOString()
+        const updated = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
+          departmentId: dept.departmentId,
+          assignee: input.assignee ?? existing.assignee ?? dept.departmentName,
+          status: 'ASSIGNED',
+          updatedAt: at,
+        })
+        if (!updated) throw new DomainError('CONFLICT', 'Concurrent update detected')
+
+        await emitTransitionEffects(tx, caller, {
+          grievance: updated,
+          previousStatus: existing.status,
+          nextStatus: 'ASSIGNED',
+          reason: input.reason,
+          at,
+        })
+        await recordAudit(tx, caller, {
+          targetId: grievanceId,
+          action: 'grievance.assign',
+          policyVersion: updated.policyVersion,
+          decisionSummary: `Assigned grievance to ${dept.departmentId}`,
+          outcome: 'SUCCEEDED',
+          at,
+        })
+
+        const dto = toGrievanceDto(updated)
+        await tx.saveIdempotency({
+          scope: `assign:${grievanceId}`,
+          callerId: callerId(caller),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async startProgress(
+      caller: DomainCaller,
+      grievanceId: string,
+      input: { expectedVersion: number; idempotencyKey: string; reason?: string },
+    ): Promise<GrievanceDto> {
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDto>(
+          tx,
+          `in_progress:${grievanceId}`,
+          callerId(caller),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getGrievanceForUpdate(grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(caller, existing)
+        if (existing.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale grievance version')
+        }
+        if (!isLegalTransition(existing.status, 'IN_PROGRESS')) {
+          throw new DomainError('CONFLICT', 'Invalid state transition to IN_PROGRESS')
+        }
+        const at = now().toISOString()
+        const updated = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
+          status: 'IN_PROGRESS',
+          updatedAt: at,
+        })
+        if (!updated) throw new DomainError('CONFLICT', 'Concurrent update detected')
+
+        await emitTransitionEffects(tx, caller, {
+          grievance: updated,
+          previousStatus: existing.status,
+          nextStatus: 'IN_PROGRESS',
+          reason: input.reason ?? null,
+          at,
+        })
+        await recordAudit(tx, caller, {
+          targetId: grievanceId,
+          action: 'grievance.in_progress',
+          policyVersion: updated.policyVersion,
+          decisionSummary: 'Grievance moved to IN_PROGRESS',
+          outcome: 'SUCCEEDED',
+          at,
+        })
+        const dto = toGrievanceDto(updated)
+        await tx.saveIdempotency({
+          scope: `in_progress:${grievanceId}`,
+          callerId: callerId(caller),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async createWorkOrder(
+      caller: DomainCaller,
+      grievanceId: string,
+      input: { action: DispatchKind; expectedVersion: number; idempotencyKey: string },
+    ): Promise<WorkOrder> {
+      const targetPrecheck = await store.getGrievance(grievanceId, false)
+      if (!targetPrecheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      assertStaffMutationAccess(caller, targetPrecheck)
+
+      const dept = targetPrecheck.departmentId
+        ? await policies.getDepartmentById(targetPrecheck.departmentId)
+        : null
+      const dispatchChannel = dept?.contactChannel ?? 'internal_mock_dispatch'
+
+      // Phase 1: short transaction to persist PENDING order and check idempotency/version.
+      const phase1 = await store.withTransaction(async tx => {
+        const idem = await checkIdempotency<WorkOrder>(
+          tx,
+          `work_order:${grievanceId}`,
+          callerId(caller),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return { replay: true as const, order: idem.value }
+
+        const existing = await tx.getGrievanceForUpdate(grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(caller, existing)
+        if (existing.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale grievance version')
+        }
+        if (existing.status === 'CLOSED') {
+          throw new DomainError('CONFLICT', 'Cannot dispatch work order for closed grievance')
+        }
+
+        const at = now().toISOString()
+        const order = await tx.insertWorkOrder({
+          workOrderId: randomUUID(),
+          grievanceId,
+          action: input.action,
+          dispatchChannel,
+          status: 'PENDING',
+          receipt: null,
+          idempotencyKey: input.idempotencyKey,
+          at,
+        })
+        return { replay: false as const, order, requestHash: idem.requestHash, policyVersion: existing.policyVersion }
+      })
+
+      if (phase1.replay) return phase1.order
+
+      // Phase 2: internal simulated dispatch outside any DB transaction.
+      const result = await dispatchAdapter.dispatch({
+        workOrderId: phase1.order.workOrderId,
+        grievanceId,
+        action: input.action,
+        dispatchChannel,
+      })
+
+      // Phase 3: persist outcome and audit log atomically.
+      return store.withTransaction(async tx => {
+        const at = now().toISOString()
+        const receipt =
+          result.status === 'COMPLETED'
+            ? { receiptId: result.receiptId, outcome: result.outcome, at: result.at }
+            : null
+        const updated = await tx.updateWorkOrderStatus(phase1.order.workOrderId, result.status, receipt, at)
+
+        await recordAudit(tx, caller, {
+          targetId: grievanceId,
+          action: `work_order.${input.action.toLowerCase()}`,
+          policyVersion: phase1.policyVersion,
+          reason: result.status === 'FAILED' ? 'FAILED_ACTION' : null,
+          decisionSummary:
+            result.status === 'FAILED'
+              ? `Simulated ${input.action} dispatch failed: ${result.reason}`
+              : `Simulated ${input.action} dispatch status ${result.status}`,
+          outcome: result.status === 'FAILED' ? 'FAILED' : 'SUCCEEDED',
+          at,
+        })
+
+        const publicOrder: WorkOrder = {
+          workOrderId: updated.workOrderId,
+          grievanceId: updated.grievanceId,
+          action: updated.action,
+          simulated: true,
+          status: updated.status,
+          receipt: updated.receipt,
+        }
+        await tx.saveIdempotency({
+          scope: `work_order:${grievanceId}`,
+          callerId: callerId(caller),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: phase1.requestHash,
+          statusCode: 200,
+          responseBody: publicOrder,
+        })
+        return publicOrder
+      })
+    },
+
+    async resolveGrievance(
+      caller: DomainCaller,
+      grievanceId: string,
+      input: {
+        evidence: string
+        resolution: string
+        expectedVersion: number
+        idempotencyKey: string
+        workOrderId?: string
+      },
+    ): Promise<GrievanceDetailDto> {
+      const precheck = await store.getGrievance(grievanceId, false)
+      if (!precheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      assertStaffMutationAccess(caller, precheck)
+
+      const currentPolicy = precheck.categoryId
+        ? await policies.getCategoryById(precheck.categoryId)
+        : null
+
+      if (caller.kind === 'system') {
+        const currency = checkPolicyCurrency(precheck.policySnapshot, currentPolicy)
+        if (currency.stale) {
+          await forceReviewOnStalePolicy(
+            caller,
+            grievanceId,
+            currency.reason,
+            'grievance.resolve',
+            currentPolicy?.policyVersion ?? null,
+            'Blocked automated resolution because category policy changed since assessment',
+          )
+        }
+      }
+
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDetailDto>(
+          tx,
+          `resolve:${grievanceId}`,
+          callerId(caller),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getGrievanceForUpdate(grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(caller, existing)
+        if (existing.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale grievance version')
+        }
+        if (!isLegalTransition(existing.status, 'RESOLVED')) {
+          throw new DomainError('CONFLICT', 'Invalid state transition to RESOLVED')
+        }
+
+        let workOrderId: string | null = null
+        let receiptId: string | null = null
+        if (input.workOrderId) {
+          const order = await tx.getWorkOrderById(input.workOrderId)
+          if (
+            !order ||
+            order.grievanceId !== grievanceId ||
+            order.action !== 'RESOLUTION' ||
+            order.status !== 'COMPLETED' ||
+            !order.receipt
+          ) {
+            await recordAudit(tx, caller, {
+              targetId: grievanceId,
+              action: 'grievance.resolve',
+              policyVersion: currentPolicy?.policyVersion ?? existing.policyVersion,
+              reason: 'FAILED_ACTION',
+              decisionSummary: 'Rejected resolution with missing, wrong-type, incomplete, or foreign work order receipt',
+              outcome: 'DENIED',
+              at: now().toISOString(),
+            })
+            throw new DomainError('CONFLICT', 'Resolution requires a completed RESOLUTION work order for this grievance')
+          }
+          workOrderId = order.workOrderId
+          receiptId = order.receipt.receiptId
+        }
+
+        const permit = canResolveWithCurrentPolicy({
+          policy: currentPolicy,
+          actorIsSystem: caller.kind === 'system',
+          hasVerifiedCompletionReceipt: Boolean(workOrderId && receiptId),
+        })
+        if (!permit.allowed) {
+          const at = now().toISOString()
+          await recordAudit(tx, caller, {
+            targetId: grievanceId,
+            action: 'grievance.resolve',
+            policyVersion: currentPolicy?.policyVersion ?? existing.policyVersion,
+            reason: permit.reason === 'MISSING_RECEIPT' ? 'FAILED_ACTION' : permit.reason,
+            decisionSummary: `Automated resolution denied (${permit.reason})`,
+            outcome: 'DENIED',
+            at,
+          })
+          throw new DomainError(
+            permit.reason === 'MISSING_RECEIPT' ? 'CONFLICT' : 'FORBIDDEN',
+            'Current policy does not permit automated resolution',
+          )
+        }
+
+        const at = now().toISOString()
+        const nextResolutionVersion = (existing.currentResolutionVersion ?? 0) + 1
+        const policyVersionToPersist = currentPolicy?.policyVersion ?? existing.policyVersion
+        if (!policyVersionToPersist) {
+          throw new DomainError('CONFLICT', 'Resolved case requires an active policy version')
+        }
+
+        await tx.insertResolution({
+          grievanceId,
+          resolutionVersion: nextResolutionVersion,
+          actorKind: caller.kind === 'system' ? 'system' : 'human',
+          actorId: callerId(caller),
+          workOrderId,
+          receiptId,
+          evidence: input.evidence,
+          resolutionText: input.resolution,
+          policyVersion: policyVersionToPersist,
+          createdAt: at,
+        })
+
+        const updated = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
+          status: 'RESOLVED',
+          currentResolutionVersion: nextResolutionVersion,
+          policyVersion: policyVersionToPersist,
+          updatedAt: at,
+        })
+        if (!updated) throw new DomainError('CONFLICT', 'Concurrent update detected')
+
+        await emitTransitionEffects(tx, caller, {
+          grievance: updated,
+          previousStatus: existing.status,
+          nextStatus: 'RESOLVED',
+          reason: null,
+          resolutionVersion: nextResolutionVersion,
+          at,
+        })
+
+        await recordAudit(tx, caller, {
+          targetId: grievanceId,
+          action: 'grievance.resolve',
+          policyVersion: policyVersionToPersist,
+          decisionSummary: `Recorded immutable resolution v${nextResolutionVersion}`,
+          outcome: 'SUCCEEDED',
+          at,
+        })
+
+        const dto = toGrievanceDetailDto({ ...updated, resolutionText: input.resolution })
+        await tx.saveIdempotency({
+          scope: `resolve:${grievanceId}`,
+          callerId: callerId(caller),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async closeGrievance(
+      caller: DomainCaller,
+      grievanceId: string,
+      input: { reason: string; expectedVersion: number; idempotencyKey: string },
+    ): Promise<GrievanceDto> {
+      // AI_SYSTEM and citizens can NEVER call authorized staff closure directly.
+      const staff = assertStaff(caller)
+      const precheck = await store.getGrievance(grievanceId, false)
+      if (!precheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      assertStaffMutationAccess(staff, precheck)
+
+      const currentPolicy = precheck.categoryId
+        ? await policies.getCategoryById(precheck.categoryId)
+        : null
+
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDto>(
+          tx,
+          `close:${grievanceId}`,
+          callerId(staff),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getGrievanceForUpdate(grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(staff, existing)
+        if (existing.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale grievance version')
+        }
+        if (!isLegalTransition(existing.status, 'CLOSED')) {
+          throw new DomainError('CONFLICT', 'Invalid state transition to CLOSED')
+        }
+
+        const permit = canCloseWithCurrentPolicy({
+          policy: currentPolicy,
+          actorIsSystem: false,
+          isCitizenConfirm: false,
+          isAuthorizedHuman: true,
+          hasClosureReason: Boolean(input.reason.trim()),
+        })
+        if (!permit.allowed) {
+          throw new DomainError('FORBIDDEN', 'Closure not permitted by current policy')
+        }
+
+        const at = now().toISOString()
+        const updated = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
+          status: 'CLOSED',
+          updatedAt: at,
+        })
+        if (!updated) throw new DomainError('CONFLICT', 'Concurrent update detected')
+
+        await emitTransitionEffects(tx, staff, {
+          grievance: updated,
+          previousStatus: existing.status,
+          nextStatus: 'CLOSED',
+          reason: input.reason,
+          ...(updated.currentResolutionVersion !== null ? { resolutionVersion: updated.currentResolutionVersion } : {}),
+          at,
+        })
+
+        await recordAudit(tx, staff, {
+          targetId: grievanceId,
+          action: 'grievance.close',
+          policyVersion: currentPolicy?.policyVersion ?? updated.policyVersion,
+          decisionSummary: 'Grievance closed by authorized human reviewer',
+          outcome: 'SUCCEEDED',
+          at,
+        })
+
+        const dto = toGrievanceDto(updated)
+        await tx.saveIdempotency({
+          scope: `close:${grievanceId}`,
+          callerId: callerId(staff),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async submitFeedback(
+      caller: DomainCaller,
+      grievanceId: string,
+      input: {
+        resolutionVersion: number
+        decision: FeedbackDecision
+        comment?: string | undefined
+        idempotencyKey: string
+      },
+    ): Promise<GrievanceDto> {
+      if (caller.kind !== 'human' || caller.principal.profile.role !== 'citizen') {
+        throw new DomainError('FORBIDDEN', 'Only the grievance owner may submit resolution feedback')
+      }
+      const citizenId = caller.principal.profile.userId
+      const precheck = await store.getGrievance(grievanceId, false)
+      if (!precheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      if (precheck.citizenId !== citizenId) {
+        throw new DomainError('FORBIDDEN', 'Cannot submit feedback for another citizen grievance')
+      }
+      const currentPolicy = precheck.categoryId
+        ? await policies.getCategoryById(precheck.categoryId)
+        : null
+
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<GrievanceDto>(
+          tx,
+          `feedback:${grievanceId}`,
+          citizenId,
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getGrievanceForUpdate(grievanceId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        if (existing.citizenId !== citizenId) {
+          throw new DomainError('FORBIDDEN', 'Cannot submit feedback for another citizen grievance')
+        }
+        if (existing.currentResolutionVersion === null || existing.currentResolutionVersion !== input.resolutionVersion) {
+          throw new DomainError('CONFLICT', 'Feedback must reference the current resolution version')
+        }
+        if (existing.status !== 'RESOLVED' && existing.status !== 'CLOSED') {
+          throw new DomainError('CONFLICT', 'Feedback is only valid when grievance is RESOLVED or CLOSED')
+        }
+
+        const alreadyDecided = await tx.hasFeedbackDecision(
+          grievanceId,
+          input.resolutionVersion,
+          input.decision,
+        )
+        if (alreadyDecided) {
+          const dto = toGrievanceDto(existing)
+          await tx.saveIdempotency({
+            scope: `feedback:${grievanceId}`,
+            callerId: citizenId,
+            idempotencyKey: input.idempotencyKey,
+            requestHash: idem.requestHash,
+            statusCode: 200,
+            responseBody: dto,
+          })
+          return dto
+        }
+
+        const at = now().toISOString()
+        await tx.insertFeedback({
+          feedbackId: randomUUID(),
+          grievanceId,
+          citizenId,
+          resolutionVersion: input.resolutionVersion,
+          decision: input.decision,
+          comment: input.comment ?? null,
+          idempotencyKey: input.idempotencyKey,
+          at,
+        })
+
+        let finalGrievance = existing
+        if (input.decision === 'CONFIRM') {
+          const closePermit = canCloseWithCurrentPolicy({
+            policy: currentPolicy,
+            actorIsSystem: false,
+            isCitizenConfirm: true,
+            isAuthorizedHuman: false,
+            hasClosureReason: false,
+          })
+          if (closePermit.allowed && existing.status === 'RESOLVED') {
+            const closed = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
+              status: 'CLOSED',
+              updatedAt: at,
+            })
+            if (!closed) throw new DomainError('CONFLICT', 'Concurrent update detected')
+            finalGrievance = closed
+            await emitTransitionEffects(tx, caller, {
+              grievance: closed,
+              previousStatus: existing.status,
+              nextStatus: 'CLOSED',
+              reason: 'Citizen confirmed routine resolution',
+              resolutionVersion: input.resolutionVersion,
+              at,
+            })
+          }
+          await recordAudit(tx, caller, {
+            targetId: grievanceId,
+            action: 'grievance.feedback_confirm',
+            policyVersion: currentPolicy?.policyVersion ?? existing.policyVersion,
+            decisionSummary: closePermit.allowed
+              ? `Citizen confirmed resolution v${input.resolutionVersion}; closed`
+              : `Citizen confirmed resolution v${input.resolutionVersion}; kept open pending authorized human closure`,
+            outcome: 'SUCCEEDED',
+            at,
+          })
+        } else {
+          // DISPUTE from RESOLVED or CLOSED atomically reopens while preserving original dueAt & prior resolutions.
+          const reopened = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
+            status: 'REOPENED',
+            reopenedAt: at,
+            updatedAt: at,
+          })
+          if (!reopened) throw new DomainError('CONFLICT', 'Concurrent update detected')
+          finalGrievance = reopened
+
+          await emitTransitionEffects(tx, caller, {
+            grievance: reopened,
+            previousStatus: existing.status,
+            nextStatus: 'REOPENED',
+            reason: input.comment ?? 'Citizen disputed resolution',
+            resolutionVersion: input.resolutionVersion,
+            at,
+          })
+          if (!(await tx.hasOpenReview(grievanceId))) {
+            await tx.insertReview({
+              reviewId: randomUUID(),
+              grievanceId,
+              reason: 'DISPUTE',
+              at,
+            })
+          }
+          await recordAudit(tx, caller, {
+            targetId: grievanceId,
+            action: 'grievance.feedback_dispute',
+            policyVersion: currentPolicy?.policyVersion ?? existing.policyVersion,
+            reason: 'DISPUTE',
+            decisionSummary: `Citizen disputed resolution v${input.resolutionVersion}; reopened for review`,
+            outcome: 'REVIEW',
+            at,
+          })
+        }
+
+        const dto = toGrievanceDto(finalGrievance)
+        await tx.saveIdempotency({
+          scope: `feedback:${grievanceId}`,
+          callerId: citizenId,
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async listReviews(
+      caller: HumanCaller,
+      input: { cursor?: string | undefined; limit: number },
+    ): Promise<{ items: ReviewDto[]; nextCursor: string | null }> {
+      assertStaff(caller)
+      const cursor = input.cursor ? decodeTimeCursor(input.cursor) : null
+      if (input.cursor && !cursor) throw new DomainError('VALIDATION', 'Invalid pagination cursor')
+      return store.listReviews({
+        departmentId: caller.principal.profile.departmentId,
+        includeUnassigned: canAccessUnassignedQueue(caller.principal),
+        isAdmin: caller.principal.profile.role === 'admin',
+        cursor,
+        limit: input.limit,
+      })
+    },
+
+    async decideReview(
+      caller: HumanCaller,
+      reviewId: string,
+      input: {
+        decision: 'APPROVE' | 'REJECT_RECOMMENDATION'
+        reason: string
+        expectedVersion: number
+        idempotencyKey: string
+      },
+    ): Promise<ReviewDto> {
+      const staff = assertStaff(caller)
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<ReviewDto>(
+          tx,
+          `review:${reviewId}`,
+          callerId(staff),
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existingReview = await tx.getReviewForUpdate(reviewId)
+        if (!existingReview) throw new DomainError('NOT_FOUND', 'Review not found')
+        const existingGrievance = await tx.getGrievanceForUpdate(existingReview.grievanceId)
+        if (!existingGrievance) throw new DomainError('NOT_FOUND', 'Grievance not found')
+        assertStaffMutationAccess(staff, existingGrievance)
+
+        if (existingReview.status !== 'OPEN' || existingReview.version !== input.expectedVersion) {
+          throw new DomainError('CONFLICT', 'Stale or already decided review')
+        }
+
+        const at = now().toISOString()
+        const nextStatus = input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED_RECOMMENDATION'
+        const updatedReview = await tx.updateReviewVersioned(reviewId, existingReview.version, {
+          status: nextStatus,
+          reviewerId: staff.principal.profile.userId,
+          decisionReason: input.reason,
+          updatedAt: at,
+        })
+        if (!updatedReview) throw new DomainError('CONFLICT', 'Concurrent review update')
+
+        // N01: rejecting an AI recommendation NEVER rejects the grievance itself.
+        let latestGrievance = existingGrievance
+        if (input.decision === 'REJECT_RECOMMENDATION' && existingGrievance.status !== 'HUMAN_REVIEW') {
+          if (isLegalTransition(existingGrievance.status, 'HUMAN_REVIEW')) {
+            const moved = await tx.updateGrievanceVersioned(existingGrievance.grievanceId, existingGrievance.version, {
+              status: 'HUMAN_REVIEW',
+              updatedAt: at,
+            })
+            if (moved) {
+              latestGrievance = moved
+              await emitTransitionEffects(tx, staff, {
+                grievance: moved,
+                previousStatus: existingGrievance.status,
+                nextStatus: 'HUMAN_REVIEW',
+                reason: input.reason,
+                at,
+              })
+            }
+          }
+        }
+
+        await recordAudit(tx, staff, {
+          targetId: existingGrievance.grievanceId,
+          action: `review.${input.decision.toLowerCase()}`,
+          policyVersion: existingGrievance.policyVersion,
+          reason: existingReview.reason,
+          decisionSummary:
+            input.decision === 'APPROVE'
+              ? 'Reviewer approved recommendation; case remains subject to policy rules'
+              : 'Reviewer rejected AI recommendation; grievance preserved in human review',
+          outcome: 'SUCCEEDED',
+          at,
+        })
+
+        const dto = review.parse({
+          reviewId: updatedReview.reviewId,
+          grievance: toGrievanceDto(latestGrievance),
+          reason: updatedReview.reason,
+          version: updatedReview.version,
+        })
+        await tx.saveIdempotency({
+          scope: `review:${reviewId}`,
+          callerId: callerId(staff),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async listGrievances(
+      caller: HumanCaller,
+      input: {
+        status?: GrievanceStatus | undefined
+        priority?: GrievancePriority | undefined
+        departmentId?: string | undefined
+        search?: string | undefined
+        cursor?: string | undefined
+        limit: number
+      },
+    ): Promise<{ items: GrievanceDto[]; nextCursor: string | null }> {
+      const cursor = input.cursor ? decodeTimeCursor(input.cursor) : null
+      if (input.cursor && !cursor) throw new DomainError('VALIDATION', 'Invalid pagination cursor')
+      const profile = caller.principal.profile
+      if (profile.role === 'citizen') {
+        const res = await store.listGrievances({
+          citizenId: profile.userId,
+          status: input.status,
+          priority: input.priority,
+          filterDepartmentId: input.departmentId,
+          search: input.search,
+          cursor,
+          limit: input.limit,
+        })
+        return { items: res.items.map(toGrievanceDto), nextCursor: res.nextCursor }
+      }
+      if (profile.role === 'officer') {
+        if (input.departmentId && input.departmentId !== profile.departmentId) {
+          throw new DomainError('FORBIDDEN', 'Cannot query another department queue')
+        }
+        const res = await store.listGrievances({
+          departmentId: profile.departmentId,
+          includeUnassigned: canAccessUnassignedQueue(caller.principal),
+          status: input.status,
+          priority: input.priority,
+          search: input.search,
+          cursor,
+          limit: input.limit,
+        })
+        return { items: res.items.map(toGrievanceDto), nextCursor: res.nextCursor }
+      }
+      const res = await store.listGrievances({
+        status: input.status,
+        priority: input.priority,
+        filterDepartmentId: input.departmentId,
+        search: input.search,
+        cursor,
+        limit: input.limit,
+      })
+      return { items: res.items.map(toGrievanceDto), nextCursor: res.nextCursor }
+    },
+
+    async getGrievanceDetail(caller: HumanCaller, grievanceId: string): Promise<GrievanceDetailDto> {
+      const base = await store.getGrievance(grievanceId, false)
+      if (!base) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      assertGrievanceReadAccess(caller, base)
+
+      const identityAllowed = canAccessIdentity(caller.principal, {
+        citizenId: base.citizenId,
+        departmentId: base.departmentId,
+        identityHiding: base.identityHiding,
+      })
+      const full = identityAllowed ? await store.getGrievance(grievanceId, true) : base
+      return toGrievanceDetailDto(full ?? base)
+    },
+
+    async listTimeline(
+      caller: HumanCaller,
+      grievanceId: string,
+      input: { cursor?: string | undefined; limit: number },
+    ): Promise<{ items: GrievanceEventDto[]; nextCursor: string | null }> {
+      const base = await store.getGrievance(grievanceId, false)
+      if (!base) throw new DomainError('NOT_FOUND', 'Grievance not found')
+      assertGrievanceReadAccess(caller, base)
+      const cursor = input.cursor ? decodeTimeCursor(input.cursor) : null
+      if (input.cursor && !cursor) throw new DomainError('VALIDATION', 'Invalid pagination cursor')
+      return store.listEvents(grievanceId, cursor, input.limit)
+    },
+
+    async listNotifications(
+      caller: HumanCaller,
+      input: { cursor?: string | undefined; limit: number },
+    ): Promise<{ items: NotificationDto[]; nextCursor: string | null }> {
+      const cursor = input.cursor ? decodeTimeCursor(input.cursor) : null
+      if (input.cursor && !cursor) throw new DomainError('VALIDATION', 'Invalid pagination cursor')
+      const res = await store.listNotifications(caller.principal.profile.userId, cursor, input.limit)
+      return {
+        items: res.items.map(n => ({
+          notificationId: n.notificationId,
+          eventId: n.eventId,
+          key: n.key,
+          channel: n.channel,
+          parameters: n.parameters,
+          createdAt: n.createdAt,
+          readAt: n.readAt,
+          version: n.version,
+        })),
+        nextCursor: res.nextCursor,
+      }
+    },
+
+    async markNotificationRead(
+      caller: HumanCaller,
+      notificationId: string,
+      input: { expectedVersion: number; idempotencyKey: string },
+    ): Promise<NotificationDto> {
+      const userId = caller.principal.profile.userId
+      return store.withTransaction(async tx => {
+        const idem = await checkIdempotency<NotificationDto>(
+          tx,
+          `notification_read:${notificationId}`,
+          userId,
+          input.idempotencyKey,
+          input,
+        )
+        if (idem.hit) return idem.value
+
+        const existing = await tx.getNotificationById(notificationId)
+        if (!existing) throw new DomainError('NOT_FOUND', 'Notification not found')
+        if (existing.citizenId !== userId) {
+          throw new DomainError('FORBIDDEN', 'Cannot modify another user notification')
+        }
+        const updated = await tx.markNotificationReadVersioned(
+          notificationId,
+          userId,
+          input.expectedVersion,
+          now().toISOString(),
+        )
+        if (!updated) throw new DomainError('CONFLICT', 'Stale notification version')
+        const dto: NotificationDto = {
+          notificationId: updated.notificationId,
+          eventId: updated.eventId,
+          key: updated.key,
+          channel: updated.channel,
+          parameters: updated.parameters,
+          createdAt: updated.createdAt,
+          readAt: updated.readAt,
+          version: updated.version,
+        }
+        await tx.saveIdempotency({
+          scope: `notification_read:${notificationId}`,
+          callerId: userId,
+          idempotencyKey: input.idempotencyKey,
+          requestHash: idem.requestHash,
+          statusCode: 200,
+          responseBody: dto,
+        })
+        return dto
+      })
+    },
+
+    async listAuditLogs(
+      caller: HumanCaller,
+      input: { cursor?: string | undefined; limit: number },
+    ): Promise<{ items: AuditEventDto[]; nextCursor: string | null }> {
+      assertStaff(caller)
+      const cursor = input.cursor ? decodeTimeCursor(input.cursor) : null
+      if (input.cursor && !cursor) throw new DomainError('VALIDATION', 'Invalid pagination cursor')
+      return store.listAuditLogs({
+        departmentId: caller.principal.profile.departmentId,
+        includeUnassigned: canAccessUnassignedQueue(caller.principal),
+        isAdmin: caller.principal.profile.role === 'admin',
+        cursor,
+        limit: input.limit,
+      })
+    },
+  }
+}
+
+export type GrievanceService = ReturnType<typeof createGrievanceService>
+
+export function makeHumanCaller(principal: HumanCaller['principal'], requestId: string): HumanCaller {
+  return {
+    kind: 'human',
+    principal,
+    actor: toHumanActor(principal),
+    requestId,
+  }
+}
+
+export function mapErrorCode(err: unknown): ErrorCode {
+  return err instanceof DomainError ? err.code : 'INTERNAL'
+}
