@@ -1,0 +1,97 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import type { Role, Session } from '@nivaran/contracts'
+import { callApi } from './api'
+
+type AuthState = {
+  session: Session | null
+  accessToken: string | null
+  ready: boolean
+  expiredNotice: boolean
+  setAuth: (session: Session, accessToken: string) => void
+  clearAuth: (expired?: boolean) => void
+  signOut: () => Promise<void>
+}
+
+const TOKEN_STORAGE_KEY = 'nivaran.accessToken'
+
+const AuthContext = createContext<AuthState | null>(null)
+
+export function defaultRouteForRole(role: Role): string {
+  if (role === 'officer') return '/officer'
+  if (role === 'admin') return '/admin'
+  return '/citizen'
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null)
+  const [accessToken, setAccessToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY)
+    } catch {
+      return null
+    }
+  })
+  const [ready, setReady] = useState<boolean>(() => !accessToken)
+  const [expiredNotice, setExpiredNotice] = useState(false)
+
+  const clearAuth = useCallback((expired = false) => {
+    setSession(null)
+    setAccessToken(null)
+    setExpiredNotice(expired)
+    try {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+    } catch {
+      /* Storage may be unavailable. */
+    }
+  }, [])
+
+  const setAuth = useCallback((nextSession: Session, nextToken: string) => {
+    setSession(nextSession)
+    setAccessToken(nextToken)
+    setExpiredNotice(false)
+    setReady(true)
+    try {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, nextToken)
+    } catch {
+      /* Storage may be unavailable. */
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!accessToken || session) {
+      setReady(true)
+      return
+    }
+    const controller = new AbortController()
+    void callApi({ route: 'authSession', token: accessToken, signal: controller.signal }).then(res => {
+      if (controller.signal.aborted) return
+      if (res.ok) {
+        setSession(res.data.data)
+      } else {
+        clearAuth(res.code === 'UNAUTHENTICATED')
+      }
+      setReady(true)
+    })
+    return () => controller.abort()
+  }, [accessToken, session, clearAuth])
+
+  const signOut = useCallback(async () => {
+    const token = accessToken
+    clearAuth(false)
+    if (token) {
+      await callApi({ route: 'signOut', token })
+    }
+  }, [accessToken, clearAuth])
+
+  return (
+    <AuthContext.Provider value={{ session, accessToken, ready, expiredNotice, setAuth, clearAuth, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+export function useAuth(): AuthState {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('AuthProvider missing')
+  return ctx
+}
