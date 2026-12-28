@@ -28,7 +28,7 @@ export interface PolicyRepository {
   getDepartmentById(departmentId: string): Promise<DepartmentDetail | null>
 }
 
-type CategoryRow = {
+export type CategoryRow = {
   category_id: string
   category: string
   subcategory: string
@@ -43,7 +43,7 @@ type CategoryRow = {
   policy_version: string
 }
 
-type DepartmentRow = {
+export type DepartmentRow = {
   department_id: string
   department_name: string
   service_scope: string
@@ -54,7 +54,7 @@ type DepartmentRow = {
   is_real_contact: boolean
 }
 
-function mapCategory(row: CategoryRow): CategoryPolicy | null {
+export function mapCategoryRow(row: CategoryRow): CategoryPolicy | null {
   const parsed = categoryPolicy.safeParse({
     categoryId: row.category_id,
     category: row.category,
@@ -72,7 +72,7 @@ function mapCategory(row: CategoryRow): CategoryPolicy | null {
   return parsed.success ? parsed.data : null
 }
 
-function mapDepartmentDetail(row: DepartmentRow): DepartmentDetail | null {
+export function mapDepartmentDetailRow(row: DepartmentRow): DepartmentDetail | null {
   const base = department.safeParse({
     departmentId: row.department_id,
     departmentName: row.department_name,
@@ -108,7 +108,7 @@ export function createPgPolicyRepository(db: Queryable): PolicyRepository {
       )
       const hasMore = rows.rows.length > limit
       const slice = hasMore ? rows.rows.slice(0, limit) : rows.rows
-      const items = slice.map(mapCategory).filter((c): c is CategoryPolicy => c !== null)
+      const items = slice.map(mapCategoryRow).filter((c): c is CategoryPolicy => c !== null)
       const last = items[items.length - 1]
       return {
         items,
@@ -126,7 +126,7 @@ export function createPgPolicyRepository(db: Queryable): PolicyRepository {
         [categoryId],
       )
       const row = rows.rows[0]
-      return row ? mapCategory(row) : null
+      return row ? mapCategoryRow(row) : null
     },
 
     async listDepartments({ cursor, limit }) {
@@ -162,7 +162,7 @@ export function createPgPolicyRepository(db: Queryable): PolicyRepository {
         [departmentId],
       )
       const row = rows.rows[0]
-      return row ? mapDepartmentDetail(row) : null
+      return row ? mapDepartmentDetailRow(row) : null
     },
   }
 }
@@ -218,12 +218,41 @@ export function createInMemoryPolicyRepository(seed: {
   }
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function normalizeToken(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function matchesWholeToken(haystack: string, needle: string): boolean {
+  if (haystack === needle) return true
+  const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegex(needle)}(?:$|[^\\p{L}\\p{N}])`, 'iu')
+  return re.test(haystack)
+}
+
 export function isJurisdictionCompatible(dept: DepartmentDetail, broadLocation: string | null): boolean {
-  if (!broadLocation || !broadLocation.trim()) return false
-  const mapping = dept.jurisdictionMapping.trim().toLowerCase()
-  if (!mapping) return false
-  if (mapping.includes('all') || mapping.includes('district')) return true
-  const tokens = mapping.split(/[,;|/]+/).map(t => t.trim()).filter(Boolean)
-  const normalizedLocation = broadLocation.trim().toLowerCase()
-  return tokens.some(token => normalizedLocation.includes(token) || token.includes(normalizedLocation))
+  if (!broadLocation) return false
+  const normalizedLocation = normalizeToken(broadLocation)
+  if (normalizedLocation.length < 2) return false
+
+  const rawMapping = normalizeToken(dept.jurisdictionMapping)
+  if (!rawMapping) return false
+
+  // Only accept an explicit standalone wildcard (never substring "all" inside words like "hall"/"mall").
+  if (rawMapping === 'all' || rawMapping === 'district-wide' || rawMapping === 'district') {
+    return true
+  }
+
+  // Handle descriptive list prefixes like "All 16 sample talukas: A; B; C" by validating only the listed entries.
+  const colonIndex = rawMapping.indexOf(':')
+  const listSection = colonIndex >= 0 ? rawMapping.slice(colonIndex + 1) : rawMapping
+  const tokens = listSection
+    .split(/[,;|/]+/)
+    .map(normalizeToken)
+    .filter(token => token.length >= 2)
+
+  if (tokens.length === 0) return false
+  return tokens.some(token => matchesWholeToken(normalizedLocation, token))
 }

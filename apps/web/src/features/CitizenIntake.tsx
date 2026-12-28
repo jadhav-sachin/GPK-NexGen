@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Mic, Square, X } from 'lucide-react'
 import { language, priority, routes, type RouteResponse } from '@nivaran/contracts'
@@ -24,11 +24,42 @@ type ChatTurn = {
   text: string
 }
 
+const EMPTY_DRAFT: Draft = {
+  description: null,
+  categoryId: null,
+  location: null,
+  urgency: null,
+}
+
+function normalizeDraft(input: Draft): Draft {
+  return {
+    description: input.description?.trim() ? input.description.trim() : null,
+    categoryId: input.categoryId || null,
+    location: input.location?.trim() ? input.location.trim() : null,
+    urgency: input.urgency || null,
+  }
+}
+
+function draftsEqual(a: Draft, b: Draft): boolean {
+  const na = normalizeDraft(a)
+  const nb = normalizeDraft(b)
+  return (
+    na.description === nb.description &&
+    na.categoryId === nb.categoryId &&
+    na.location === nb.location &&
+    na.urgency === nb.urgency
+  )
+}
+
 export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace?: boolean) => void }) {
   const { t, i18n } = useTranslation()
   const { accessToken, clearAuth } = useAuth()
 
-  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [conversationId, setConversationId] = useState<string | null>(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('conversation')
+    return fromUrl || null
+  })
+  const shouldRestoreFromUrlRef = useRef(Boolean(conversationId))
   const [starting, setStarting] = useState(false)
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [messageText, setMessageText] = useState('')
@@ -42,39 +73,46 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const speechSupported = getSpeechRecognitionCtor() !== null
 
   const [draftVersion, setDraftVersion] = useState<number>(1)
-  const [draft, setDraft] = useState<Draft>({
-    description: null,
-    categoryId: null,
-    location: null,
-    urgency: null,
-  })
+  const [draft, setDraft] = useState<Draft>({ ...EMPTY_DRAFT })
+  const [savedDraft, setSavedDraft] = useState<Draft>({ ...EMPTY_DRAFT })
   const [missingFields, setMissingFields] = useState<Array<keyof Draft>>([
     'description',
     'location',
     'urgency',
   ])
   const [categories, setCategories] = useState<Category[]>([])
+  const [categoriesError, setCategoriesError] = useState(false)
   const [savingDraft, setSavingDraft] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [confirmKey, setConfirmKey] = useState<string>(() => crypto.randomUUID())
   const [submission, setSubmission] = useState<Submission | null>(null)
   const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
+  const [infoNotice, setInfoNotice] = useState<string | null>(null)
 
-  useEffect(() => {
+  const isDraftDirty = !draftsEqual(draft, savedDraft)
+
+  const loadCategories = useCallback(async (signal?: AbortSignal) => {
     if (!accessToken) return
-    const controller = new AbortController()
-    void callApi({
+    setCategoriesError(false)
+    const res = await callApi({
       route: 'categories',
       token: accessToken,
       input: { limit: 100 },
-      signal: controller.signal,
-    }).then(res => {
-      if (!controller.signal.aborted && res.ok) {
-        setCategories(res.data.data)
-      }
+      ...(signal ? { signal } : {}),
     })
-    return () => controller.abort()
+    if (signal?.aborted) return
+    if (res.ok) {
+      setCategories(res.data.data)
+    } else {
+      setCategoriesError(true)
+    }
   }, [accessToken])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void loadCategories(controller.signal)
+    return () => controller.abort()
+  }, [loadCategories])
 
   useEffect(() => {
     return () => {
@@ -160,19 +198,50 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     }
   }
 
-  function handleAuthFailure(code: string) {
+  const handleAuthFailure = useCallback((code: string) => {
     if (code === 'UNAUTHENTICATED') {
       clearAuth(true)
       navigate('/sign-in', true)
       return true
     }
     return false
-  }
+  }, [clearAuth, navigate])
+
+  const reloadConversation = useCallback(async (id: string, preserveLocalDraft = false): Promise<boolean> => {
+    if (!accessToken) return false
+    const res = await callApi({
+      route: 'conversation',
+      params: { id },
+      token: accessToken,
+    })
+    if (!res.ok) {
+      handleAuthFailure(res.code)
+      return false
+    }
+    const state = res.data.data
+    setTurns(state.messages.map(m => ({ id: m.messageId, sender: m.role, text: m.content })))
+    setDraftVersion(state.draftVersion)
+    setSavedDraft(state.draft)
+    if (!preserveLocalDraft) setDraft(state.draft)
+    setMissingFields(state.missingFields)
+    setConfirmKey(crypto.randomUUID())
+    if (state.status === 'CONFIRMED' && state.submission) {
+      setSubmission(state.submission)
+    }
+    return true
+  }, [accessToken, handleAuthFailure])
+
+  useEffect(() => {
+    if (!shouldRestoreFromUrlRef.current || !conversationId || !accessToken || submission) return
+    shouldRestoreFromUrlRef.current = false
+    void reloadConversation(conversationId)
+  }, [conversationId, accessToken, submission, reloadConversation])
 
   async function startConversation() {
     if (!accessToken || starting) return
     setStarting(true)
     setError(null)
+    setInfoNotice(null)
     const lng = language.safeParse(i18n.language).data ?? 'en'
     const res = await callApi({
       route: 'conversations',
@@ -185,7 +254,21 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
       return
     }
-    setConversationId(res.data.data.conversationId)
+    const newId = res.data.data.conversationId
+    shouldRestoreFromUrlRef.current = false
+    setConversationId(newId)
+    window.history.replaceState(null, '', `/citizen/new?conversation=${encodeURIComponent(newId)}`)
+  }
+
+  async function handleConflict(convId: string, requestId: string | undefined, preserveLocalDraft: boolean) {
+    const reloaded = await reloadConversation(convId, preserveLocalDraft)
+    if (reloaded) {
+      const msg = preserveLocalDraft ? t('errConflict') : t('errConflictReloaded')
+      setInfoNotice(msg)
+      setError({ message: msg, requestId })
+    } else {
+      setError({ message: t('errConflictReloadFailed'), requestId })
+    }
   }
 
   async function sendMessage(e: FormEvent) {
@@ -204,6 +287,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     }
     setSending(true)
     setError(null)
+    setInfoNotice(null)
     const res = await callApi({
       route: 'messages',
       params: { id: conversationId },
@@ -213,6 +297,10 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSending(false)
     if (!res.ok) {
       if (handleAuthFailure(res.code)) return
+      if (res.code === 'CONFLICT') {
+        await handleConflict(conversationId, res.requestId, isDraftDirty)
+        return
+      }
       setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
       return
     }
@@ -227,6 +315,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSpeechState('idle')
     setSpeechError(null)
     setDraft(reply.draft)
+    setSavedDraft(reply.draft)
     setDraftVersion(reply.draftVersion)
     setMissingFields(reply.missingFields)
     setConfirmKey(crypto.randomUUID())
@@ -235,12 +324,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   async function saveDraftChanges(e: FormEvent) {
     e.preventDefault()
     if (!accessToken || !conversationId || savingDraft) return
-    const normalized: Draft = {
-      description: draft.description?.trim() ? draft.description.trim() : null,
-      categoryId: draft.categoryId || null,
-      location: draft.location?.trim() ? draft.location.trim() : null,
-      urgency: draft.urgency || null,
-    }
+    const normalized = normalizeDraft(draft)
     const parsed = routes.editDraft.input.safeParse({
       draft: normalized,
       expectedVersion: draftVersion,
@@ -252,6 +336,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     }
     setSavingDraft(true)
     setError(null)
+    setInfoNotice(null)
     const res = await callApi({
       route: 'editDraft',
       params: { id: conversationId },
@@ -261,18 +346,27 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSavingDraft(false)
     if (!res.ok) {
       if (handleAuthFailure(res.code)) return
+      if (res.code === 'CONFLICT') {
+        await handleConflict(conversationId, res.requestId, true)
+        return
+      }
       setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
       return
     }
     const reply = res.data.data
     setDraft(reply.draft)
+    setSavedDraft(reply.draft)
     setDraftVersion(reply.draftVersion)
     setMissingFields(reply.missingFields)
     setConfirmKey(crypto.randomUUID())
   }
 
   async function confirmSubmission() {
-    if (!accessToken || !conversationId || confirming) return
+    if (!accessToken || !conversationId || confirming || savingDraft) return
+    if (isDraftDirty) {
+      setError({ message: t('saveDraftFirst') })
+      return
+    }
     const parsed = routes.confirm.input.safeParse({
       draftVersion,
       idempotencyKey: confirmKey,
@@ -283,6 +377,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     }
     setConfirming(true)
     setError(null)
+    setInfoNotice(null)
     const res = await callApi({
       route: 'confirm',
       params: { id: conversationId },
@@ -292,6 +387,10 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setConfirming(false)
     if (!res.ok) {
       if (handleAuthFailure(res.code)) return
+      if (res.code === 'CONFLICT') {
+        await handleConflict(conversationId, res.requestId, false)
+        return
+      }
       setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
       return
     }
@@ -328,9 +427,13 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               setMessageText('')
               setMessageSource('text')
               setDraftVersion(1)
-              setDraft({ description: null, categoryId: null, location: null, urgency: null })
+              setDraft({ ...EMPTY_DRAFT })
+              setSavedDraft({ ...EMPTY_DRAFT })
               setMissingFields(['description', 'location', 'urgency'])
               setConfirmKey(crypto.randomUUID())
+              setError(null)
+              setInfoNotice(null)
+              window.history.replaceState(null, '', '/citizen/new')
             }}
           >
             {t('submitAnother')}
@@ -349,10 +452,23 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
         </div>
       </div>
 
+      {infoNotice && !error && (
+        <div role="status" className="form-info">{infoNotice}</div>
+      )}
+
       {error && (
         <div role="alert" className="form-alert">
           <p>{error.message}</p>
           {error.requestId && <small>{t('reference')} · {error.requestId}</small>}
+        </div>
+      )}
+
+      {categoriesError && (
+        <div role="alert" className="form-alert">
+          <p>{t('categoriesLoadError')}</p>
+          <button type="button" className="secondary-btn" onClick={() => void loadCategories()}>
+            {t('retry')}
+          </button>
         </div>
       )}
 
@@ -441,7 +557,11 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                   rows={3}
                   placeholder={t('messagePlaceholder')}
                   value={messageText}
-                  onChange={e => setMessageText(e.target.value)}
+                  onChange={e => {
+                    const next = e.target.value
+                    setMessageText(next)
+                    if (!next.trim()) setMessageSource('text')
+                  }}
                 />
               </div>
               <button type="submit" disabled={sending || speechState === 'recording'}>
@@ -526,11 +646,11 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
 
             <div className="confirm-box">
               <h3>{t('confirmHeading')}</h3>
-              <p>{t('confirmWarning')}</p>
+              <p>{isDraftDirty ? t('saveDraftFirst') : t('confirmWarning')}</p>
               <button
                 type="button"
                 onClick={() => void confirmSubmission()}
-                disabled={confirming || savingDraft || !draft.description}
+                disabled={confirming || savingDraft || isDraftDirty || !savedDraft.description}
               >
                 {confirming ? t('confirmingSubmit') : t('confirmSubmit')}
               </button>

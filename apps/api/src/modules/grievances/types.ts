@@ -13,7 +13,7 @@ import {
 } from '@nivaran/contracts'
 import type { AuditActor, GrievanceIdentityRecord, SystemActor, TrustedPrincipal } from '../auth/index.js'
 import type { DispatchKind, WorkOrder } from '../dispatch/index.js'
-import type { PolicySnapshot, ReviewReason } from '../policy/index.js'
+import type { CategoryPolicy, DepartmentDetail, PolicySnapshot, ReviewReason } from '../policy/index.js'
 
 export type GrievanceStatus = z.infer<typeof status>
 export type GrievancePriority = z.infer<typeof priority>
@@ -24,6 +24,17 @@ export type FeedbackDecision = z.infer<typeof feedback>['decision']
 export type ReviewDto = z.infer<typeof review>
 export type NotificationKey = z.infer<typeof notificationKey>
 export type NotificationDto = z.infer<typeof notification>
+export type StoredFeedback = {
+  readonly feedbackId: string
+  readonly grievanceId: string
+  readonly citizenId: string
+  readonly resolutionVersion: number
+  readonly decision: FeedbackDecision
+  readonly comment: string | null
+  readonly idempotencyKey: string
+  readonly createdAt: string
+}
+
 export type AuditEventDto = z.infer<typeof auditEvent>
 
 export type SystemCaller = {
@@ -66,6 +77,8 @@ export type StoredGrievance = {
   readonly reopenedAt: string | null
   readonly currentResolutionVersion: number | null
   readonly resolutionText: string | null
+  readonly resolutionEvidence?: string | null
+  readonly receiptId?: string | null
   readonly version: number
   readonly submittedAt: string
   readonly updatedAt: string
@@ -189,6 +202,9 @@ export interface GrievanceTx {
   getIdempotency(scope: string, callerId: string, key: string): Promise<IdempotencyRecord | null>
   saveIdempotency(record: IdempotencyRecord): Promise<void>
 
+  getCategoryById?(categoryId: string): Promise<CategoryPolicy | null>
+  getDepartmentById?(departmentId: string): Promise<DepartmentDetail | null>
+
   getGrievanceForUpdate(grievanceId: string): Promise<StoredGrievance | null>
   insertGrievance(record: CreateGrievanceRecord): Promise<StoredGrievance>
   updateGrievanceVersioned(
@@ -288,6 +304,8 @@ export interface GrievanceStore {
     cursor: { readonly at: string; readonly id: string } | null,
     limit: number,
   ): Promise<{ items: GrievanceEventDto[]; nextCursor: string | null }>
+  listResolutions?(grievanceId: string): Promise<StoredResolution[]>
+  listFeedback?(grievanceId: string): Promise<StoredFeedback[]>
   listReviews(filters: ReviewListFilters): Promise<{ items: ReviewDto[]; nextCursor: string | null }>
   listNotifications(
     citizenId: string,

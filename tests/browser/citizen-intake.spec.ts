@@ -9,9 +9,11 @@ const CONVERSATION_ID = '22222222-2222-4222-8222-222222222222'
 const GRIEVANCE_ID = '33333333-3333-4333-8333-333333333333'
 const RUN_ID = '44444444-4444-4444-8444-444444444444'
 
-test('unauthenticated protected routes redirect to sign-in and recover password works', async ({ page }) => {
+const futureExpiresAt = () => new Date(Date.now() + 3_600_000).toISOString()
+
+test('unauthenticated protected routes redirect to sign-in with returnTo and recover password works', async ({ page }) => {
   await page.goto('/citizen/new')
-  await expect(page).toHaveURL(/\/sign-in$/)
+  await expect(page).toHaveURL(/\/sign-in\?returnTo=%2Fcitizen%2Fnew$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.signInTitle)
 
   await page.route(routes.recover.path, async route => {
@@ -29,7 +31,7 @@ test('unauthenticated protected routes redirect to sign-in and recover password 
 
 test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, role guard and sign-out', async ({ page }) => {
   const token = 'test-citizen-token'
-  const expiresAt = '2026-12-28T12:00:00.000Z'
+  const expiresAt = futureExpiresAt()
   const session = { profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null }, expiresAt }
 
   let confirmCalls = 0
@@ -121,6 +123,44 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
     })
   })
 
+  await page.route(`/api/v1/conversations/${CONVERSATION_ID}`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.conversation.response.parse({
+        data: {
+          conversationId: CONVERSATION_ID,
+          language: 'en',
+          status: 'OPEN',
+          draft: {
+            description: 'Water pipe leaking near the park',
+            categoryId: 'CAT-01',
+            location: 'Shivaji Nagar',
+            urgency: 'HIGH',
+          },
+          draftVersion: currentDraftVersion,
+          missingFields: [],
+          messages: [
+            {
+              messageId: randomUUID(),
+              role: 'citizen',
+              source: 'text',
+              content: 'Water pipe leaking near the park',
+              createdAt: new Date().toISOString(),
+            },
+            {
+              messageId: randomUUID(),
+              role: 'assistant',
+              source: 'assistant',
+              content: 'Please confirm the broad locality and urgency.',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          submission: null,
+        },
+      }),
+    })
+  })
+
   await page.route(`/api/v1/conversations/${CONVERSATION_ID}/draft`, async route => {
     currentDraftVersion = 3
     await route.fulfill({
@@ -186,16 +226,19 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await expect(page.getByText('Please confirm the broad locality and urgency.')).toBeVisible()
   await expect(page.getByText(`${dictionaries.en.draftVersionLabel} · 2`)).toBeVisible()
 
-  // Edit draft -> version 3
+  // Edit draft -> Confirm disabled while dirty until saved (version 3)
   await page.getByLabel(dictionaries.en.fieldLocation).fill('Shivaji Nagar')
   await page.getByLabel(dictionaries.en.fieldUrgency).selectOption('HIGH')
+  await expect(page.getByRole('button', { name: dictionaries.en.confirmSubmit })).toBeDisabled()
+  await expect(page.getByText(dictionaries.en.saveDraftFirst)).toBeVisible()
   await page.getByRole('button', { name: dictionaries.en.saveDraft }).click()
   await expect(page.getByText(`${dictionaries.en.draftVersionLabel} · 3`)).toBeVisible()
   expect(currentDraftVersion).toBe(3)
+  await expect(page.getByRole('button', { name: dictionaries.en.confirmSubmit })).toBeEnabled()
 
-  // First confirm -> 409 stale conflict handled safely
+  // First confirm -> 409 stale conflict triggers GET reload and honest message
   await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
-  await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflict)
+  await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflictReloaded)
 
   // Second confirm -> 202 receipt displayed
   await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
@@ -216,7 +259,7 @@ test('citizen intake is localized in en, hi, mr and passes axe accessibility at 
   const token = 'test-citizen-token'
   const session = {
     profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
-    expiresAt: '2026-12-28T12:00:00.000Z',
+    expiresAt: futureExpiresAt(),
   }
 
   await page.route(routes.authSession.path, async route => {
@@ -249,7 +292,7 @@ test('voice input edits transcript before send, never auto-submits, and preserve
   const token = 'test-citizen-token'
   const session = {
     profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
-    expiresAt: '2026-12-28T12:00:00.000Z',
+    expiresAt: futureExpiresAt(),
   }
   let capturedSource: string | null = null
   let capturedText: string | null = null
@@ -335,4 +378,40 @@ test('voice input edits transcript before send, never auto-submits, and preserve
   await expect(page.getByText('Please add location.')).toBeVisible()
   expect(capturedSource).toBe('transcript')
   expect(capturedText).toBe('Existing note पाइप फुटला आहे (Shivaji Nagar)')
+})
+
+test('D2: returnTo normalizes paths, blocks traversal/cross-origin/wrong-role targets, and preserves query & fragment', async ({ page }) => {
+  const session = {
+    profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
+    expiresAt: futureExpiresAt(),
+  }
+  await page.route(routes.signIn.path, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.signIn.response.parse({
+        data: { session, accessToken: 'test-token', refreshToken: 'refresh-1' },
+      }),
+    })
+  })
+  await page.route(`${routes.grievances.path}*`, async route => {
+    await route.fulfill({ status: 200, json: routes.grievances.response.parse({ data: [], meta: { nextCursor: null } }) })
+  })
+  await page.route(`${routes.categories.path}*`, async route => {
+    await route.fulfill({ status: 200, json: routes.categories.response.parse({ data: [], meta: { nextCursor: null } }) })
+  })
+
+  for (const unsafe of ['/citizen/../admin', '//evil.example/citizen', 'https://evil.example/citizen', '/officer', '/citizen\\@evil.example']) {
+    await page.goto(`/sign-in?returnTo=${encodeURIComponent(unsafe)}`)
+    await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
+    await page.getByLabel(dictionaries.en.passwordLabel).fill('SafePassword123!')
+    await page.getByRole('button', { name: dictionaries.en.signIn }).click()
+    await expect(page).toHaveURL(/\/citizen$/)
+    await page.evaluate(() => sessionStorage.clear())
+  }
+
+  await page.goto(`/sign-in?returnTo=${encodeURIComponent('/citizen/./new?step=1#draft')}`)
+  await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
+  await page.getByLabel(dictionaries.en.passwordLabel).fill('SafePassword123!')
+  await page.getByRole('button', { name: dictionaries.en.signIn }).click()
+  await expect(page).toHaveURL(/\/citizen\/new\?step=1#draft$/)
 })

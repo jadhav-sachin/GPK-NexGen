@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import type { Language } from '@nivaran/contracts'
 import type { IntakeDraft } from '../../ai/intake/index.js'
+import { createPgGrievanceTx, type GrievanceTx } from '../grievances/index.js'
 
 export type ConversationRecord = {
   readonly conversationId: string
@@ -56,7 +57,13 @@ export interface ConversationTx {
 
 export interface ConversationStore {
   withTransaction<T>(fn: (tx: ConversationTx) => Promise<T>): Promise<T>
+  /**
+   * Executes conversation confirmation and grievance persistence inside one DB transaction
+   * when backed by PostgreSQL so stale draft versions or DB failures leave zero orphan rows.
+   */
+  withConfirmTransaction?<T>(fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined) => Promise<T>): Promise<T>
   getConversation(conversationId: string): Promise<ConversationRecord | null>
+  getGrievanceReference?(grievanceId: string): Promise<string | null>
   listMessages(conversationId: string): Promise<MessageRecord[]>
 }
 
@@ -285,6 +292,27 @@ export function createPgConversationStore(pool: Pool): ConversationStore {
       } finally {
         client.release()
       }
+    },
+    async withConfirmTransaction<T>(fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined) => Promise<T>): Promise<T> {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+        const result = await fn(buildTx(client), createPgGrievanceTx(client))
+        await client.query('COMMIT')
+        return result
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+    async getGrievanceReference(grievanceId) {
+      const res = await pool.query<{ reference: string }>(
+        'SELECT reference FROM public.grievances WHERE grievance_id = $1',
+        [grievanceId],
+      )
+      return res.rows[0]?.reference ?? null
     },
     async getConversation(conversationId) {
       const res = await pool.query<ConversationRow>(

@@ -23,7 +23,10 @@ import {
   evaluatePolicyGate,
   hashRequestPayload,
   isJurisdictionCompatible,
+  sanitizeAuditSummary,
   toPolicySnapshot,
+  type CategoryPolicy,
+  type DepartmentDetail,
   type PolicyRepository,
   type ReviewReason,
 } from '../policy/index.js'
@@ -83,7 +86,13 @@ function toGrievanceDto(g: StoredGrievance): GrievanceDto {
   })
 }
 
-function toGrievanceDetailDto(g: StoredGrievance): GrievanceDetailDto {
+function toGrievanceDetailDto(
+  g: StoredGrievance,
+  extras?: {
+    resolutions?: GrievanceDetailDto['resolutions']
+    feedback?: GrievanceDetailDto['feedback']
+  },
+): GrievanceDetailDto {
   return grievanceDetail.parse({
     ...toGrievanceDto(g),
     description: g.description,
@@ -91,6 +100,10 @@ function toGrievanceDetailDto(g: StoredGrievance): GrievanceDetailDto {
     assignee: g.assignee,
     resolutionVersion: g.currentResolutionVersion,
     resolution: g.resolutionText,
+    ...(g.resolutionEvidence !== undefined ? { resolutionEvidence: g.resolutionEvidence } : {}),
+    ...(g.receiptId !== undefined ? { receiptId: g.receiptId } : {}),
+    ...(extras?.resolutions !== undefined ? { resolutions: extras.resolutions } : {}),
+    ...(extras?.feedback !== undefined ? { feedback: extras.feedback } : {}),
   })
 }
 
@@ -187,16 +200,17 @@ export function createGrievanceService(deps: {
       confidence: entry.confidence ?? null,
       policyVersion: entry.policyVersion ?? null,
       reason: entry.reason ?? null,
-      decisionSummary: entry.decisionSummary,
+      decisionSummary: sanitizeAuditSummary(entry.decisionSummary),
       outcome: entry.outcome,
     })
   }
 
-  async function recordAuditIsolated(
-    caller: DomainCaller,
-    entry: Parameters<typeof recordAudit>[2],
-  ) {
-    await store.withTransaction(tx => recordAudit(tx, caller, entry))
+  function readCategoryInTx(tx: GrievanceTx, categoryId: string): Promise<CategoryPolicy | null> {
+    return tx.getCategoryById ? tx.getCategoryById(categoryId) : policies.getCategoryById(categoryId)
+  }
+
+  function readDepartmentInTx(tx: GrievanceTx, departmentId: string): Promise<DepartmentDetail | null> {
+    return tx.getDepartmentById ? tx.getDepartmentById(departmentId) : policies.getDepartmentById(departmentId)
   }
 
   async function checkIdempotency<T>(
@@ -254,133 +268,136 @@ export function createGrievanceService(deps: {
     return event
   }
 
-  async function forceReviewOnStalePolicy(
+  async function routeStalePolicyToReviewInTx(
+    tx: GrievanceTx,
     caller: DomainCaller,
-    grievanceId: string,
+    current: StoredGrievance,
     reason: ReviewReason,
     action: string,
     policyVersion: string | null,
     summary: string,
-  ): Promise<never> {
+  ): Promise<DomainError> {
     const at = now().toISOString()
-    await store.withTransaction(async tx => {
-      const current = await tx.getGrievanceForUpdate(grievanceId)
-      if (current && current.status !== 'HUMAN_REVIEW' && current.status !== 'CLOSED') {
-        const updated = await tx.updateGrievanceVersioned(current.grievanceId, current.version, {
-          status: 'HUMAN_REVIEW',
-          sensitive: current.sensitive || reason === 'SENSITIVE',
-          identityHiding: current.identityHiding || reason === 'IDENTITY_HIDING',
-          updatedAt: at,
+    if (current.status !== 'HUMAN_REVIEW' && current.status !== 'CLOSED') {
+      const updated = await tx.updateGrievanceVersioned(current.grievanceId, current.version, {
+        status: 'HUMAN_REVIEW',
+        sensitive: current.sensitive || reason === 'SENSITIVE',
+        identityHiding: current.identityHiding || reason === 'IDENTITY_HIDING',
+        updatedAt: at,
+      })
+      if (updated) {
+        await emitTransitionEffects(tx, caller, {
+          grievance: updated,
+          previousStatus: current.status,
+          nextStatus: 'HUMAN_REVIEW',
+          reason,
+          at,
         })
-        if (updated) {
-          await emitTransitionEffects(tx, caller, {
-            grievance: updated,
-            previousStatus: current.status,
-            nextStatus: 'HUMAN_REVIEW',
+        if (!(await tx.hasOpenReview(current.grievanceId))) {
+          await tx.insertReview({
+            reviewId: randomUUID(),
+            grievanceId: current.grievanceId,
             reason,
             at,
           })
-          if (!(await tx.hasOpenReview(grievanceId))) {
-            await tx.insertReview({
-              reviewId: randomUUID(),
-              grievanceId,
-              reason,
-              at,
-            })
-          }
         }
       }
-      await recordAudit(tx, caller, {
-        targetId: grievanceId,
-        action,
-        policyVersion,
-        reason,
-        decisionSummary: summary,
-        outcome: 'DENIED',
-        at,
-      })
+    }
+    await recordAudit(tx, caller, {
+      targetId: current.grievanceId,
+      action,
+      policyVersion,
+      reason,
+      decisionSummary: summary,
+      outcome: 'DENIED',
+      at,
     })
-    throw new DomainError('CONFLICT', 'Category policy changed; routed to human review')
+    return new DomainError('CONFLICT', 'Category policy changed; routed to human review')
+  }
+
+  async function createGrievanceInTx(
+    tx: GrievanceTx,
+    caller: DomainCaller,
+    input: CreateGrievanceInput,
+  ): Promise<GrievanceDto> {
+    if (caller.kind !== 'human' || caller.principal.profile.role !== 'citizen') {
+      throw new DomainError('FORBIDDEN', 'Only an authenticated citizen confirmation can create a grievance')
+    }
+    const citizenId = caller.principal.profile.userId
+    const idem = await checkIdempotency<GrievanceDto>(
+      tx,
+      'create_grievance',
+      citizenId,
+      input.idempotencyKey,
+      input,
+    )
+    if (idem.hit) return idem.value
+
+    const policy = input.categoryId ? await readCategoryInTx(tx, input.categoryId) : null
+    const department = policy ? await readDepartmentInTx(tx, policy.responsibleDepartmentId) : null
+
+    const submittedAt = now().toISOString()
+    const snapshot = policy ? toPolicySnapshot(policy) : null
+    const dueAt = policy ? computeDueAt(submittedAt, policy.slaDays) : null
+    const created = await tx.insertGrievance({
+      grievanceId: randomUUID(),
+      reference: makeReference(),
+      citizenId,
+      categoryId: policy ? policy.categoryId : null,
+      departmentId: policy && department ? department.departmentId : null,
+      assignee: policy ? policy.defaultAssignee : null,
+      broadLocation: input.broadLocation ?? null,
+      description: input.description,
+      summary: input.summary ?? null,
+      priority: input.priority ?? policy?.defaultPriority ?? 'MEDIUM',
+      policyVersion: policy ? policy.policyVersion : null,
+      policySnapshot: snapshot,
+      sensitive: policy ? policy.sensitive : false,
+      identityHiding: policy ? policy.identityHiding : false,
+      status: 'SUBMITTED',
+      dueAt,
+      submittedAt,
+      identity: input.identity,
+    })
+
+    await emitTransitionEffects(tx, caller, {
+      grievance: created,
+      previousStatus: null,
+      nextStatus: 'SUBMITTED',
+      reason: null,
+      at: submittedAt,
+    })
+
+    await recordAudit(tx, caller, {
+      targetId: created.grievanceId,
+      action: 'grievance.create',
+      policyVersion: created.policyVersion,
+      decisionSummary: 'Grievance created after explicit citizen confirmation',
+      outcome: 'SUCCEEDED',
+      at: submittedAt,
+    })
+
+    const dto = toGrievanceDto(created)
+    await tx.saveIdempotency({
+      scope: 'create_grievance',
+      callerId: citizenId,
+      idempotencyKey: input.idempotencyKey,
+      requestHash: idem.requestHash,
+      statusCode: 201,
+      responseBody: dto,
+    })
+    return dto
   }
 
   return {
+    createGrievanceInTx,
+
     // Callable only by authenticated citizen confirmation handler (never by AI_SYSTEM).
     async createGrievance(caller: DomainCaller, input: CreateGrievanceInput): Promise<GrievanceDto> {
-      if (caller.kind !== 'human' || caller.principal.profile.role !== 'citizen') {
-        throw new DomainError('FORBIDDEN', 'Only an authenticated citizen confirmation can create a grievance')
-      }
-      const citizenId = caller.principal.profile.userId
-      const policy = input.categoryId ? await policies.getCategoryById(input.categoryId) : null
-      const department = policy ? await policies.getDepartmentById(policy.responsibleDepartmentId) : null
-
-      return store.withTransaction(async tx => {
-        const idem = await checkIdempotency<GrievanceDto>(
-          tx,
-          'create_grievance',
-          citizenId,
-          input.idempotencyKey,
-          input,
-        )
-        if (idem.hit) return idem.value
-
-        const submittedAt = now().toISOString()
-        const snapshot = policy ? toPolicySnapshot(policy) : null
-        const dueAt = policy ? computeDueAt(submittedAt, policy.slaDays) : null
-        const created = await tx.insertGrievance({
-          grievanceId: randomUUID(),
-          reference: makeReference(),
-          citizenId,
-          categoryId: policy ? policy.categoryId : null,
-          departmentId: policy && department ? department.departmentId : null,
-          assignee: policy ? policy.defaultAssignee : null,
-          broadLocation: input.broadLocation ?? null,
-          description: input.description,
-          summary: input.summary ?? null,
-          priority: input.priority ?? policy?.defaultPriority ?? 'MEDIUM',
-          policyVersion: policy ? policy.policyVersion : null,
-          policySnapshot: snapshot,
-          sensitive: policy ? policy.sensitive : false,
-          identityHiding: policy ? policy.identityHiding : false,
-          status: 'SUBMITTED',
-          dueAt,
-          submittedAt,
-          identity: input.identity,
-        })
-
-        await emitTransitionEffects(tx, caller, {
-          grievance: created,
-          previousStatus: null,
-          nextStatus: 'SUBMITTED',
-          reason: null,
-          at: submittedAt,
-        })
-
-        await recordAudit(tx, caller, {
-          targetId: created.grievanceId,
-          action: 'grievance.create',
-          policyVersion: created.policyVersion,
-          decisionSummary: 'Grievance created after explicit citizen confirmation',
-          outcome: 'SUCCEEDED',
-          at: submittedAt,
-        })
-
-        const dto = toGrievanceDto(created)
-        await tx.saveIdempotency({
-          scope: 'create_grievance',
-          callerId: citizenId,
-          idempotencyKey: input.idempotencyKey,
-          requestHash: idem.requestHash,
-          statusCode: 201,
-          responseBody: dto,
-        })
-        return dto
-      })
+      return store.withTransaction(tx => createGrievanceInTx(tx, caller, input))
     },
 
     async assessAndGate(caller: DomainCaller, input: AssessGrievanceInput): Promise<GrievanceDto> {
-      const policy = input.categoryId ? await policies.getCategoryById(input.categoryId) : null
-      const department = policy ? await policies.getDepartmentById(policy.responsibleDepartmentId) : null
-
       return store.withTransaction(async tx => {
         const idem = await checkIdempotency<GrievanceDto>(
           tx,
@@ -400,6 +417,9 @@ export function createGrievanceService(deps: {
         if (existing.version !== input.expectedVersion) {
           throw new DomainError('CONFLICT', 'Stale grievance version')
         }
+
+        const policy = input.categoryId ? await readCategoryInTx(tx, input.categoryId) : null
+        const department = policy ? await readDepartmentInTx(tx, policy.responsibleDepartmentId) : null
 
         const jurisdictionKnown = Boolean(
           department &&
@@ -497,38 +517,7 @@ export function createGrievanceService(deps: {
         idempotencyKey: string
       },
     ): Promise<GrievanceDto> {
-      const dept = await policies.getDepartmentById(input.departmentId)
-      if (!dept) {
-        await recordAuditIsolated(caller, {
-          targetId: grievanceId,
-          action: 'grievance.assign',
-          decisionSummary: 'Denied assignment to unknown department',
-          outcome: 'DENIED',
-          at: now().toISOString(),
-        })
-        throw new DomainError('VALIDATION', 'Unknown target department')
-      }
-
-      const existingPrecheck = await store.getGrievance(grievanceId, false)
-      if (!existingPrecheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
-      assertStaffMutationAccess(caller, existingPrecheck)
-
-      if (caller.kind === 'system' && existingPrecheck.categoryId) {
-        const currentPolicy = await policies.getCategoryById(existingPrecheck.categoryId)
-        const currency = checkPolicyCurrency(existingPrecheck.policySnapshot, currentPolicy)
-        if (currency.stale || currentPolicy?.sensitive || currentPolicy?.identityHiding) {
-          await forceReviewOnStalePolicy(
-            caller,
-            grievanceId,
-            currency.stale ? currency.reason : currentPolicy?.identityHiding ? 'IDENTITY_HIDING' : 'SENSITIVE',
-            'grievance.assign',
-            currentPolicy?.policyVersion ?? null,
-            'Blocked automated assignment due to changed or protected category policy',
-          )
-        }
-      }
-
-      return store.withTransaction(async tx => {
+      const outcome = await store.withTransaction(async tx => {
         const idem = await checkIdempotency<GrievanceDto>(
           tx,
           `assign:${grievanceId}`,
@@ -536,11 +525,41 @@ export function createGrievanceService(deps: {
           input.idempotencyKey,
           input,
         )
-        if (idem.hit) return idem.value
+        if (idem.hit) return { ok: true as const, dto: idem.value }
 
         const existing = await tx.getGrievanceForUpdate(grievanceId)
         if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
         assertStaffMutationAccess(caller, existing)
+
+        const dept = await readDepartmentInTx(tx, input.departmentId)
+        if (!dept) {
+          await recordAudit(tx, caller, {
+            targetId: grievanceId,
+            action: 'grievance.assign',
+            decisionSummary: 'Denied assignment to unknown department',
+            outcome: 'DENIED',
+            at: now().toISOString(),
+          })
+          return { ok: false as const, error: new DomainError('VALIDATION', 'Unknown target department') }
+        }
+
+        if (caller.kind === 'system' && existing.categoryId) {
+          const currentPolicy = await readCategoryInTx(tx, existing.categoryId)
+          const currency = checkPolicyCurrency(existing.policySnapshot, currentPolicy)
+          if (currency.stale || currentPolicy?.sensitive || currentPolicy?.identityHiding) {
+            const error = await routeStalePolicyToReviewInTx(
+              tx,
+              caller,
+              existing,
+              currency.stale ? currency.reason : currentPolicy?.identityHiding ? 'IDENTITY_HIDING' : 'SENSITIVE',
+              'grievance.assign',
+              currentPolicy?.policyVersion ?? null,
+              'Blocked automated assignment due to changed or protected category policy',
+            )
+            return { ok: false as const, error }
+          }
+        }
+
         if (existing.version !== input.expectedVersion) {
           throw new DomainError('CONFLICT', 'Stale grievance version')
         }
@@ -582,8 +601,10 @@ export function createGrievanceService(deps: {
           statusCode: 200,
           responseBody: dto,
         })
-        return dto
+        return { ok: true as const, dto }
       })
+      if (!outcome.ok) throw outcome.error
+      return outcome.dto
     },
 
     async startProgress(
@@ -720,7 +741,7 @@ export function createGrievanceService(deps: {
           reason: result.status === 'FAILED' ? 'FAILED_ACTION' : null,
           decisionSummary:
             result.status === 'FAILED'
-              ? `Simulated ${input.action} dispatch failed: ${result.reason}`
+              ? `Simulated ${input.action} dispatch failed`
               : `Simulated ${input.action} dispatch status ${result.status}`,
           outcome: result.status === 'FAILED' ? 'FAILED' : 'SUCCEEDED',
           at,
@@ -757,29 +778,7 @@ export function createGrievanceService(deps: {
         workOrderId?: string
       },
     ): Promise<GrievanceDetailDto> {
-      const precheck = await store.getGrievance(grievanceId, false)
-      if (!precheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
-      assertStaffMutationAccess(caller, precheck)
-
-      const currentPolicy = precheck.categoryId
-        ? await policies.getCategoryById(precheck.categoryId)
-        : null
-
-      if (caller.kind === 'system') {
-        const currency = checkPolicyCurrency(precheck.policySnapshot, currentPolicy)
-        if (currency.stale) {
-          await forceReviewOnStalePolicy(
-            caller,
-            grievanceId,
-            currency.reason,
-            'grievance.resolve',
-            currentPolicy?.policyVersion ?? null,
-            'Blocked automated resolution because category policy changed since assessment',
-          )
-        }
-      }
-
-      return store.withTransaction(async tx => {
+      const outcome = await store.withTransaction(async tx => {
         const idem = await checkIdempotency<GrievanceDetailDto>(
           tx,
           `resolve:${grievanceId}`,
@@ -787,11 +786,32 @@ export function createGrievanceService(deps: {
           input.idempotencyKey,
           input,
         )
-        if (idem.hit) return idem.value
+        if (idem.hit) return { ok: true as const, dto: idem.value }
 
         const existing = await tx.getGrievanceForUpdate(grievanceId)
         if (!existing) throw new DomainError('NOT_FOUND', 'Grievance not found')
         assertStaffMutationAccess(caller, existing)
+
+        const currentPolicy = existing.categoryId
+          ? await readCategoryInTx(tx, existing.categoryId)
+          : null
+
+        if (caller.kind === 'system') {
+          const currency = checkPolicyCurrency(existing.policySnapshot, currentPolicy)
+          if (currency.stale) {
+            const error = await routeStalePolicyToReviewInTx(
+              tx,
+              caller,
+              existing,
+              currency.reason,
+              'grievance.resolve',
+              currentPolicy?.policyVersion ?? null,
+              'Blocked automated resolution because category policy changed since assessment',
+            )
+            return { ok: false as const, error }
+          }
+        }
+
         if (existing.version !== input.expectedVersion) {
           throw new DomainError('CONFLICT', 'Stale grievance version')
         }
@@ -819,7 +839,10 @@ export function createGrievanceService(deps: {
               outcome: 'DENIED',
               at: now().toISOString(),
             })
-            throw new DomainError('CONFLICT', 'Resolution requires a completed RESOLUTION work order for this grievance')
+            return {
+              ok: false as const,
+              error: new DomainError('CONFLICT', 'Resolution requires a completed RESOLUTION work order for this grievance'),
+            }
           }
           workOrderId = order.workOrderId
           receiptId = order.receipt.receiptId
@@ -841,10 +864,13 @@ export function createGrievanceService(deps: {
             outcome: 'DENIED',
             at,
           })
-          throw new DomainError(
-            permit.reason === 'MISSING_RECEIPT' ? 'CONFLICT' : 'FORBIDDEN',
-            'Current policy does not permit automated resolution',
-          )
+          return {
+            ok: false as const,
+            error: new DomainError(
+              permit.reason === 'MISSING_RECEIPT' ? 'CONFLICT' : 'FORBIDDEN',
+              'Current policy does not permit automated resolution',
+            ),
+          }
         }
 
         const at = now().toISOString()
@@ -893,7 +919,12 @@ export function createGrievanceService(deps: {
           at,
         })
 
-        const dto = toGrievanceDetailDto({ ...updated, resolutionText: input.resolution })
+        const dto = toGrievanceDetailDto({
+          ...updated,
+          resolutionText: input.resolution,
+          resolutionEvidence: input.evidence,
+          receiptId,
+        })
         await tx.saveIdempotency({
           scope: `resolve:${grievanceId}`,
           callerId: callerId(caller),
@@ -902,8 +933,10 @@ export function createGrievanceService(deps: {
           statusCode: 200,
           responseBody: dto,
         })
-        return dto
+        return { ok: true as const, dto }
       })
+      if (!outcome.ok) throw outcome.error
+      return outcome.dto
     },
 
     async closeGrievance(
@@ -913,13 +946,6 @@ export function createGrievanceService(deps: {
     ): Promise<GrievanceDto> {
       // AI_SYSTEM and citizens can NEVER call authorized staff closure directly.
       const staff = assertStaff(caller)
-      const precheck = await store.getGrievance(grievanceId, false)
-      if (!precheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
-      assertStaffMutationAccess(staff, precheck)
-
-      const currentPolicy = precheck.categoryId
-        ? await policies.getCategoryById(precheck.categoryId)
-        : null
 
       return store.withTransaction(async tx => {
         const idem = await checkIdempotency<GrievanceDto>(
@@ -940,6 +966,10 @@ export function createGrievanceService(deps: {
         if (!isLegalTransition(existing.status, 'CLOSED')) {
           throw new DomainError('CONFLICT', 'Invalid state transition to CLOSED')
         }
+
+        const currentPolicy = existing.categoryId
+          ? await readCategoryInTx(tx, existing.categoryId)
+          : null
 
         const permit = canCloseWithCurrentPolicy({
           policy: currentPolicy,
@@ -1004,14 +1034,6 @@ export function createGrievanceService(deps: {
         throw new DomainError('FORBIDDEN', 'Only the grievance owner may submit resolution feedback')
       }
       const citizenId = caller.principal.profile.userId
-      const precheck = await store.getGrievance(grievanceId, false)
-      if (!precheck) throw new DomainError('NOT_FOUND', 'Grievance not found')
-      if (precheck.citizenId !== citizenId) {
-        throw new DomainError('FORBIDDEN', 'Cannot submit feedback for another citizen grievance')
-      }
-      const currentPolicy = precheck.categoryId
-        ? await policies.getCategoryById(precheck.categoryId)
-        : null
 
       return store.withTransaction(async tx => {
         const idem = await checkIdempotency<GrievanceDto>(
@@ -1034,6 +1056,10 @@ export function createGrievanceService(deps: {
         if (existing.status !== 'RESOLVED' && existing.status !== 'CLOSED') {
           throw new DomainError('CONFLICT', 'Feedback is only valid when grievance is RESOLVED or CLOSED')
         }
+
+        const currentPolicy = existing.categoryId
+          ? await readCategoryInTx(tx, existing.categoryId)
+          : null
 
         const alreadyDecided = await tx.hasFeedbackDecision(
           grievanceId,
@@ -1322,7 +1348,36 @@ export function createGrievanceService(deps: {
         identityHiding: base.identityHiding,
       })
       const full = identityAllowed ? await store.getGrievance(grievanceId, true) : base
-      return toGrievanceDetailDto(full ?? base)
+      const [resolutions, feedbackRows] = await Promise.all([
+        store.listResolutions ? store.listResolutions(grievanceId) : Promise.resolve(undefined),
+        store.listFeedback ? store.listFeedback(grievanceId) : Promise.resolve(undefined),
+      ])
+      return toGrievanceDetailDto(full ?? base, {
+        ...(resolutions !== undefined
+          ? {
+              resolutions: resolutions.map(r => ({
+                resolutionVersion: r.resolutionVersion,
+                actorKind: r.actorKind,
+                receiptId: r.receiptId,
+                evidence: r.evidence,
+                resolution: r.resolutionText,
+                policyVersion: r.policyVersion,
+                createdAt: r.createdAt,
+              })),
+            }
+          : {}),
+        ...(feedbackRows !== undefined
+          ? {
+              feedback: feedbackRows.map(f => ({
+                feedbackId: f.feedbackId,
+                resolutionVersion: f.resolutionVersion,
+                decision: f.decision,
+                comment: f.comment,
+                createdAt: f.createdAt,
+              })),
+            }
+          : {}),
+      })
     },
 
     async listTimeline(

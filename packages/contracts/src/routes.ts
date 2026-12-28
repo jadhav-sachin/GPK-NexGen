@@ -38,6 +38,7 @@ export const routes = {
   categories: route('GET', '/categories', pagination, page(categoryPolicy)),
   departments: route('GET', '/departments', pagination, page(department)),
   conversations: route('POST', '/conversations', intake.startConversation, success(intake.conversation)),
+  conversation: route('GET', '/conversations/:id', empty, success(intake.conversationState)),
   messages: route('POST', '/conversations/:id/messages', intake.message, success(intake.draftReply)),
   editDraft: route('PATCH', '/conversations/:id/draft', intake.editDraft, success(intake.draftReply)),
   confirm: route('POST', '/conversations/:id/confirm', intake.confirmDraft, success(intake.submission), 202),

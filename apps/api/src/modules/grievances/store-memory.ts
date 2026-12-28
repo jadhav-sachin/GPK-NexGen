@@ -1,4 +1,4 @@
-import { encodeTimeCursor } from '../policy/index.js'
+import { encodeTimeCursor, type PolicyRepository } from '../policy/index.js'
 import type {
   AuditEventDto,
   AuditListFilters,
@@ -55,7 +55,7 @@ function toDtoGrievance(g: StoredGrievance) {
   }
 }
 
-export function createInMemoryGrievanceStore(): GrievanceStore {
+export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): GrievanceStore {
   let state: Snapshot = {
     grievances: new Map(),
     events: [],
@@ -82,6 +82,12 @@ export function createInMemoryGrievanceStore(): GrievanceStore {
         async saveIdempotency(record) {
           draft.idempotency.set(`${record.scope}:${record.callerId}:${record.idempotencyKey}`, record)
         },
+        ...(policyRepo
+          ? {
+              getCategoryById: (categoryId: string) => policyRepo.getCategoryById(categoryId),
+              getDepartmentById: (departmentId: string) => policyRepo.getDepartmentById(departmentId),
+            }
+          : {}),
         async getGrievanceForUpdate(grievanceId) {
           return draft.grievances.get(grievanceId) ?? null
         },
@@ -150,7 +156,12 @@ export function createInMemoryGrievanceStore(): GrievanceStore {
           draft.resolutions.set(key, resolution)
           const g = draft.grievances.get(resolution.grievanceId)
           if (g) {
-            draft.grievances.set(g.grievanceId, { ...g, resolutionText: resolution.resolutionText })
+            draft.grievances.set(g.grievanceId, {
+              ...g,
+              resolutionText: resolution.resolutionText,
+              resolutionEvidence: resolution.evidence,
+              receiptId: resolution.receiptId,
+            })
           }
           return resolution
         },
@@ -315,6 +326,29 @@ export function createInMemoryGrievanceStore(): GrievanceStore {
       return { items, nextCursor: hasMore && last ? encodeTimeCursor(last.at, last.eventId) : null }
     },
 
+    async listResolutions(grievanceId) {
+      return [...state.resolutions.values()]
+        .filter(r => r.grievanceId === grievanceId)
+        .sort((a, b) => b.resolutionVersion - a.resolutionVersion)
+        .map(r => structuredClone(r))
+    },
+
+    async listFeedback(grievanceId) {
+      return state.feedback
+        .filter(f => f.grievanceId === grievanceId)
+        .sort((a, b) => a.at.localeCompare(b.at))
+        .map(f => ({
+          feedbackId: f.feedbackId,
+          grievanceId: f.grievanceId,
+          citizenId: f.citizenId,
+          resolutionVersion: f.resolutionVersion,
+          decision: f.decision,
+          comment: f.comment,
+          idempotencyKey: f.idempotencyKey,
+          createdAt: f.at,
+        }))
+    },
+
     async listReviews(filters: ReviewListFilters) {
       const rows = [...state.reviews.values()]
         .filter(r => r.status === 'OPEN')
@@ -391,6 +425,7 @@ export function createInMemoryGrievanceStore(): GrievanceStore {
         policyVersion: e.policyVersion,
         reason: e.reason,
         outcome: e.outcome,
+        decisionSummary: e.decisionSummary,
       }))
       const last = items[items.length - 1]
       return { items, nextCursor: hasMore && last ? encodeTimeCursor(last.at, last.eventId) : null }

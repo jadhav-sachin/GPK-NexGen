@@ -3,17 +3,22 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseError } from 'pg'
 import { ImportError } from '../../apps/api/src/modules/data/csv.js'
 import { importPack } from '../../apps/api/src/modules/data/import.js'
-import { migrateSources, sourceClient } from './database.js'
+import { migrateAll, migrateSources, sourceClient } from './database.js'
 
 async function main() {
   const [action, directory, ...extra] = process.argv.slice(2)
-  if (extra.length || (action !== 'seed' && (action !== 'migrate' || directory !== undefined))) {
-    throw new ImportError('Usage: tsx scripts/import/run.ts migrate | seed [source-directory]')
+  const valid =
+    !extra.length &&
+    (action === 'seed' || ((action === 'migrate' || action === 'migrate-sources') && directory === undefined))
+  if (!valid) {
+    throw new ImportError('Usage: tsx scripts/import/run.ts migrate | migrate-sources | seed [source-directory]')
   }
   const client = sourceClient(process.env.T03_DATABASE_URL)
   try {
     await client.connect()
     if (action === 'migrate') {
+      console.log(JSON.stringify(await migrateAll(client), null, 2))
+    } else if (action === 'migrate-sources') {
       await migrateSources(client)
       console.log('Applied organizer source schema v1.')
     } else {

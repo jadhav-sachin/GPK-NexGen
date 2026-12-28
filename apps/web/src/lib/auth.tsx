@@ -22,6 +22,29 @@ export function defaultRouteForRole(role: Role): string {
   return '/citizen'
 }
 
+export function sanitizeReturnTo(
+  candidate: string | null | undefined,
+  role: Role,
+  baseOrigin: string = typeof window !== 'undefined' ? window.location.origin : 'http://localhost',
+): string {
+  const fallback = defaultRouteForRole(role)
+  if (!candidate || /[\r\n\t\\]/.test(candidate)) return fallback
+  if (!candidate.startsWith('/') || candidate.startsWith('//')) return fallback
+  try {
+    const allowedOrigin = new URL(baseOrigin).origin
+    const resolved = new URL(candidate, allowedOrigin)
+    if (resolved.origin !== allowedOrigin) return fallback
+    if (!['http:', 'https:'].includes(resolved.protocol)) return fallback
+    const allowedPrefix = role === 'citizen' ? '/citizen' : role === 'officer' ? '/officer' : '/admin'
+    if (resolved.pathname === allowedPrefix || resolved.pathname.startsWith(`${allowedPrefix}/`)) {
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`
+    }
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [accessToken, setAccessToken] = useState<string | null>(() => {
@@ -66,7 +89,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void callApi({ route: 'authSession', token: accessToken, signal: controller.signal }).then(res => {
       if (controller.signal.aborted) return
       if (res.ok) {
-        setSession(res.data.data)
+        const expMs = Date.parse(res.data.data.expiresAt)
+        if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+          clearAuth(true)
+        } else {
+          setSession(res.data.data)
+        }
       } else {
         clearAuth(res.code === 'UNAUTHENTICATED')
       }
@@ -74,6 +102,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     return () => controller.abort()
   }, [accessToken, session, clearAuth])
+
+  useEffect(() => {
+    if (!session) return
+    const remainingMs = Date.parse(session.expiresAt) - Date.now()
+    if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+      clearAuth(true)
+      return
+    }
+    // Cap timer delay to avoid 32-bit setTimeout overflow on distant timestamps.
+    const delay = Math.min(remainingMs, 2_147_000_000)
+    const timer = window.setTimeout(() => clearAuth(true), delay)
+    return () => window.clearTimeout(timer)
+  }, [session, clearAuth])
 
   const signOut = useCallback(async () => {
     const token = accessToken

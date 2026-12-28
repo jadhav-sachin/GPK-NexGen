@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { csvRecords } from '../apps/api/src/modules/data/csv.js'
 import { readPack } from '../apps/api/src/modules/data/pack.js'
+import { unwrapSingleTransaction } from '../scripts/import/database.js'
 import { filenames, suppliedDirectory, writeTestPack } from './import-fixtures.js'
 
 it('validates the supplied pack and hashes the original bytes', async () => {
@@ -73,4 +74,17 @@ it('accepts reordered headers, rejects duplicate IDs and invalid UTF-8', async (
   } finally {
     await rm(dir, { recursive: true })
   }
+})
+
+it('D5: unwraps migration transactions safely with leading comments and tagged dollar quotes', () => {
+  const sql = `-- leading comment\n/* block comment */\nBEGIN;\nCREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $fn$\nBEGIN\n  RAISE NOTICE '$$ nested $$';\nEND;\n$fn$;\nCOMMIT;\n-- trailing comment`
+  const unwrapped = unwrapSingleTransaction(sql, 'test.sql')
+  expect(unwrapped).toContain('CREATE FUNCTION f()')
+  expect(unwrapped).not.toMatch(/^BEGIN\s*;/i)
+  expect(unwrapped).not.toMatch(/COMMIT\s*;?$/i)
+
+  expect(() => unwrapSingleTransaction('BEGIN;\nSELECT 1;\nBEGIN;\nSELECT 2;\nCOMMIT;', 'nested.sql'))
+    .toThrow('nested transaction')
+  expect(() => unwrapSingleTransaction('BEGIN;\nSELECT 1;', 'unmatched.sql'))
+    .toThrow('unmatched BEGIN/COMMIT')
 })

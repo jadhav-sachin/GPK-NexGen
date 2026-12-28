@@ -33,13 +33,19 @@ function start() {
       ? createGeminiIntakeExtractor(clients.gemini, settings.GEMINI_MODEL)
       : settings.NODE_ENV === 'production'
         ? undefined
-        : createFallbackIntakeExtractor()
+        : (() => {
+            console.warn('GEMINI_API_KEY not configured; using deterministic development intake fallback extractor.')
+            return createFallbackIntakeExtractor()
+          })()
     const intake = extractor
       ? createIntakeService({
           store: createPgConversationStore(database.pool),
           policies,
           grievances,
           extractor,
+          onExtractorFallback: ({ requestId, reason }) => {
+            console.warn('Intake extractor fallback triggered', { requestId, reason })
+          },
         })
       : undefined
     return { policies, grievances, intake }
@@ -55,9 +61,15 @@ function start() {
     console.info('API listening on port', settings.PORT)
   })
   function shutdown() {
+    const timer = setTimeout(() => {
+      console.warn('Forced API shutdown after timeout')
+      process.exit(1)
+    }, 10_000)
+    timer.unref()
     server.close(() => {
-      void Promise.allSettled([database?.close(), tracing?.shutdown()])
+      void Promise.allSettled([database?.close(), tracing?.shutdown()]).finally(() => clearTimeout(timer))
     })
+    server.closeAllConnections?.()
   }
   process.once('SIGINT', shutdown)
   process.once('SIGTERM', shutdown)

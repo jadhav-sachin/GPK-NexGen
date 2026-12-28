@@ -1,5 +1,5 @@
 export { createInMemoryGrievanceStore } from './store-memory.js'
-export { createPgGrievanceStore } from './store-pg.js'
+export { createPgGrievanceStore, createPgGrievanceTx } from './store-pg.js'
 export { isLegalTransition } from './transitions.js'
 export {
   createGrievanceService,
@@ -22,6 +22,7 @@ export type {
   GrievancePriority,
   GrievanceStatus,
   GrievanceStore,
+  GrievanceTx,
   HumanCaller,
   NotificationDto,
   NotificationKey,
