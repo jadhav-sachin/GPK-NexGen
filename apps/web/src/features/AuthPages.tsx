@@ -1,96 +1,111 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { language, routes, type Language } from '@nivaran/contracts'
+import { StatePanel } from '../components/StatePanel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { defaultRouteForRole, sanitizeReturnTo, useAuth } from '../lib/auth'
 import { labels } from '../lib/locale'
 import { AppLink } from '../lib/router'
 
-function ErrorAlert({ message, requestId }: { message: string | null; requestId?: string | undefined }) {
+function AuthCardShell({
+  titleId,
+  title,
+  navigate,
+  children,
+}: {
+  titleId: string
+  title: string
+  navigate: (to: string) => void
+  children: ReactNode
+}) {
   const { t } = useTranslation()
-  if (!message) return null
   return (
-    <div role="alert" className="form-alert">
-      <p>{message}</p>
-      {requestId && <small>{t('reference')} · {requestId}</small>}
+    <div className="auth-page">
+      <section className="auth-card" aria-labelledby={titleId}>
+        <h1 id={titleId}>{title}</h1>
+        {children}
+      </section>
+      <AppLink to="/" navigate={navigate} className="auth-back-below">
+        <ArrowLeft size={16} aria-hidden />
+        {t('backHome')}
+      </AppLink>
     </div>
   )
 }
 
-export function SignInPage({ navigate }: { navigate: (to: string, replace?: boolean) => void }) {
+function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  autoComplete,
+  minLength,
+  maxLength,
+  hint,
+  labelAction,
+  invalid,
+  inputRef,
+}: {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+  autoComplete: 'current-password' | 'new-password'
+  minLength?: number
+  maxLength?: number
+  hint?: string
+  labelAction?: ReactNode
+  invalid?: boolean
+  inputRef?: React.RefObject<HTMLInputElement | null>
+}) {
   const { t } = useTranslation()
-  const { setAuth, expiredNotice } = useAuth()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (pending) return
-    const parsed = routes.signIn.input.safeParse({ email: email.trim(), password })
-    if (!parsed.success) {
-      setError({ message: t('errValidation') })
-      return
-    }
-    setPending(true)
-    setError(null)
-    const res = await callApi({ route: 'signIn', input: parsed.data })
-    setPending(false)
-    if (!res.ok) {
-      setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
-      return
-    }
-    setAuth(res.data.data.session, res.data.data.accessToken)
-    const returnTo = new URLSearchParams(window.location.search).get('returnTo')
-    navigate(sanitizeReturnTo(returnTo, res.data.data.session.profile.role), true)
-  }
-
+  const [visible, setVisible] = useState(false)
+  const hintId = hint ? `${id}-hint` : undefined
   return (
-    <section className="auth-card" aria-labelledby="signin-title">
-      <h1 id="signin-title">{t('signInTitle')}</h1>
-      <p>{t('signInSubtitle')}</p>
-      {expiredNotice && <div role="status" className="form-info">{t('sessionExpired')}</div>}
-      <ErrorAlert message={error?.message ?? null} requestId={error?.requestId} />
-      <form onSubmit={onSubmit} noValidate>
-        <div className="field">
-          <label htmlFor="signin-email">{t('emailLabel')}</label>
-          <input
-            id="signin-email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="signin-password">{t('passwordLabel')}</label>
-          <input
-            id="signin-password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-          />
-        </div>
-        <button type="submit" disabled={pending}>
-          {pending ? t('submitting') : t('signIn')}
-        </button>
-      </form>
-      <p className="auth-note">{t('staffProvisionNote')}</p>
-      <div className="auth-links">
-        <AppLink to="/forgot-password" navigate={navigate}>{t('forgotLink')}</AppLink>
-        <AppLink to="/sign-up" navigate={navigate}>{t('noAccountLink')}</AppLink>
+    <div className="field">
+      <div className="field-label-row">
+        <label htmlFor={id}>{label}</label>
+        {labelAction}
       </div>
-    </section>
+      <div className="password-wrap">
+        <input
+          ref={inputRef}
+          id={id}
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          minLength={minLength}
+          maxLength={maxLength}
+          aria-describedby={hintId}
+          aria-invalid={invalid ? true : undefined}
+          required
+          value={value}
+          onChange={e => onChange(e.target.value)}
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          aria-label={visible ? t('hidePassword') : t('showPassword')}
+          aria-pressed={visible}
+          onClick={() => setVisible(v => !v)}
+        >
+          {visible ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+        </button>
+      </div>
+      {hint && <span id={hintId} className="field-hint">{hint}</span>}
+    </div>
   )
 }
 
-export function SignUpPage({ navigate }: { navigate: (to: string, replace?: boolean) => void }) {
+export function UnifiedAuthPage({
+  mode,
+  navigate,
+}: {
+  mode: 'signIn' | 'signUp'
+  navigate: (to: string, replace?: boolean) => void
+}) {
   const { t, i18n } = useTranslation()
-  const { setAuth } = useAuth()
+  const { setAuth, expiredNotice } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [preferredLanguage, setPreferredLanguage] = useState<Language>(
@@ -98,11 +113,56 @@ export function SignUpPage({ navigate }: { navigate: (to: string, replace?: bool
   )
   const [pending, setPending] = useState(false)
   const [confirmationMsg, setConfirmationMsg] = useState<string | null>(null)
-  const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
+  const [error, setError] = useState<{
+    message: string
+    requestId?: string | undefined
+    field?: 'email' | 'password'
+  } | null>(null)
+  const emailRef = useRef<HTMLInputElement | null>(null)
+  const passwordRef = useRef<HTMLInputElement | null>(null)
+  const previousModeRef = useRef(mode)
+
+  useEffect(() => {
+    if (previousModeRef.current !== mode) {
+      previousModeRef.current = mode
+      setPassword('')
+      setError(null)
+      setConfirmationMsg(null)
+    }
+  }, [mode])
+
+  const search = window.location.search
+  const isSignIn = mode === 'signIn'
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (pending) return
+    setConfirmationMsg(null)
+
+    if (isSignIn) {
+      const parsed = routes.signIn.input.safeParse({ email: email.trim(), password })
+      if (!parsed.success) {
+        const firstPath = parsed.error.issues[0]?.path[0]
+        const field = firstPath === 'password' ? 'password' : 'email'
+        setError({ message: t('errValidation'), field })
+        if (field === 'password') passwordRef.current?.focus()
+        else emailRef.current?.focus()
+        return
+      }
+      setPending(true)
+      setError(null)
+      const res = await callApi({ route: 'signIn', input: parsed.data })
+      setPending(false)
+      if (!res.ok) {
+        setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
+        return
+      }
+      setAuth(res.data.data.session, res.data.data.accessToken)
+      const returnTo = new URLSearchParams(window.location.search).get('returnTo')
+      navigate(sanitizeReturnTo(returnTo, res.data.data.session.profile.role), true)
+      return
+    }
+
     const parsed = routes.signUp.input.safeParse({
       email: email.trim(),
       password,
@@ -110,12 +170,15 @@ export function SignUpPage({ navigate }: { navigate: (to: string, replace?: bool
       redirectTo: `${window.location.origin}/sign-in`,
     })
     if (!parsed.success) {
-      setError({ message: t('errValidation') })
+      const firstPath = parsed.error.issues[0]?.path[0]
+      const field = firstPath === 'password' ? 'password' : 'email'
+      setError({ message: t('errValidation'), field })
+      if (field === 'password') passwordRef.current?.focus()
+      else emailRef.current?.focus()
       return
     }
     setPending(true)
     setError(null)
-    setConfirmationMsg(null)
     const res = await callApi({ route: 'signUp', input: parsed.data })
     setPending(false)
     if (!res.ok) {
@@ -125,6 +188,7 @@ export function SignUpPage({ navigate }: { navigate: (to: string, replace?: bool
     const payload = res.data.data
     if (payload.confirmationRequired) {
       setConfirmationMsg(t('signUpConfirmRequired'))
+      setPassword('')
       return
     }
     setAuth(payload.session, payload.accessToken)
@@ -132,55 +196,118 @@ export function SignUpPage({ navigate }: { navigate: (to: string, replace?: bool
   }
 
   return (
-    <section className="auth-card" aria-labelledby="signup-title">
-      <h1 id="signup-title">{t('signUpTitle')}</h1>
-      <p>{t('signUpSubtitle')}</p>
-      {confirmationMsg && <div role="status" className="form-info">{confirmationMsg}</div>}
-      <ErrorAlert message={error?.message ?? null} requestId={error?.requestId} />
-      <form onSubmit={onSubmit} noValidate>
-        <div className="field">
-          <label htmlFor="signup-email">{t('emailLabel')}</label>
-          <input
-            id="signup-email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={e => setEmail(e.target.value)}
+    <AuthCardShell titleId="auth-title" title={t('authTitle')} navigate={navigate}>
+      <nav className="auth-tabs" aria-label={t('authModeLabel')}>
+        <AppLink
+          to={`/sign-in${search}`}
+          navigate={navigate}
+          className="auth-tab"
+          current={isSignIn}
+        >
+          {t('signIn')}
+        </AppLink>
+        <AppLink
+          to={`/sign-up${search}`}
+          navigate={navigate}
+          className="auth-tab"
+          current={!isSignIn}
+        >
+          {t('signUp')}
+        </AppLink>
+      </nav>
+
+      {isSignIn && expiredNotice && <StatePanel tone="info" message={t('sessionExpired')} />}
+      {!isSignIn && confirmationMsg && <StatePanel tone="info" message={confirmationMsg} />}
+      {error && (
+        <StatePanel
+          tone="error"
+          message={error.message}
+          requestId={error.requestId}
+          referenceLabel={t('reference')}
+        />
+      )}
+
+      {isSignIn ? (
+        <form key="signIn" onSubmit={onSubmit} noValidate>
+          <div className="field">
+            <label htmlFor="signin-email">{t('emailLabel')}</label>
+            <input
+              ref={emailRef}
+              id="signin-email"
+              type="email"
+              autoComplete="email"
+              aria-invalid={error?.field === 'email' ? true : undefined}
+              required
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+            />
+          </div>
+          <PasswordField
+            id="signin-password"
+            label={t('passwordLabel')}
+            value={password}
+            onChange={setPassword}
+            autoComplete="current-password"
+            maxLength={128}
+            invalid={error?.field === 'password'}
+            inputRef={passwordRef}
+            labelAction={
+              <AppLink to="/forgot-password" navigate={navigate} className="field-inline-link">
+                {t('forgotLink')}
+              </AppLink>
+            }
           />
-        </div>
-        <div className="field">
-          <label htmlFor="signup-password">{t('passwordLabel')}</label>
-          <input
+          <button type="submit" className="btn-full" disabled={pending}>
+            {pending ? t('submitting') : t('signIn')}
+          </button>
+          <p className="auth-note">{t('staffProvisionNote')}</p>
+        </form>
+      ) : (
+        <form key="signUp" onSubmit={onSubmit} noValidate>
+          <div className="field">
+            <label htmlFor="signup-email">{t('emailLabel')}</label>
+            <input
+              ref={emailRef}
+              id="signup-email"
+              type="email"
+              autoComplete="email"
+              aria-invalid={error?.field === 'email' ? true : undefined}
+              required
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+            />
+          </div>
+          <PasswordField
             id="signup-password"
-            type="password"
+            label={t('passwordLabel')}
+            value={password}
+            onChange={setPassword}
             autoComplete="new-password"
             minLength={8}
-            required
-            value={password}
-            onChange={e => setPassword(e.target.value)}
+            maxLength={128}
+            hint={t('passwordHint')}
+            invalid={error?.field === 'password'}
+            inputRef={passwordRef}
           />
-        </div>
-        <div className="field">
-          <label htmlFor="signup-lang">{t('preferredLangLabel')}</label>
-          <select
-            id="signup-lang"
-            value={preferredLanguage}
-            onChange={e => setPreferredLanguage(language.parse(e.target.value))}
-          >
-            {language.options.map(code => (
-              <option key={code} value={code} lang={code}>{labels[code]}</option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" disabled={pending}>
-          {pending ? t('submitting') : t('signUp')}
-        </button>
-      </form>
-      <div className="auth-links">
-        <AppLink to="/sign-in" navigate={navigate}>{t('hasAccountLink')}</AppLink>
-      </div>
-    </section>
+          <div className="field">
+            <label htmlFor="signup-lang">{t('preferredLangLabel')}</label>
+            <select
+              id="signup-lang"
+              value={preferredLanguage}
+              onChange={e => setPreferredLanguage(language.parse(e.target.value))}
+            >
+              {language.options.map(code => (
+                <option key={code} value={code} lang={code}>{labels[code]}</option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" className="btn-full" disabled={pending}>
+            {pending ? t('submitting') : t('signUp')}
+          </button>
+          <p className="auth-note">{t('citizenProvisionNote')}</p>
+        </form>
+      )}
+    </AuthCardShell>
   )
 }
 
@@ -189,7 +316,8 @@ export function ForgotPasswordPage({ navigate }: { navigate: (to: string) => voi
   const [email, setEmail] = useState('')
   const [pending, setPending] = useState(false)
   const [sent, setSent] = useState(false)
-  const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
+  const [error, setError] = useState<{ message: string; requestId?: string | undefined; invalidEmail?: boolean } | null>(null)
+  const emailRef = useRef<HTMLInputElement | null>(null)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -199,7 +327,8 @@ export function ForgotPasswordPage({ navigate }: { navigate: (to: string) => voi
       redirectTo: `${window.location.origin}/reset-password`,
     })
     if (!parsed.success) {
-      setError({ message: t('errValidation') })
+      setError({ message: t('errValidation'), invalidEmail: true })
+      emailRef.current?.focus()
       return
     }
     setPending(true)
@@ -214,31 +343,32 @@ export function ForgotPasswordPage({ navigate }: { navigate: (to: string) => voi
   }
 
   return (
-    <section className="auth-card" aria-labelledby="forgot-title">
-      <h1 id="forgot-title">{t('forgotTitle')}</h1>
-      <p>{t('forgotSubtitle')}</p>
-      {sent && <div role="status" className="form-info">{t('recoverSent')}</div>}
-      <ErrorAlert message={error?.message ?? null} requestId={error?.requestId} />
+    <AuthCardShell titleId="forgot-title" title={t('forgotTitle')} navigate={navigate}>
+      <div className="auth-card-title-gap" />
+      {sent && <StatePanel tone="info" message={t('recoverSent')} />}
+      {error && <StatePanel tone="error" message={error.message} requestId={error.requestId} referenceLabel={t('reference')} />}
       <form onSubmit={onSubmit} noValidate>
         <div className="field">
           <label htmlFor="forgot-email">{t('emailLabel')}</label>
           <input
+            ref={emailRef}
             id="forgot-email"
             type="email"
             autoComplete="email"
+            aria-invalid={error?.invalidEmail ? true : undefined}
             required
             value={email}
             onChange={e => setEmail(e.target.value)}
           />
         </div>
-        <button type="submit" disabled={pending}>
+        <button type="submit" className="btn-full" disabled={pending}>
           {pending ? t('submitting') : t('forgotTitle')}
         </button>
       </form>
       <div className="auth-links">
-        <AppLink to="/sign-in" navigate={navigate}>{t('hasAccountLink')}</AppLink>
+        <AppLink to="/sign-in" navigate={navigate}>{t('signIn')}</AppLink>
       </div>
-    </section>
+    </AuthCardShell>
   )
 }
 
@@ -250,7 +380,24 @@ export function ResetPasswordPage({ navigate }: { navigate: (to: string) => void
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState(false)
-  const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
+  const [error, setError] = useState<{
+    message: string
+    requestId?: string | undefined
+    field?: 'email' | 'tokenHash' | 'password'
+  } | null>(null)
+  const emailRef = useRef<HTMLInputElement | null>(null)
+  const tokenRef = useRef<HTMLInputElement | null>(null)
+  const passwordRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search)
+    if (urlParams.has('token_hash') || urlParams.has('tokenHash')) {
+      urlParams.delete('token_hash')
+      urlParams.delete('tokenHash')
+      const qs = urlParams.toString()
+      window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname)
+    }
+  }, [])
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -261,7 +408,12 @@ export function ResetPasswordPage({ navigate }: { navigate: (to: string) => void
       password,
     })
     if (!parsed.success) {
-      setError({ message: t('errValidation') })
+      const firstPath = parsed.error.issues[0]?.path[0]
+      const field = firstPath === 'password' ? 'password' : firstPath === 'tokenHash' ? 'tokenHash' : 'email'
+      setError({ message: t('errValidation'), field })
+      if (field === 'password') passwordRef.current?.focus()
+      else if (field === 'tokenHash') tokenRef.current?.focus()
+      else emailRef.current?.focus()
       return
     }
     setPending(true)
@@ -276,19 +428,20 @@ export function ResetPasswordPage({ navigate }: { navigate: (to: string) => void
   }
 
   return (
-    <section className="auth-card" aria-labelledby="reset-title">
-      <h1 id="reset-title">{t('resetTitle')}</h1>
-      <p>{t('resetSubtitle')}</p>
-      {done && <div role="status" className="form-info">{t('resetSuccess')}</div>}
-      <ErrorAlert message={error?.message ?? null} requestId={error?.requestId} />
+    <AuthCardShell titleId="reset-title" title={t('resetTitle')} navigate={navigate}>
+      <div className="auth-card-title-gap" />
+      {done && <StatePanel tone="info" message={t('resetSuccess')} />}
+      {error && <StatePanel tone="error" message={error.message} requestId={error.requestId} referenceLabel={t('reference')} />}
       {!done && (
         <form onSubmit={onSubmit} noValidate>
           <div className="field">
             <label htmlFor="reset-email">{t('emailLabel')}</label>
             <input
+              ref={emailRef}
               id="reset-email"
               type="email"
               autoComplete="email"
+              aria-invalid={error?.field === 'email' ? true : undefined}
               required
               value={email}
               onChange={e => setEmail(e.target.value)}
@@ -297,26 +450,28 @@ export function ResetPasswordPage({ navigate }: { navigate: (to: string) => void
           <div className="field">
             <label htmlFor="reset-token">{t('tokenHashLabel')}</label>
             <input
+              ref={tokenRef}
               id="reset-token"
               type="text"
+              aria-invalid={error?.field === 'tokenHash' ? true : undefined}
               required
               value={tokenHash}
               onChange={e => setTokenHash(e.target.value)}
             />
           </div>
-          <div className="field">
-            <label htmlFor="reset-password">{t('newPasswordLabel')}</label>
-            <input
-              id="reset-password"
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              required
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-            />
-          </div>
-          <button type="submit" disabled={pending}>
+          <PasswordField
+            id="reset-password"
+            label={t('newPasswordLabel')}
+            value={password}
+            onChange={setPassword}
+            autoComplete="new-password"
+            minLength={8}
+            maxLength={128}
+            hint={t('passwordHint')}
+            invalid={error?.field === 'password'}
+            inputRef={passwordRef}
+          />
+          <button type="submit" className="btn-full" disabled={pending}>
             {pending ? t('submitting') : t('resetTitle')}
           </button>
         </form>
@@ -325,6 +480,6 @@ export function ResetPasswordPage({ navigate }: { navigate: (to: string) => void
         <AppLink to="/sign-in" navigate={navigate}>{t('signIn')}</AppLink>
         <AppLink to="/forgot-password" navigate={navigate}>{t('forgotLink')}</AppLink>
       </div>
-    </section>
+    </AuthCardShell>
   )
 }

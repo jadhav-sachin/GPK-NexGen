@@ -14,7 +14,8 @@ const futureExpiresAt = () => new Date(Date.now() + 3_600_000).toISOString()
 test('unauthenticated protected routes redirect to sign-in with returnTo and recover password works', async ({ page }) => {
   await page.goto('/citizen/new')
   await expect(page).toHaveURL(/\/sign-in\?returnTo=%2Fcitizen%2Fnew$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.signInTitle)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.authTitle)
+  await expect(page.getByRole('navigation', { name: dictionaries.en.authModeLabel }).getByRole('link', { name: dictionaries.en.signIn })).toHaveAttribute('aria-current', 'page')
 
   await page.route(routes.recover.path, async route => {
     await route.fulfill({
@@ -203,14 +204,15 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   // Sign up
   await page.goto('/sign-up')
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
-  await page.getByLabel(dictionaries.en.passwordLabel).fill('SafePassword123!')
+  await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signUp }).click()
   await expect(page.getByRole('status')).toHaveText(dictionaries.en.signUpConfirmRequired)
 
-  // Sign in -> /citizen
-  await page.getByRole('link', { name: dictionaries.en.hasAccountLink }).click()
+  // Sign in -> /citizen (via unified mode switcher tab)
+  await page.getByRole('navigation', { name: dictionaries.en.authModeLabel }).getByRole('link', { name: dictionaries.en.signIn }).click()
+  await expect(page).toHaveURL(/\/sign-in$/)
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
-  await page.getByLabel(dictionaries.en.passwordLabel).fill('SafePassword123!')
+  await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
   await expect(page).toHaveURL(/\/citizen$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenHomeTitle)
@@ -240,11 +242,11 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflictReloaded)
 
-  // Second confirm -> 202 receipt displayed
+  // Second confirm -> 202 honest receipt displayed (no internal correlation runId exposed as live run)
   await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.receiptTitle)
   await expect(page.getByText('GRV-2026-0042')).toBeVisible()
-  await expect(page.getByText(RUN_ID)).toBeVisible()
+  await expect(page.getByText(RUN_ID)).toHaveCount(0)
 
   // Role guard: citizen visiting /officer sees forbidden
   await page.goto('/officer')
@@ -403,7 +405,7 @@ test('D2: returnTo normalizes paths, blocks traversal/cross-origin/wrong-role ta
   for (const unsafe of ['/citizen/../admin', '//evil.example/citizen', 'https://evil.example/citizen', '/officer', '/citizen\\@evil.example']) {
     await page.goto(`/sign-in?returnTo=${encodeURIComponent(unsafe)}`)
     await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
-    await page.getByLabel(dictionaries.en.passwordLabel).fill('SafePassword123!')
+    await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
     await page.getByRole('button', { name: dictionaries.en.signIn }).click()
     await expect(page).toHaveURL(/\/citizen$/)
     await page.evaluate(() => sessionStorage.clear())
@@ -411,7 +413,567 @@ test('D2: returnTo normalizes paths, blocks traversal/cross-origin/wrong-role ta
 
   await page.goto(`/sign-in?returnTo=${encodeURIComponent('/citizen/./new?step=1#draft')}`)
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
-  await page.getByLabel(dictionaries.en.passwordLabel).fill('SafePassword123!')
+  await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
   await expect(page).toHaveURL(/\/citizen\/new\?step=1#draft$/)
+})
+
+test('S02: unified auth panel handles deep links, mode switch, Back, password reset, zero side art, locales, zoom, and axe', async ({ page }, info) => {
+  const streetRequests: string[] = []
+  page.on('request', req => {
+    if (req.url().includes('street')) streetRequests.push(req.url())
+  })
+
+  // Direct /sign-in deep link with returnTo at 360px
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/sign-in?returnTo=%2Fcitizen%2Fnew')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.authTitle)
+  await expect(page.locator('.auth-scene')).toHaveCount(0)
+  await expect(page.locator('footer.site-footer')).toHaveCount(0)
+  await expect(page.locator('#signup-lang')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(streetRequests).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('signin-en-360.png'), fullPage: true })
+
+  // Invalid submit focuses email field & shows alert
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByRole('alert')).toContainText(dictionaries.en.errValidation)
+  await expect(page.getByLabel(dictionaries.en.emailLabel)).toBeFocused()
+  await page.screenshot({ path: info.outputPath('signin-error-en-360.png'), fullPage: true })
+
+  // Password visibility toggle & mode switch clears password and error, preserves ?returnTo=
+  const signInPwd = page.locator('#signin-password')
+  await signInPwd.fill('TemporaryPass1')
+  await expect(signInPwd).toHaveAttribute('type', 'password')
+  await page.getByRole('button', { name: dictionaries.en.showPassword }).click()
+  await expect(signInPwd).toHaveAttribute('type', 'text')
+  await page.getByRole('button', { name: dictionaries.en.hidePassword }).click()
+  await expect(signInPwd).toHaveAttribute('type', 'password')
+
+  const modeNav = page.getByRole('navigation', { name: dictionaries.en.authModeLabel })
+  await modeNav.getByRole('link', { name: dictionaries.en.signUp }).click()
+  await expect(page).toHaveURL(/\/sign-up\?returnTo=%2Fcitizen%2Fnew$/)
+  await expect(modeNav.getByRole('link', { name: dictionaries.en.signUp })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#signin-password')).toHaveCount(0)
+  await expect(page.locator('#signup-password')).toHaveValue('')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText(dictionaries.en.passwordHint)).toBeVisible()
+  await expect(page.locator('#signup-lang')).toBeVisible()
+
+  // Browser Back returns to /sign-in with returnTo preserved
+  await page.locator('#signup-password').fill('AnotherPass2')
+  await page.goBack()
+  await expect(page).toHaveURL(/\/sign-in\?returnTo=%2Fcitizen%2Fnew$/)
+  await expect(modeNav.getByRole('link', { name: dictionaries.en.signIn })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#signin-password')).toHaveValue('')
+
+  // Direct /sign-up desktop (1440px) — zero street downloads, passes axe
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/sign-up')
+  await expect(page.locator('.auth-scene')).toHaveCount(0)
+  await expect(page.locator('footer.site-footer')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.authTitle)
+  expect(streetRequests).toEqual([])
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('signup-en-1440.png'), fullPage: true })
+
+  // Desktop /sign-in (1440px) & tablet (768px) — zero street downloads
+  await page.goto('/sign-in')
+  expect(streetRequests).toEqual([])
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('signin-en-1440.png'), fullPage: true })
+
+  await page.setViewportSize({ width: 768, height: 900 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('signin-en-768.png'), fullPage: true })
+
+  // Hindi at 360px
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.getByRole('combobox').selectOption('hi')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.hi.authTitle)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('signin-hi-360.png'), fullPage: true })
+
+  // Marathi at 320px
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.getByRole('combobox').selectOption('mr')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.mr.authTitle)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('signin-mr-320.png'), fullPage: true })
+
+  // Marathi 200% zoom reflow
+  await page.setViewportSize({ width: 720, height: 600 })
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.mr.authTitle)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('signin-mr-200pct.png'), fullPage: true })
+
+  // Forgot-password shares centered panel with no footer or street image
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/forgot-password')
+  await expect(page.locator('.auth-scene')).toHaveCount(0)
+  await expect(page.locator('footer.site-footer')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.mr.forgotTitle)
+  expect(streetRequests).toEqual([])
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('forgot-mr-360.png'), fullPage: true })
+})
+
+test('S03–S05: citizen dashboard, empty state, pagination, department labels, and intake pass axe across viewports and locales', async ({ page }, info) => {
+  const token = 'test-citizen-token'
+  const session = {
+    profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
+    expiresAt: futureExpiresAt(),
+  }
+  const secondGrievanceId = randomUUID()
+  const thirdGrievanceId = randomUUID()
+  let returnEmpty = true
+
+  await page.addInitScript(t => { sessionStorage.setItem('nivaran.accessToken', t) }, token)
+  await page.route(routes.authSession.path, async route => {
+    await route.fulfill({ status: 200, json: routes.authSession.response.parse({ data: session }) })
+  })
+  await page.route(`${routes.departments.path}*`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.departments.response.parse({
+        data: [
+          { departmentId: 'DEPT-01', departmentName: 'Electrical Department' },
+          { departmentId: 'DEPT-02', departmentName: 'Public Works Department' },
+        ],
+        meta: { nextCursor: null },
+      }),
+    })
+  })
+  await page.route(`${routes.grievances.path}*`, async route => {
+    const url = new URL(route.request().url())
+    const cursor = url.searchParams.get('cursor')
+    const statusParam = url.searchParams.get('status')
+    if (returnEmpty) {
+      await route.fulfill({
+        status: 200,
+        json: routes.grievances.response.parse({ data: [], meta: { nextCursor: null } }),
+      })
+      return
+    }
+    if (cursor === 'page-2') {
+      await route.fulfill({
+        status: 200,
+        json: routes.grievances.response.parse({
+          data: [
+            {
+              grievanceId: thirdGrievanceId,
+              reference: 'GRV-EXAMPLE-3',
+              status: 'CLOSED',
+              priority: 'LOW',
+              categoryId: 'CAT-02',
+              departmentId: 'DEPT-02',
+              summary: 'Footpath tiles replaced near bus stop',
+              submittedAt: new Date(Date.now() - 345_600_000).toISOString(),
+              dueAt: null,
+              version: 3,
+            },
+          ],
+          meta: { nextCursor: null },
+        }),
+      })
+      return
+    }
+    const items = [
+      {
+        grievanceId: GRIEVANCE_ID,
+        reference: 'GRV-EXAMPLE-1',
+        status: 'RESOLVED' as const,
+        priority: 'HIGH' as const,
+        categoryId: 'CAT-01',
+        departmentId: 'DEPT-01',
+        summary: 'Streetlight outage outside school gate',
+        submittedAt: new Date(Date.now() - 86_400_000).toISOString(),
+        dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+        version: 2,
+      },
+      {
+        grievanceId: secondGrievanceId,
+        reference: 'GRV-EXAMPLE-2',
+        status: 'HUMAN_REVIEW' as const,
+        priority: 'MEDIUM' as const,
+        categoryId: null,
+        departmentId: null,
+        summary: 'Drain cover uneven near crossing',
+        submittedAt: new Date(Date.now() - 172_800_000).toISOString(),
+        dueAt: null,
+        version: 1,
+      },
+    ]
+    const filtered = statusParam ? items.filter(i => i.status === statusParam) : items
+    await route.fulfill({
+      status: 200,
+      json: routes.grievances.response.parse({
+        data: filtered,
+        meta: { nextCursor: statusParam ? null : 'page-2' },
+      }),
+    })
+  })
+  await page.route(`${routes.categories.path}*`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.categories.response.parse({ data: [], meta: { nextCursor: null } }),
+    })
+  })
+  await page.route(routes.conversations.path, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.conversations.response.parse({ data: { conversationId: CONVERSATION_ID } }),
+    })
+  })
+  await page.route(`/api/v1/conversations/${CONVERSATION_ID}/messages`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.messages.response.parse({
+        data: {
+          reply: 'Please share the broad locality.',
+          draft: { description: 'Streetlight out near school gate', categoryId: null, location: null, urgency: 'HIGH' },
+          draftVersion: 2,
+          missingFields: ['location'],
+        },
+      }),
+    })
+  })
+
+  // S03 empty state (no fake totals, no unbuilt notifications link)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/citizen')
+  await expect(page.getByRole('heading', { name: dictionaries.en.emptyCasesTitle })).toBeVisible()
+  await expect(page.getByRole('link', { name: /notifications/i })).toHaveCount(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('citizen-s03-empty-1440.png'), fullPage: true })
+
+  // S03 populated across locales and viewports
+  returnEmpty = false
+  for (const [width, locale] of [[1440, 'en'], [360, 'en'], [1440, 'hi'], [360, 'mr'], [320, 'mr']] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/citizen')
+    await page.getByRole('combobox').selectOption(locale)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].citizenHomeTitle)
+    await expect(page.getByRole('heading', { name: dictionaries[locale].pendingActionHeading })).toBeVisible()
+    await expect(page.getByText('Electrical Department')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+    await page.screenshot({ path: info.outputPath(`citizen-s03-${locale}-${width}.png`), fullPage: true })
+  }
+
+  // S03 Hindi 200% zoom reflow
+  await page.setViewportSize({ width: 720, height: 600 })
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await page.getByRole('combobox').selectOption('hi')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('citizen-s03-hi-200pct.png'), fullPage: true })
+
+  // S05 My grievances list: real Load more pagination, no inactive View details button, no fake Sort dropdown
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/citizen/grievances')
+  await page.getByRole('combobox').first().selectOption('en')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.trackTitle)
+  await expect(page.getByText('GRV-EXAMPLE-1')).toBeVisible()
+  await expect(page.getByRole('button', { name: /view details/i })).toHaveCount(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('citizen-s05-en-1440.png'), fullPage: true })
+
+  await page.getByRole('button', { name: dictionaries.en.loadMoreCases }).click()
+  await expect(page.getByText('GRV-EXAMPLE-3')).toBeVisible()
+  await expect(page.getByText('Public Works Department')).toBeVisible()
+
+  // S05 deep-linked ?status=RESOLVED pre-filters
+  await page.setViewportSize({ width: 360, height: 900 })
+  await page.goto('/citizen/grievances?status=RESOLVED')
+  await page.getByRole('combobox').first().selectOption('mr')
+  await expect(page.getByText('GRV-EXAMPLE-1')).toBeVisible()
+  await expect(page.getByText('GRV-EXAMPLE-2')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('citizen-s05-mr-360.png'), fullPage: true })
+
+  // S04 Active intake with dirty draft & stepper
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/citizen/new?input=text')
+  await page.getByRole('combobox').first().selectOption('en')
+  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
+  await expect(page.getByLabel(dictionaries.en.messageLabel)).toBeFocused()
+  await page.getByLabel(dictionaries.en.messageLabel).fill('Streetlight out near school gate')
+  await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
+  await expect(page.getByText('Please share the broad locality.')).toBeVisible()
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('citizen-s04-en-1440.png'), fullPage: true })
+
+  await page.setViewportSize({ width: 360, height: 900 })
+  await page.getByLabel(dictionaries.en.fieldLocation).fill('Station Road')
+  await expect(page.getByRole('button', { name: dictionaries.en.confirmSubmit })).toBeDisabled()
+  await expect(page.getByRole('button', { name: dictionaries.en.reviewDraftJump })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('citizen-s04-dirty-en-360.png'), fullPage: true })
+
+  await page.getByRole('combobox').first().selectOption('mr')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
+  await page.screenshot({ path: info.outputPath('citizen-s04-mr-360.png'), fullPage: true })
+})
+
+test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scroll, S04 409 reload retry & idempotency, S02 reset token cleanup', async ({ page }, info) => {
+  const token = 'test-citizen-token'
+  const session = {
+    profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
+    expiresAt: futureExpiresAt(),
+  }
+
+  // 1) S02: ResetPassword strips token_hash from URL and focuses missing tokenHash
+  await page.goto('/reset-password?email=citizen%40example.org&token_hash=secret-token-value')
+  await expect(page).toHaveURL(/\/reset-password\?email=citizen%40example\.org$/)
+  await expect(page.locator('#reset-token')).toHaveValue('secret-token-value')
+  await page.locator('#reset-token').fill('')
+  await page.locator('#reset-password').fill('SafePassword123!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.locator('#reset-token')).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.locator('#reset-token')).toBeFocused()
+
+  // 2) S05: Long list sticky bottom nav top/middle/bottom normal-viewport screenshots + abort & filter sync
+  const longItems = Array.from({ length: 12 }, (_, idx) => ({
+    grievanceId: randomUUID(),
+    reference: `GRV-LONG-${String(idx + 1).padStart(2, '0')}`,
+    status: (idx % 3 === 0 ? 'RESOLVED' : idx % 3 === 1 ? 'IN_PROGRESS' : 'SUBMITTED') as 'RESOLVED' | 'IN_PROGRESS' | 'SUBMITTED',
+    priority: 'MEDIUM' as const,
+    categoryId: 'CAT-01',
+    departmentId: 'DEPT-01',
+    summary: `Civic maintenance report ${idx + 1} near public crossing`,
+    submittedAt: new Date(Date.now() - (idx + 1) * 86_400_000).toISOString(),
+    dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+    version: 1,
+  }))
+
+  let failNextFiltered = false
+  let delayCursor = true
+  let releaseCursor!: () => void
+  const cursorGate = new Promise<void>(resolve => { releaseCursor = resolve })
+  const seenRequests: string[] = []
+
+  await page.addInitScript(t => {
+    sessionStorage.setItem('nivaran.accessToken', t)
+  }, token)
+  await page.route(routes.authSession.path, async route => {
+    await route.fulfill({ status: 200, json: routes.authSession.response.parse({ data: session }) })
+  })
+  await page.route(`${routes.departments.path}*`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.departments.response.parse({
+        data: [{ departmentId: 'DEPT-01', departmentName: 'Public Works Department' }],
+        meta: { nextCursor: null },
+      }),
+    })
+  })
+  await page.route(`${routes.grievances.path}*`, async route => {
+    const url = new URL(route.request().url())
+    const cursor = url.searchParams.get('cursor')
+    const statusParam = url.searchParams.get('status')
+    const searchParam = url.searchParams.get('search')
+    seenRequests.push(url.search)
+
+    if (searchParam === 'broken' && failNextFiltered) {
+      failNextFiltered = false
+      await route.fulfill({
+        status: 503,
+        json: errorEnvelope.parse({
+          error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'db unavailable', requestId: randomUUID() },
+        }),
+      })
+      return
+    }
+    if (cursor === 'page-2' && delayCursor) {
+      await cursorGate
+      await route.fulfill({
+        status: 200,
+        json: routes.grievances.response.parse({ data: [], meta: { nextCursor: null } }),
+      })
+      return
+    }
+    const filtered = longItems.filter(item =>
+      (!statusParam || item.status === statusParam) &&
+      (!searchParam || item.reference.includes(searchParam) || item.summary.includes(searchParam)),
+    )
+    await route.fulfill({
+      status: 200,
+      json: routes.grievances.response.parse({
+        data: cursor === 'page-2' ? [longItems[0]!] : filtered,
+        meta: { nextCursor: statusParam || searchParam || cursor === 'page-2' ? null : 'page-2' },
+      }),
+    })
+  })
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/citizen/grievances')
+  await expect(page.getByText('GRV-LONG-01')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('s05-scroll-top-360.png') })
+
+  const docHeight = await page.evaluate(() => document.documentElement.scrollHeight)
+  await page.evaluate(y => window.scrollTo(0, y), Math.round(docHeight / 2))
+  await page.waitForTimeout(100)
+  await page.screenshot({ path: info.outputPath('s05-scroll-mid-360.png') })
+
+  await page.evaluate(y => window.scrollTo(0, y), docHeight)
+  await page.waitForTimeout(100)
+  await page.screenshot({ path: info.outputPath('s05-scroll-bottom-360.png') })
+
+  const bottomNavBox = await page.locator('.bottom-nav').boundingBox()
+  expect(bottomNavBox).not.toBeNull()
+  expect(Math.round((bottomNavBox?.y ?? 0) + (bottomNavBox?.height ?? 0))).toBeLessThanOrEqual(741)
+
+  // Start Load more (delayed), then immediately change status filter -> URL syncs, loadMore button never stuck
+  await page.getByRole('button', { name: dictionaries.en.loadMoreCases }).click()
+  await expect(page.getByRole('button', { name: dictionaries.en.loadingMoreCases })).toBeVisible()
+  await page.locator('#case-status').selectOption('RESOLVED')
+  await expect(page).toHaveURL(/\/citizen\/grievances\?status=RESOLVED$/)
+  releaseCursor()
+  delayCursor = false
+  await expect(page.getByText('GRV-LONG-01')).toBeVisible()
+  await expect(page.getByText('GRV-LONG-02')).toHaveCount(0)
+
+  // Clicking Track link resets ?status= filter even on same pathname
+  await page.locator('.bottom-nav').getByRole('link', { name: dictionaries.en.navTrack }).click()
+  await expect(page).toHaveURL(/\/citizen\/grievances$/)
+  await expect(page.locator('#case-status')).toHaveValue('')
+  await expect(page.getByText('GRV-LONG-02')).toBeVisible()
+  await expect(page.getByRole('button', { name: dictionaries.en.loadMoreCases })).toBeEnabled()
+
+  // Append deduplicates duplicate grievanceId
+  await page.getByRole('button', { name: dictionaries.en.loadMoreCases }).click()
+  await expect(page.getByRole('button', { name: dictionaries.en.loadMoreCases })).toHaveCount(0)
+  await expect(page.getByText('GRV-LONG-01')).toHaveCount(1)
+
+  // Failed filtered query clears stale rows and retries without stale cursor
+  failNextFiltered = true
+  await page.locator('#case-search').fill('broken')
+  await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)
+  await expect(page.getByText('GRV-LONG-01')).toHaveCount(0)
+  await page.getByRole('button', { name: dictionaries.en.retry }).click()
+  await expect(page.getByRole('heading', { name: dictionaries.en.emptyFilteredTitle })).toBeVisible()
+  expect(seenRequests.at(-1)).not.toContain('cursor=page-2')
+
+  // 3) S04: 409 conflict with failed reload exposes retry button, network failure keeps same idempotencyKey
+  let getConvCalls = 0
+  let confirmAttempts = 0
+  const confirmKeys: string[] = []
+
+  await page.route(`${routes.categories.path}*`, async route => {
+    await route.fulfill({ status: 200, json: routes.categories.response.parse({ data: [], meta: { nextCursor: null } }) })
+  })
+  await page.route(routes.conversations.path, async route => {
+    await route.fulfill({ status: 200, json: routes.conversations.response.parse({ data: { conversationId: CONVERSATION_ID } }) })
+  })
+  await page.route(`/api/v1/conversations/${CONVERSATION_ID}`, async route => {
+    getConvCalls++
+    if (getConvCalls === 1) {
+      await route.fulfill({
+        status: 503,
+        json: errorEnvelope.parse({ error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'down', requestId: randomUUID() } }),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      json: routes.conversation.response.parse({
+        data: {
+          conversationId: CONVERSATION_ID,
+          language: 'en',
+          status: 'OPEN',
+          draft: { description: 'Water leak on main road', categoryId: null, location: 'Station Road', urgency: 'HIGH' },
+          draftVersion: 2,
+          missingFields: [],
+          messages: [],
+          submission: null,
+        },
+      }),
+    })
+  })
+  await page.route(`/api/v1/conversations/${CONVERSATION_ID}/messages`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.messages.response.parse({
+        data: {
+          reply: 'Review draft.',
+          draft: { description: 'Water leak on main road', categoryId: null, location: 'Station Road', urgency: 'HIGH' },
+          draftVersion: 2,
+          missingFields: [],
+        },
+      }),
+    })
+  })
+  await page.route(`/api/v1/conversations/${CONVERSATION_ID}/confirm`, async route => {
+    confirmAttempts++
+    const body = route.request().postDataJSON() as { idempotencyKey: string }
+    confirmKeys.push(body.idempotencyKey)
+    if (confirmAttempts === 1) {
+      await route.fulfill({
+        status: 409,
+        json: errorEnvelope.parse({ error: { code: 'CONFLICT', message: 'stale', requestId: randomUUID() } }),
+      })
+      return
+    }
+    if (confirmAttempts === 2) {
+      await route.abort('timedout')
+      return
+    }
+    await route.fulfill({
+      status: 202,
+      json: routes.confirm.response.parse({ data: { grievanceId: GRIEVANCE_ID, reference: 'GRV-RETRY-1', runId: RUN_ID } }),
+    })
+  })
+
+  // Voice entry link focuses voice button after start without auto-starting mic
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.addInitScript(() => {
+    let started = false
+    ;(window as unknown as Record<string, unknown>).__micStarted = () => started
+    class FakeSR {
+      lang = ''
+      continuous = false
+      interimResults = false
+      onresult: ((e: unknown) => void) | null = null
+      onerror: ((e: unknown) => void) | null = null
+      onend: (() => void) | null = null
+      start() { started = true }
+      stop() { this.onend?.() }
+      abort() { this.onend?.() }
+    }
+    ;(window as unknown as Record<string, unknown>).SpeechRecognition = FakeSR
+  })
+  await page.goto('/citizen/new?input=voice')
+  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
+  await expect(page.getByRole('button', { name: dictionaries.en.voiceStart })).toBeFocused()
+  expect(await page.evaluate(() => (window as unknown as { __micStarted: () => boolean }).__micStarted())).toBe(false)
+
+  // Cancel voice clears recording cleanly without inserting text
+  await page.getByRole('button', { name: dictionaries.en.voiceStart }).click()
+  await expect(page.getByText(dictionaries.en.voiceRecording)).toBeVisible()
+  await page.getByRole('button', { name: dictionaries.en.voiceCancel }).click()
+  await expect(page.getByText(dictionaries.en.voiceRecording)).toHaveCount(0)
+  await expect(page.getByLabel(dictionaries.en.messageLabel)).toHaveValue('')
+
+  // First confirm -> 409 + failed reload shows Retry button; click Retry reloads latest draft
+  await page.getByLabel(dictionaries.en.messageLabel).fill('Water leak on main road')
+  await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflictReloadFailed)
+  await page.getByRole('button', { name: dictionaries.en.retry }).click()
+  await expect(page.getByRole('status')).toContainText(dictionaries.en.errConflictReloaded)
+
+  // Second confirm -> network timeout preserves idempotencyKey; third confirm succeeds with same key
+  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)
+  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await expect(page.getByText('GRV-RETRY-1')).toBeVisible()
+  expect(confirmKeys[1]).toBe(confirmKeys[2])
 })

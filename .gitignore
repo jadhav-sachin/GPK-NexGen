@@ -10,6 +10,7 @@ previous-to-v1.3.diff
 *.env
 !.env.example
 .local/
+docs/design/references/
 *.pem
 *.crt
 *.key

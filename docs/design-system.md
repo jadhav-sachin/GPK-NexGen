@@ -1,21 +1,20 @@
-# Nivaran OS | Design system 1.3
+# Nivaran OS | Design system 1.4
 
-Working proposal for T02u review. Use the sign-in folded N as the single mark. Recreate one accessible vector and reuse it everywhere. Use the civic homepage C composition, A's sans type and B's waveform during capture. Keep illustrations on public pages. Never pass an illustration off as evidence. Mockups describe hierarchy. The route contract, permission rules and actual data take precedence over invented labels, dates and numbers.
+Restrained Civic Modern visual direction for T02u refresh. Preserve the existing original `nivaran.webp` mark verbatim everywhere; never redesign, recolor, vectorize-simplify, or replace it. Keep the public landing page concise and free of false official affiliation. Authentication uses a single centered white card (`<= 440px`) on `#FAF9FC` with **no side photography or background images**. Legacy `docs/visuals/` captures and UI02B mockups are retired as visual design targets (removed from active source; recoverable from Git history/archive). Route contracts, permission rules, and real API data always take precedence over visual mockups.
 
 ## Shared tokens
 | Role | Value | Use |
 |---|---|---|
-| Canvas / surface | #F7F8FC / #FFFFFF | Workspaces and panels |
-| Ink / secondary | #0F172A / #475569 | Primary and supporting text |
-| Action / hover | #4938CF / #3827AD | Primary action, active link |
-| Selection | #EFEDFF | Current row, nav or selected step with explicit marker |
-| Success / warning / danger | #08665D / #92400E / #B42318 | Label and icon on white, verify each pairing |
-| Divider / field edge | #DBDFE9 / #64748B | Decorative rules / interactive boundaries |
+| Canvas / surface / subtle | `#FAF9FC` / `#FFFFFF` / `#F4F0F9` | Page ground, elevated cards, muted containers |
+| Ink / secondary | `#1B1232` / `#625B72` | Primary and supporting text |
+| Action / hover / tint | `#6426B5` / `#501896` / `#F1E9FF` | Primary actions, focus rings, active selections |
+| Border / field edge | `#E3DDEC` / `#928B9E` | Hairline rules and interactive field boundaries |
+| Success / warning / danger / info | `#086656` (`#E6F4F1`) / `#9A5B00` (`#FEF3C7`) / `#BA1A1A` (`#FFDAD6`) / `#1D4ED8` (`#DBEAFE`) | Semantic status labels and icons distinct from brand purple |
 
-Use existing shared CSS variables. Map existing names once. Inter or system sans with tested Noto Sans Devanagari fallback. Body 16/24, compact table 14/21, section 20/28 semibold, title 28/36 bold, hero fluid 36–64. Allow extra Devanagari line height. Use tabular numbers for dates and counts. Spacing 4/8/12/16/24/32/48. Field radius 10, panel 14, 1px borders, shadow for floating surfaces. Use a single icon family. One primary action per decision.
+Use shared `--nv-*` CSS variables inside `apps/web/src/style.css`. Pair **Inter** (Latin UI, tabular numerals) with **Noto Sans Devanagari** (Hindi and Marathi) at generous line heights (`1.5–1.65`) so Devanagari matras never clip. Field and standard button radius `8px`, panel radius `12–16px`, hairline `1px solid #E3DDEC` borders, restrained plum-tinted shadow (`rgba(27, 18, 50, 0.06)`). Use a single icon family (Lucide). Avoid AI sparkle flourishes, decorative stats, excessive glassmorphism, or repeated demo footers on auth routes.
 
 ## Layout
-Below 768px use 16px gutters, single column and 44px touch targets. Support safe area, software keyboard, long words and zoom. Collapse wordmark before hiding language. At 768–1023 use 24px gutters and a drawer. At 1024+ allow a 232px rail, 32px gutters, 1280px max content and a 2:1 queue/preview if both fit. When cramped, open case detail separately and preserve filters. Keep forms within 440px. Avoid duplicating inbox controls.
+Below `768px` use `16px` gutters, single-column flow, and `44px+` touch targets. Support safe areas, software keyboards, long Hindi/Marathi words, and `200%` zoom. Keep the language control accessible on every viewport. At `768px+` use `24px` gutters; at `1024px+` support desktop workspaces within `1280px` max content (or full-bleed staff sidebar when staff routes are implemented). Keep auth and single-focus forms within `440px`.
 
 ## Interaction contract
-Reuse AppShell, LocaleMenu, Field, ActionButton, StatusLabel, CaseRow, Timeline, EvidencePanel, ConfirmDialog, RunStep and StatePanel across routes. Keep semantics native. Every state label includes text. Use visible 3px focus with offset, Escape and focus return in dialogs. Move focus to new page title or first invalid field. Announce results once. Preserve action widths while pending. 150ms button feedback, 200ms overlay, 250ms drawer. Prefer opacity and transform. Disable nonessential animation under reduced motion. Never delay navigation. Drive recording and trace motion from real events.
+Reuse `BrandMark`, `LocaleMenu`, `StatePanel`, `CasePanel`, and shared native form/segmented controls across routes. Every status label includes text and icon. Use visible `2px` primary focus ring with offset (`:focus-visible`), move focus to the first invalid field or active heading, announce live status once, and preserve widths while pending. Motion is brief (`120–220ms`) and respects `prefers-reduced-motion`. Never add fake progress, explanatory subtitles on auth cards, or hardcoded UI copy outside the `en`/`hi`/`mr` dictionaries.

@@ -1,26 +1,26 @@
-# UI/UX — v1.3 implementation baseline
+# UI/UX — v1.4 implementation baseline
 
-## 1.3 · Visual revision for T02u review
+## 1.4 · Visual revision for T02u refresh
 
-Apply [tokens and layout](design-system.md), [screen specifications](screen-specifications.md) and [journeys](user-flows.md). These supersede earlier visual suggestions, including the blue speech bubble and mobile tabs, once adopted. Keep canonical routes, privacy, localization and verification requirements. Historical T02u samples document the previous UI. Record the new visual decision separately in the existing ledger.
+Apply [tokens and layout](design-system.md), [screen specifications](screen-specifications.md), [screen reference index](design/screen-index.md) and [journeys](user-flows.md). Future UI tasks should inspect the matching S-number image reference(s) when the privately supplied reference pack is present. The current direction uses the `#FAF9FC` ground, `#6426B5` primary purple, `#1B1232` ink, the existing `nivaran.webp` logo verbatim, and a single centered unified authentication panel (`<= 440px`) with **no side photography or background images**. Legacy `docs/visuals/` captures, UI02B mockups, the earlier blue speech-bubble mark, and the folded N proposal are retired as visual design targets (removed from active source; recoverable from Git history/archive). Keep canonical routes, privacy, localization and verification requirements. Record design approvals separately in the existing ledger.
 
 
 Requirements.md owns R/N/E scope; architecture.md owns contracts. This document is binding for UI implementation and review. Design goal: credible, polished civic service with genuinely useful workflows; not a generic AI dashboard, not a government-branded imitation. The application is a complete competition product with simulated government integrations, not real official services. Do not imply official affiliation. T1 includes high-quality, accessible, fully functional screens; T2 adds richer capabilities only after T13.
 
 ### How to interpret earlier samples
-Keep the approved product name. Use one mark after visual sign-off. Use the T02u review to document the selected navigation and tokens. Preserve all existing route, access, accessibility, localization and state requirements. Settings can be an account panel. Never expose an unimplemented control. The Studio diagram is an optional enhancement after T13. Authorized run evidence remains mandatory.
+Keep the approved product name (**Nivaran OS**) and original `nivaran.webp` mark verbatim. Use the T02u refresh review to record the unified authentication panel and aligned purple tokens. Preserve all existing route, access, accessibility, localization and state requirements. Settings can be an account panel. Never expose an unimplemented control. The Studio diagram is an optional enhancement after T13. Authorized run evidence remains mandatory.
 
 ## 1. Product identity and design system (T02u approval)
-Proposed visual direction: professional civic SaaS, bright calming neutral surfaces, deep navy/slate text and blue action color; use color sparingly to prioritize action and evidence. The finalized product name is Nivaran OS. Wordmark and visual identity remain subject to T02u review. No government seals, fake certification, gratuitous slogans, stock decoration or competing page-specific visual styles. Use a simple original logo/wordmark and only meaningful iconography. Default light only; dark mode is not committed. If approved later, every token and state must pass contrast/review before shipping.
+Visual direction: **Restrained Civic Modern** — crisp light-first surfaces (`#FAF9FC` canvas, `#FFFFFF` cards, `#E3DDEC` hairline borders), deep plum ink (`#1B1232`), and purple action color (`#6426B5`), paired with separate semantic status colors. The finalized product name is **Nivaran OS**. No government seals, fake certification, gratuitous slogans, stock/street photography on auth, or competing page-specific visual styles. Use the existing `nivaran.webp` mark verbatim and Lucide iconography. Default light only; dark mode is not committed.
 
-| Token family | Initial direction (finalize in T02u) |
+| Token family | Current v1.4 direction |
 |---|---|
-| Color | Canvas #F8FAFC, surface #FFFFFF, text #0F172A, secondary text #475569, border #CBD5E1, primary #2563EB; paired semantic success/warning/danger/info with readable foreground, icon and text; verify actual contrast and focus |
-| Typography | System sans with verified Devanagari fallback (Noto Sans Devanagari candidate if licensed/available); 16px default citizen body, 14–16px staff body, 24–32px page title, 18–20px section title; line-height supports matras, wrapping, zoom |
-| Spacing | 4px base: 4/8/12/16/24/32/48; consistent group and page margins; responsive content width, no overflow fixed-width text |
-| Components | Accessible buttons/link/form fields, select, badges, tabs, status timeline, toast, dialog, drawer, evidence card, metric summary, table, chart, tooltip, skeleton, empty/error states and role navigation |
-| Shape & depth | 8–12px component radius, restrained borders/elevation; avoid excessive rounded-pill badges, gradients, glass and nested cards |
-| Icon & motion | One icon set (Lucide candidate); label unfamiliar actions; brief motion only for state change, reduced-motion support; no fake progress or celebration confetti |
+| Color | Canvas `#FAF9FC`, surface `#FFFFFF`, subtle `#F4F0F9`, text `#1B1232`, secondary text `#625B72`, border `#E3DDEC`, field edge `#928B9E`, primary `#6426B5` (hover `#501896`, tint `#F1E9FF`); semantic success `#086656`, warning `#9A5B00`, danger `#BA1A1A`, info `#1D4ED8` with light paired containers |
+| Typography | Inter / system sans with Noto Sans Devanagari fallback; `16px` citizen body, `14–16px` staff body, generous `1.5–1.65` line height for Devanagari matras, wrapping, and zoom |
+| Spacing | `4px` base: `4/8/12/16/24/32/48`; responsive content width, no overflow fixed-width text |
+| Components | Reusable `BrandMark`, `LocaleMenu`, `StatePanel`, `CasePanel`, accessible segmented tabs, inputs/password toggle, buttons, badges, status timeline, dialogs, drawers, evidence cards, tables, empty/error states, and role navigation |
+| Shape & depth | `8px` input/button radius, `12–16px` panel radius, `1px` `#E3DDEC` borders, subtle plum-tinted shadows only for floating/elevated surfaces |
+| Icon & motion | Lucide icon set; brief purposeful transitions (`120–220ms`), reduced-motion support; no AI sparkle clutter or fake progress |
 | Data presentation | Visible scope, time range, units, source, uncertainty; real backend values incl. zero, no fake graph numbers; readable tables on mobile, accessible graph summaries |
 
 Use shared CSS variables and components, no page-specific color/spacing constants except deliberate documented cases. T02u creates component reference in a dev-only route/story or test page (not shipped), route/state inventory, original sample layout for citizen and officer using test-only fixtures, and approval screenshots at phone and desktop before rest of UI. M4 develops these once T02 foundation merges. Sachin approves name, direction and component/route contract. No visually indistinguishable replication of proprietary UIs. Use licensed assets only; favor no imagery unless helpful.
@@ -55,7 +55,7 @@ Desktop staff: persistent left navigation, compact top context bar, main workspa
 
 ### T02u review candidate
 
-**Nivaran OS** pairs the existing blue speech-bubble mark and white check with a plain wordmark. The mark represents reporting and confirmation. A case reference anchors each card. The citizen layout gives one case the full mobile reading width. The officer layout adds a persistent workspace rail and a status filter above the queue. The two samples share the same case panel, status icon, disclosure, focus ring and type scale.
+**Nivaran OS** uses the original `nivaran.webp` mark verbatim with a plain wordmark. The earlier blue speech-bubble mark is retired. A case reference anchors each card. The citizen layout gives one case the full mobile reading width. The officer layout adds a persistent workspace rail and a status filter above the queue. The two samples share the same case panel, status icon, disclosure, focus ring and type scale.
 
 Run `npm.cmd run dev -w @nivaran/web` after building the contracts, then open `/review.html` on the printed local origin. Citizen and officer links switch between synthetic layouts, filtering changes the displayed records, and the native disclosure opens case information. The fixture label stays visible in both layouts. These are design examples. Only the public landing page and health client ship in T02. The canonical route table above defines feature destinations.
 

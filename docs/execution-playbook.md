@@ -4,6 +4,8 @@
 
 > Inspect the synchronized integration SHA, AGENTS.md, current ledger, assigned task dependencies and allowed paths. Report differences from the December 27 snapshot before editing. Implement only the assigned slice. Use the existing workspace, typed contracts and authentic provider boundaries. Preserve all earlier functionality. Return the completion report below with exact evidence and blockers. Leave the shared ledger to integration finalization.
 
+**M4 / UI implementation rule** — Before implementing or modifying any UI screen, read `docs/design-system.md` and `docs/design/screen-index.md`, and inspect the matching S-number image reference(s) when the privately supplied reference pack is present. Preserve existing `nivaran.webp`, shared tokens, and contract-backed controls. Never copy generated HTML directly or rely on retired `docs/visuals/` / UI02B mockups.
+
 **M4 first assignment** — Refresh T02u and the existing sign-in presentation in the web workspace only. Read design-system.md, screen-specifications.md and user-flows.md. Preserve auth calls, routes and locale keys. Share a single brand mark, shell, language picker, accessible fields and action feedback. Treat all illustrations as decoration. Cover failed sign-in, recovery, keyboard, narrow screens and authorized redirect. Present screenshots before extending to intake. Keep API, migrations and lockfile outside this assignment.
 
 **Next live slice** — Sachin uses the T08a prompt and M2 the T07 prompt below. M3 reviews the T05a to T06 boundary independently. M4 integrates T09a after T08a. Preserve all individual task dependencies.

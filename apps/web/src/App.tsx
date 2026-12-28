@@ -1,16 +1,15 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, Globe2, LogOut } from 'lucide-react'
-import { language } from '@nivaran/contracts'
-import { labels } from './lib/locale'
+import { Home, ListChecks, LogOut, PlusCircle } from 'lucide-react'
+import { BrandMark } from './components/BrandMark'
+import { LocaleMenu } from './components/LocaleMenu'
 import { AuthProvider, defaultRouteForRole, useAuth } from './lib/auth'
 import { AppLink, usePathname } from './lib/router'
 import { PublicLanding } from './features/PublicLanding'
 import {
   ForgotPasswordPage,
   ResetPasswordPage,
-  SignInPage,
-  SignUpPage,
+  UnifiedAuthPage,
 } from './features/AuthPages'
 import { CitizenCasesView } from './features/CitizenHome'
 import { CitizenIntakeView } from './features/CitizenIntake'
@@ -28,26 +27,24 @@ function FallbackView({
   const bodyKey = kind === 'forbidden' ? 'forbiddenBody' : kind === 'staff' ? 'staffShellBody' : 'notFoundBody'
 
   return (
-    <section className="auth-card" aria-labelledby="fallback-title">
+    <section className="fallback-card" aria-labelledby="fallback-title">
       <h1 id="fallback-title">{t(titleKey)}</h1>
       <p>{t(bodyKey)}</p>
-      <div className="auth-links">
-        {session ? (
-          <AppLink to={defaultRouteForRole(session.profile.role)} navigate={navigate} className="btn-link">
-            {t('returnWorkspace')}
-          </AppLink>
-        ) : (
-          <AppLink to="/" navigate={navigate} className="btn-link">
-            {t('backHome')}
-          </AppLink>
-        )}
-      </div>
+      {session ? (
+        <AppLink to={defaultRouteForRole(session.profile.role)} navigate={navigate} className="btn-link">
+          {t('returnWorkspace')}
+        </AppLink>
+      ) : (
+        <AppLink to="/" navigate={navigate} className="btn-link">
+          {t('backHome')}
+        </AppLink>
+      )}
     </section>
   )
 }
 
 function Shell() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const { session, ready, signOut } = useAuth()
   const [path, navigate] = usePathname()
 
@@ -55,6 +52,9 @@ function Shell() {
   const isOfficerRoute = path === '/officer' || path.startsWith('/officer/')
   const isAdminRoute = path === '/admin' || path.startsWith('/admin/')
   const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute
+  const isPublicLanding = path === '/'
+  const isAuthRoute =
+    path === '/sign-in' || path === '/sign-up' || path === '/forgot-password' || path === '/reset-password'
 
   useEffect(() => {
     if (!ready) return
@@ -70,9 +70,9 @@ function Shell() {
   }
 
   function renderMain() {
-    if (path === '/') return <PublicLanding navigate={navigate} />
-    if (path === '/sign-in') return <SignInPage navigate={navigate} />
-    if (path === '/sign-up') return <SignUpPage navigate={navigate} />
+    if (isPublicLanding) return <PublicLanding navigate={navigate} />
+    if (path === '/sign-in') return <UnifiedAuthPage mode="signIn" navigate={navigate} />
+    if (path === '/sign-up') return <UnifiedAuthPage mode="signUp" navigate={navigate} />
     if (path === '/forgot-password') return <ForgotPasswordPage navigate={navigate} />
     if (path === '/reset-password') return <ResetPasswordPage navigate={navigate} />
 
@@ -102,11 +102,10 @@ function Shell() {
 
   return (
     <div className={showCitizenNav ? 'has-bottom-nav' : undefined}>
-      <header>
-        <div className="wrap flex items-center justify-between gap-3">
-          <AppLink to={session ? defaultRouteForRole(session.profile.role) : '/'} navigate={navigate} className="brand flex items-center gap-2">
-            <img src="/mark.svg" alt="" width="34" height="34" />
-            Nivaran OS
+      <header className="site-header">
+        <div className="wrap header-inner">
+          <AppLink to={session ? defaultRouteForRole(session.profile.role) : '/'} navigate={navigate} className="brand">
+            <BrandMark />
           </AppLink>
 
           {showCitizenNav && (
@@ -118,24 +117,29 @@ function Shell() {
           )}
 
           <div className="header-actions">
-            <label className="picker">
-              <Globe2 size={18} aria-hidden />
-              <select
-                aria-label={t('language')}
-                value={i18n.language}
-                onChange={e => void i18n.changeLanguage(language.parse(e.target.value))}
+            {isPublicLanding && !session && (
+              <div className="header-links">
+                <a href="#guide">{t('navHowItWorks')}</a>
+                <a href="#faq">{t('navFaq')}</a>
+              </div>
+            )}
+            <LocaleMenu />
+            {session ? (
+              <button
+                type="button"
+                className="secondary-btn signout-btn"
+                aria-label={t('signOut')}
+                onClick={() => void handleSignOut()}
               >
-                {language.options.map(code => (
-                  <option key={code} value={code} lang={code}>{labels[code]}</option>
-                ))}
-              </select>
-              <ChevronDown size={16} aria-hidden />
-            </label>
-            {session && (
-              <button type="button" className="secondary-btn signout-btn" onClick={() => void handleSignOut()}>
                 <LogOut size={16} aria-hidden />
-                <span>{t('signOut')}</span>
+                <span className="signout-label">{t('signOut')}</span>
               </button>
+            ) : (
+              isPublicLanding && (
+                <AppLink to="/sign-in" navigate={navigate} className="btn-link">
+                  {t('signIn')}
+                </AppLink>
+              )
             )}
           </div>
         </div>
@@ -143,11 +147,26 @@ function Shell() {
 
       <main className="wrap">{renderMain()}</main>
 
+      {!isAuthRoute && (
+        <footer className="wrap site-footer">
+          <span>{t('footerCopy')}</span>
+        </footer>
+      )}
+
       {showCitizenNav && (
         <nav className="bottom-nav" aria-label={t('navMain')}>
-          <AppLink to="/citizen" navigate={navigate} current={path === '/citizen'}>{t('navHome')}</AppLink>
-          <AppLink to="/citizen/new" navigate={navigate} current={path === '/citizen/new'}>{t('navNew')}</AppLink>
-          <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances'}>{t('navTrack')}</AppLink>
+          <AppLink to="/citizen" navigate={navigate} current={path === '/citizen'}>
+            <Home size={18} aria-hidden />
+            <span>{t('navHome')}</span>
+          </AppLink>
+          <AppLink to="/citizen/new" navigate={navigate} current={path === '/citizen/new'}>
+            <PlusCircle size={18} aria-hidden />
+            <span>{t('navNew')}</span>
+          </AppLink>
+          <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances'}>
+            <ListChecks size={18} aria-hidden />
+            <span>{t('navTrack')}</span>
+          </AppLink>
         </nav>
       )}
     </div>
