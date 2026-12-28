@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, ChevronDown, CircleAlert, Info, RefreshCw } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  Info,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react'
 import type { HealthResponse } from '@nivaran/contracts'
+import { ActionButton } from '../components/ActionButton'
+import { StatePanel } from '../components/StatePanel'
 import { checkHealth } from '../lib/api'
-import { useAuth, defaultRouteForRole } from '../lib/auth'
+import { defaultRouteForRole, useAuth } from '../lib/auth'
 import { AppLink } from '../lib/router'
 
 type Connection = {
@@ -11,7 +20,7 @@ type Connection = {
   requestId?: string | undefined
 }
 
-function ConnectionStatus() {
+function ConnectionRecovery() {
   const { t } = useTranslation()
   const [connection, setConnection] = useState<Connection>({ status: 'pending' })
   const active = useRef<AbortController | null>(null)
@@ -47,83 +56,182 @@ function ConnectionStatus() {
   }, [refresh])
 
   const { status, requestId } = connection
-  const pending = status === 'pending'
-  const connected = status === 'live' || status === 'ready'
-  const Icon = connected ? CheckCircle2 : pending ? RefreshCw : CircleAlert
+  if (status === 'live' || status === 'ready' || status === 'pending') {
+    return null
+  }
 
   return (
-    <section className="connection" aria-labelledby="connection-label">
-      <div>
-        <h2 className="font-semibold" id="connection-label">{t('connection')}</h2>
-        <div role="status" className="result" data-state={status}>
-          <Icon aria-hidden size={18} />
-          <span>{t(status)}</span>
-        </div>
-        {requestId && <small>{t('reference')} · {requestId}</small>}
+    <div className="connection-recovery">
+      <StatePanel
+        tone="warn"
+        message={t(status)}
+        requestId={requestId}
+        referenceLabel={t('reference')}
+        action={
+          <ActionButton
+            variant="secondary"
+            onClick={() => void refresh()}
+            disabled={status === 'offline'}
+          >
+            <RefreshCw size={16} aria-hidden />
+            {t('retry')}
+          </ActionButton>
+        }
+      />
+    </div>
+  )
+}
+
+function ExampleWalkthrough() {
+  const { t } = useTranslation()
+  const [stepIndex, setStepIndex] = useState(0)
+  const steps = [
+    { label: t('exampleStep1Label'), text: t('exampleStep1Text') },
+    { label: t('exampleStep2Label'), text: t('exampleStep2Text') },
+    { label: t('exampleStep3Label'), text: t('exampleStep3Text') },
+  ] as const
+  const active = steps[stepIndex] ?? steps[0]
+
+  return (
+    <div className="stage" aria-label={t('exampleBadge')}>
+      <div className="stage-bar">
+        <span className="stage-badge">{t('exampleBadge')}</span>
+        <span>{t('exampleLocation')}</span>
       </div>
-      <button type="button" onClick={refresh} disabled={pending || status === 'offline'}>
-        <RefreshCw size={16} aria-hidden />
-        {t('retry')}
-      </button>
-    </section>
+      <img src="/nivaran.webp" alt="" width="88" height="88" className="stage-mark" />
+      <div className="stage-case">
+        <h2>{t('exampleTitle')}</h2>
+        <div className="stage-steps" aria-hidden="true">
+          {steps.map((s, idx) => (
+            <i key={s.label} className={idx <= stepIndex ? 'on' : undefined} />
+          ))}
+        </div>
+        <div aria-live="polite">
+          <strong className="tabular">{active.label}</strong>
+          <p>{active.text}</p>
+        </div>
+      </div>
+      <div className="stage-bar stage-controls">
+        <button
+          type="button"
+          className="stage-btn"
+          disabled={stepIndex === 0}
+          onClick={() => setStepIndex(i => Math.max(0, i - 1))}
+        >
+          <ArrowLeft size={16} aria-hidden />
+          {t('exampleBack')}
+        </button>
+        <button
+          type="button"
+          className="stage-btn"
+          onClick={() => setStepIndex(i => (i + 1) % steps.length)}
+        >
+          {stepIndex === steps.length - 1 ? (
+            <>
+              <RotateCcw size={16} aria-hidden />
+              {t('exampleReplay')}
+            </>
+          ) : (
+            <>
+              {t('exampleNext')}
+              <ArrowRight size={16} aria-hidden />
+            </>
+          )}
+        </button>
+      </div>
+    </div>
   )
 }
 
 export function PublicLanding({ navigate }: { navigate: (to: string) => void }) {
   const { t } = useTranslation()
   const { session } = useAuth()
+  const reportTarget = session?.profile.role === 'citizen' ? '/citizen/new' : session ? defaultRouteForRole(session.profile.role) : '/citizen/new'
+  const trackTarget = session?.profile.role === 'citizen' ? '/citizen/grievances' : session ? defaultRouteForRole(session.profile.role) : '/citizen/grievances'
 
   return (
     <>
-      <section className="intro">
+      <ConnectionRecovery />
+
+      <section className="hero" aria-labelledby="hero-title">
         <div>
-          <h1>{t('title')}</h1>
-          <p>{t('intro')}</p>
-          <div className="intro-actions">
+          <p className="hero-kicker">{t('kicker')}</p>
+          <h1 id="hero-title">
+            {t('title')}
+            <span>{t('titleAccent')}</span>
+          </h1>
+          <p className="hero-lead">{t('intro')}</p>
+          <div className="hero-actions">
             {session ? (
-              <AppLink to={defaultRouteForRole(session.profile.role)} navigate={navigate} className="btn-link">
+              <AppLink to={defaultRouteForRole(session.profile.role)} navigate={navigate} className="btn-link white-cta">
                 {t('goToPortal')}
+                <ArrowRight size={17} aria-hidden />
               </AppLink>
             ) : (
               <>
-                <AppLink to="/sign-in" navigate={navigate} className="btn-link">
-                  {t('signIn')}
+                <AppLink to={reportTarget} navigate={navigate} className="btn-link white-cta">
+                  {t('reportCta')}
+                  <ArrowRight size={17} aria-hidden />
                 </AppLink>
-                <AppLink to="/sign-up" navigate={navigate} className="btn-link secondary">
-                  {t('signUp')}
+                <AppLink to={trackTarget} navigate={navigate} className="btn-link ghost-cta">
+                  {t('trackCta')}
                 </AppLink>
               </>
             )}
           </div>
         </div>
-        <img src="/neighborhood.svg" alt="" width="376" height="180" />
+        <ExampleWalkthrough />
       </section>
-      <div className="columns">
-        <section aria-labelledby="guide">
-          <h2 id="guide">{t('guide')}</h2>
-          <div className="guide">
-            {(['submit', 'review', 'resolve'] as const).map((key, index) => (
-              <details key={key} open={index === 0}>
-                <summary>
-                  {t(key)}
-                  <ChevronDown aria-hidden size={20} />
-                </summary>
-                <p>{t(`${key}Info`)}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-        <aside>
-          <div className="notice">
-            <h2 className="flex items-center gap-2">
-              <Info size={20} aria-hidden />
-              {t('notice')}
-            </h2>
-            <p>{t('privacy')}</p>
-          </div>
-          <ConnectionStatus />
-        </aside>
-      </div>
+
+      <section className="guide-section" id="guide" aria-labelledby="guide-heading">
+        <h2 id="guide-heading">{t('guide')}</h2>
+        <div className="guide-grid">
+          {([
+            ['01', 'submit'],
+            ['02', 'review'],
+            ['03', 'resolve'],
+          ] as const).map(([num, key]) => (
+            <article key={key}>
+              <h3>
+                <span className="guide-num tabular">{num}</span>
+                {t(key)}
+              </h3>
+              <p>{t(`${key}Info`)}</p>
+            </article>
+          ))}
+        </div>
+
+        <div className="faq-columns">
+          <section id="faq" aria-labelledby="faq-heading">
+            <h2 id="faq-heading">{t('faqHeading')}</h2>
+            <div className="faq-list">
+              {([
+                ['faqVoiceQ', 'faqVoiceA'],
+                ['faqGovQ', 'faqGovA'],
+                ['faqPrivacyQ', 'faqPrivacyA'],
+              ] as const).map(([q, a], index) => (
+                <details key={q} open={index === 0}>
+                  <summary>
+                    {t(q)}
+                    <ChevronDown size={18} aria-hidden />
+                  </summary>
+                  <p>{t(a)}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+
+          <aside className="info-rail" aria-label={t('notice')}>
+            <div className="notice-box">
+              <h3>
+                <Info size={18} aria-hidden />
+                {t('notice')}
+              </h3>
+              <p>{t('privacy')}</p>
+            </div>
+          </aside>
+        </div>
+      </section>
     </>
   )
 }

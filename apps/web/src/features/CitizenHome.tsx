@@ -1,10 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  ArrowRight,
+  Clock,
+  FileText,
+  Inbox,
+  Mic,
+  PenLine,
+  Plus,
+  Search,
+} from 'lucide-react'
 import { status as statusEnum, type Grievance } from '@nivaran/contracts'
-import { CasePanel } from '../components/CasePanel'
+import { ActionButton } from '../components/ActionButton'
+import { CaseRow } from '../components/CaseRow'
+import { EmptyState } from '../components/EmptyState'
+import { Field } from '../components/Field'
+import { LoadingState } from '../components/LoadingState'
+import { SectionHeader } from '../components/SectionHeader'
+import { StatePanel } from '../components/StatePanel'
+import { toneForGrievanceStatus } from '../components/StatusLabel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { AppLink } from '../lib/router'
+import type { LocaleKey } from '../lib/locale'
+import { AppLink, replaceQueryParam, useLocationSearch } from '../lib/router'
+
+function parseStatusParam(locationSearch: string): string {
+  const param = new URLSearchParams(locationSearch).get('status')
+  return param && statusEnum.safeParse(param).success ? param : ''
+}
 
 export function CitizenCasesView({
   mode,
@@ -15,143 +38,323 @@ export function CitizenCasesView({
 }) {
   const { t, i18n } = useTranslation()
   const { accessToken, clearAuth } = useAuth()
+  const locationSearch = useLocationSearch()
   const [cases, setCases] = useState<Grievance[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<{ key: LocaleKey; requestId?: string | undefined; isAppend?: boolean } | null>(null)
+  const [departments, setDepartments] = useState<Map<string, string>>(() => new Map())
+
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState(() => (mode === 'list' ? parseStatusParam(locationSearch) : ''))
+
   const activeRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (mode !== 'list') {
+      setSearch('')
+      setDebouncedSearch('')
+      setStatusFilter('')
+    } else {
+      setStatusFilter(parseStatusParam(locationSearch))
+    }
+  }, [mode, locationSearch])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const loadCases = useCallback(async () => {
+  useEffect(() => {
+    setDepartments(new Map())
     if (!accessToken) return
-    activeRequest.current?.abort()
+    const controller = new AbortController()
+    void callApi({
+      route: 'departments',
+      token: accessToken,
+      input: { limit: 100 },
+      signal: controller.signal,
+    }).then(res => {
+      if (controller.signal.aborted || !res.ok) return
+      const map = new Map<string, string>()
+      for (const d of res.data.data) map.set(d.departmentId, d.departmentName)
+      setDepartments(map)
+    })
+    return () => controller.abort()
+  }, [accessToken])
+
+  const loadPage = useCallback(async (cursor?: string) => {
+    if (!accessToken) return
+    const isAppend = Boolean(cursor)
+    if (!isAppend) {
+      activeRequest.current?.abort()
+      setLoadingMore(false)
+      setCases([])
+      setNextCursor(null)
+    }
     const controller = new AbortController()
     activeRequest.current = controller
-    setLoading(true)
+    if (isAppend) setLoadingMore(true)
+    else setLoading(true)
     setError(null)
+
     const res = await callApi({
       route: 'grievances',
       token: accessToken,
       signal: controller.signal,
       input: {
         limit: mode === 'home' ? 5 : 20,
-        ...(statusFilter ? { status: statusEnum.parse(statusFilter) } : {}),
-        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(cursor ? { cursor } : {}),
+        ...(mode === 'list' && statusFilter ? { status: statusEnum.parse(statusFilter) } : {}),
+        ...(mode === 'list' && debouncedSearch ? { search: debouncedSearch } : {}),
       },
     })
     if (controller.signal.aborted) return
-    setLoading(false)
+    if (isAppend) setLoadingMore(false)
+    else setLoading(false)
+
     if (!res.ok) {
       if (res.code === 'UNAUTHENTICATED') {
         clearAuth(true)
         navigate('/sign-in', true)
         return
       }
-      setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
+      setError({ key: errorKeyForCode(res.code), requestId: res.requestId, isAppend })
       return
     }
-    setCases(res.data.data)
-  }, [accessToken, mode, statusFilter, debouncedSearch, clearAuth, navigate, t])
+    setCases(prev => {
+      if (!isAppend) return res.data.data
+      const seen = new Set(prev.map(item => item.grievanceId))
+      const uniqueNew = res.data.data.filter(item => !seen.has(item.grievanceId))
+      return [...prev, ...uniqueNew]
+    })
+    setNextCursor(res.data.meta.nextCursor)
+  }, [accessToken, mode, statusFilter, debouncedSearch, clearAuth, navigate])
 
   useEffect(() => {
-    void loadCases()
+    void loadPage()
     return () => activeRequest.current?.abort()
-  }, [loadCases])
+  }, [loadPage])
 
-  const hasFilters = Boolean(search.trim() || statusFilter)
+  function updateStatusFilter(nextStatus: string) {
+    setStatusFilter(nextStatus)
+    if (mode !== 'list') return
+    replaceQueryParam('status', nextStatus)
+  }
+
+  function clearFilters() {
+    setSearch('')
+    setDebouncedSearch('')
+    updateStatusFilter('')
+  }
+
+  const dateFormatter = useMemo(() => new Intl.DateTimeFormat(i18n.language), [i18n.language])
+  const hasFilters = mode === 'list' && Boolean(search.trim() || statusFilter)
+  const hasAwaitingConfirmation = mode === 'home' && cases.some(item => item.status === 'RESOLVED')
+
+  function formatMeta(item: Grievance): string {
+    const parts: string[] = []
+    const deptName = item.departmentId ? departments.get(item.departmentId) : undefined
+    if (deptName) parts.push(deptName)
+    parts.push(`${t('submittedOn')} ${dateFormatter.format(new Date(item.submittedAt))}`)
+    if (item.dueAt && item.status !== 'CLOSED') {
+      parts.push(`${t('dueOn')} ${dateFormatter.format(new Date(item.dueAt))}`)
+    }
+    return parts.join(' · ')
+  }
 
   return (
     <div className="citizen-view">
       <div className="view-header">
-        <div>
-          <h1>{mode === 'home' ? t('citizenHomeTitle') : t('trackTitle')}</h1>
-          <p className="demo-banner">{t('privacy')}</p>
-        </div>
-        <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
-          {t('newGrievanceCta')}
-        </AppLink>
+        <h1>{mode === 'home' ? t('citizenHomeTitle') : t('trackTitle')}</h1>
+        {mode === 'list' && (
+          <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
+            <Plus size={16} aria-hidden />
+            <span>{t('newGrievanceCta')}</span>
+          </AppLink>
+        )}
       </div>
+
+      {mode === 'home' && (
+        <section className="quick-report-card" aria-labelledby="quick-report-heading">
+          <div>
+            <h2 id="quick-report-heading">{t('quickReportTitle')}</h2>
+            <p>{t('quickReportHint')}</p>
+          </div>
+          <div className="quick-report-actions">
+            <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
+              <Plus size={16} aria-hidden />
+              <span>{t('newGrievanceCta')}</span>
+            </AppLink>
+            <AppLink to="/citizen/new?input=voice" navigate={navigate} className="btn-link secondary">
+              <Mic size={16} aria-hidden />
+              <span>{t('voiceInputCta')}</span>
+            </AppLink>
+            <AppLink to="/citizen/new?input=text" navigate={navigate} className="btn-link secondary">
+              <PenLine size={16} aria-hidden />
+              <span>{t('textInputCta')}</span>
+            </AppLink>
+          </div>
+        </section>
+      )}
+
+      {!loading && !error && hasAwaitingConfirmation && (
+        <section className="pending-action-card" aria-labelledby="pending-action-heading">
+          <div className="pending-action-copy">
+            <Clock size={18} aria-hidden />
+            <div>
+              <h2 id="pending-action-heading">{t('pendingActionHeading')}</h2>
+              <p>{t('pendingActionBody')}</p>
+            </div>
+          </div>
+          <AppLink
+            to="/citizen/grievances?status=RESOLVED"
+            navigate={navigate}
+            className="btn-link secondary"
+          >
+            <span>{t('viewPendingCta')}</span>
+            <ArrowRight size={16} aria-hidden />
+          </AppLink>
+        </section>
+      )}
 
       {mode === 'list' && (
         <div className="filter-bar">
-          <div className="field">
-            <label htmlFor="case-search">{t('searchLabel')}</label>
-            <input
-              id="case-search"
-              type="search"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="case-status">{t('statusFilterLabel')}</label>
+          <Field htmlFor="case-search" label={t('searchLabel')} className="filter-field-search">
+            <div className="input-with-icon">
+              <Search size={16} aria-hidden />
+              <input
+                id="case-search"
+                type="search"
+                placeholder={t('searchPlaceholder')}
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+            </div>
+          </Field>
+          <Field htmlFor="case-status" label={t('statusFilterLabel')}>
             <select
               id="case-status"
               value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
+              onChange={e => updateStatusFilter(e.target.value)}
             >
               <option value="">{t('allStatuses')}</option>
               {statusEnum.options.map(s => (
                 <option key={s} value={s}>{t(`status_${s}`)}</option>
               ))}
             </select>
+          </Field>
+          <div className="filter-clear-wrap">
+            <ActionButton
+              variant="secondary"
+              disabled={!hasFilters}
+              onClick={clearFilters}
+            >
+              {t('clearFilters')}
+            </ActionButton>
           </div>
         </div>
       )}
 
-      {mode === 'home' && <h2>{t('recentCases')}</h2>}
+      {mode === 'home' && (
+        <SectionHeader
+          title={t('recentCases')}
+          action={
+            cases.length > 0 ? (
+              <AppLink to="/citizen/grievances" navigate={navigate} className="section-link">
+                <span>{t('viewAllCases')}</span>
+                <ArrowRight size={15} aria-hidden />
+              </AppLink>
+            ) : undefined
+          }
+        />
+      )}
 
-      {loading && <p role="status">{t('loadingCases')}</p>}
+      {loading && <LoadingState label={t('loadingCases')} rows={mode === 'home' ? 2 : 3} />}
 
-      {!loading && error && (
-        <div role="alert" className="form-alert">
-          <p>{error.message}</p>
-          {error.requestId && <small>{t('reference')} · {error.requestId}</small>}
-          <button type="button" onClick={() => void loadCases()}>{t('retry')}</button>
-        </div>
+      {!loading && error && cases.length === 0 && (
+        <StatePanel
+          tone="error"
+          message={t(error.key)}
+          requestId={error.requestId}
+          referenceLabel={t('reference')}
+          action={<ActionButton onClick={() => void loadPage()}>{t('retry')}</ActionButton>}
+        />
       )}
 
       {!loading && !error && cases.length === 0 && (
-        <div className="empty-state" role="status">
-          <p>{hasFilters ? t('emptyFiltered') : t('emptyCases')}</p>
-          {hasFilters ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('')
-                setStatusFilter('')
-              }}
-            >
-              {t('clearFilters')}
-            </button>
-          ) : (
-            <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
-              {t('newGrievanceCta')}
-            </AppLink>
-          )}
-        </div>
+        <EmptyState
+          icon={hasFilters ? <Search size={24} /> : <Inbox size={24} />}
+          title={hasFilters ? t('emptyFilteredTitle') : t('emptyCasesTitle')}
+          description={hasFilters ? t('emptyFiltered') : t('emptyCases')}
+          headingLevel={mode === 'list' ? 'h2' : 'h3'}
+          action={
+            hasFilters ? (
+              <ActionButton
+                variant="secondary"
+                onClick={clearFilters}
+              >
+                {t('clearFilters')}
+              </ActionButton>
+            ) : (
+              <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
+                <FileText size={16} aria-hidden />
+                <span>{t('firstReportCta')}</span>
+              </AppLink>
+            )
+          }
+        />
       )}
 
-      {!loading && !error && cases.length > 0 && (
-        <div className="case-list">
-          {cases.map(item => (
-            <CasePanel
-              key={item.grievanceId}
-              reference={`${item.reference} · ${t('submittedOn')} ${new Intl.DateTimeFormat(i18n.language).format(new Date(item.submittedAt))}`}
-              title={item.summary ?? t('noSummaryYet')}
-              status={t(`status_${item.status}`)}
-              details={t('caseDetailsLabel')}
-            >
-              {item.summary ?? t('noSummaryYet')} ({t(`priority_${item.priority}`)})
-            </CasePanel>
-          ))}
-        </div>
+      {!loading && cases.length > 0 && (
+        <>
+          <div className="case-list">
+            {cases.map(item => (
+              <CaseRow
+                key={item.grievanceId}
+                reference={item.reference}
+                title={item.summary ?? t('noSummaryYet')}
+                statusLabel={t(`status_${item.status}`)}
+                statusTone={toneForGrievanceStatus(item.status)}
+                meta={formatMeta(item)}
+                highlight={item.status === 'RESOLVED'}
+                headingLevel={mode === 'list' ? 'h2' : 'h3'}
+                detailsLabel={t('caseDetailsLabel')}
+                detailsContent={`${item.summary ?? t('noSummaryYet')} · ${t(`priority_${item.priority}`)}`}
+              />
+            ))}
+          </div>
+
+          {error && (
+            <div className="load-more-error">
+              <StatePanel
+                tone="error"
+                message={t(error.key)}
+                requestId={error.requestId}
+                referenceLabel={t('reference')}
+                action={
+                  <ActionButton onClick={() => void loadPage(error.isAppend ? (nextCursor ?? undefined) : undefined)}>
+                    {t('retry')}
+                  </ActionButton>
+                }
+              />
+            </div>
+          )}
+
+          {mode === 'list' && nextCursor && (
+            <div className="load-more-wrap">
+              <ActionButton
+                variant="secondary"
+                disabled={loadingMore}
+                onClick={() => void loadPage(nextCursor)}
+              >
+                {loadingMore ? t('loadingMoreCases') : t('loadMoreCases')}
+              </ActionButton>
+            </div>
+          )}
+        </>
       )}
     </div>
   )
