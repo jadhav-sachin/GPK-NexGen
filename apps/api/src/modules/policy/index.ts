@@ -5,6 +5,9 @@ export {
   handleDomainError,
   hashRequestPayload,
   parseQueryObject,
+  redactPhoneNumbers,
+  requestIdOf,
+  sanitizeAuditSummary,
   sendDomainError,
 } from './errors.js'
 export {
@@ -27,8 +30,12 @@ export {
   createInMemoryPolicyRepository,
   createPgPolicyRepository,
   isJurisdictionCompatible,
+  mapCategoryRow,
+  mapDepartmentDetailRow,
+  type CategoryRow,
   type Department,
   type DepartmentDetail,
+  type DepartmentRow,
   type PolicyRepository,
 } from './repository.js'
 export { createPolicyRouter } from './router.js'

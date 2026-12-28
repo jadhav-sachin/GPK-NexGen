@@ -90,7 +90,7 @@ export async function callApi<N extends RouteName>(options: CallOptions<N>): Pro
     body = JSON.stringify(options.input)
   }
 
-  const timeout = AbortSignal.timeout(15000)
+  const timeout = AbortSignal.timeout(30000)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
 
   try {

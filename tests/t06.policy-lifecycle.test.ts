@@ -23,6 +23,8 @@ import {
   DomainError,
   createInMemoryPolicyRepository,
   evaluatePolicyGate,
+  isJurisdictionCompatible,
+  sanitizeAuditSummary,
   type CategoryPolicy,
   type DepartmentDetail,
 } from '../apps/api/src/modules/policy/index.js'
@@ -153,7 +155,7 @@ function setupHarness(adapter?: SimulatedDispatchAdapter) {
     categories: [routinePolicyV1, sensitiveOnlyPolicy, identityOnlyPolicy, manualOnlyPolicy],
     departments: [dept1, dept2],
   })
-  const store = createInMemoryGrievanceStore()
+  const store = createInMemoryGrievanceStore(policies)
   const grievances = createGrievanceService({
     store,
     policies,
@@ -688,7 +690,9 @@ describe('T06 HTTP routes & authorization enforcement', () => {
         }),
       })
       expect(resolveRes.status).toBe(200)
-      expect(grievanceDetail.parse(((await resolveRes.json()) as { data: unknown }).data).status).toBe('RESOLVED')
+      const resolvedDetail = grievanceDetail.parse(((await resolveRes.json()) as { data: unknown }).data)
+      expect(resolvedDetail.status).toBe('RESOLVED')
+      expect(resolvedDetail.resolutionEvidence).toBe('Field team completed repair')
 
       // Citizen A sees notifications and marks one read
       const notifRes = await fetch(`${base}/notifications`, {
@@ -704,6 +708,173 @@ describe('T06 HTTP routes & authorization enforcement', () => {
         body: JSON.stringify({ expectedVersion: notifs[0]!.version, idempotencyKey: randomUUID() }),
       })
       expect(readRes.status).toBe(200)
+    } finally {
+      server.close()
+    }
+  })
+
+  it('FIX02: fixes jurisdiction matching, audit sanitization, idempotent replay after policy flip, and HTTP workOrderId validation', async () => {
+    const sampleDept: DepartmentDetail = {
+      ...dept1,
+      jurisdictionMapping: 'All 16 sample talukas: Nanded; Ardhapur; Mudkhed; Bhokar',
+    }
+    expect(isJurisdictionCompatible(sampleDept, 'Nanded')).toBe(true)
+    expect(isJurisdictionCompatible(sampleDept, 'Near Ardhapur market')).toBe(true)
+    expect(isJurisdictionCompatible(sampleDept, 'Hall')).toBe(false)
+    expect(isJurisdictionCompatible(sampleDept, 'Mall road')).toBe(false)
+    expect(isJurisdictionCompatible(sampleDept, 'a')).toBe(false)
+    expect(isJurisdictionCompatible(sampleDept, 'nagar')).toBe(false)
+    expect(isJurisdictionCompatible(sampleDept, 'Unknown City')).toBe(false)
+    expect(isJurisdictionCompatible({ ...dept1, jurisdictionMapping: 'District-wide' }, 'Any Ward')).toBe(true)
+
+    const sanitized = sanitizeAuditSummary(
+      'Bearer secret.jwt.token email citizen@example.org phone +91 9876543210 alt (020) 25678901 date 2026-12-28 ref GRV-2026-0042 uuid 11111111-1111-4111-8111-111111111111\nnext',
+    )
+    expect(sanitized).not.toContain('secret.jwt.token')
+    expect(sanitized).not.toContain('citizen@example.org')
+    expect(sanitized).not.toContain('9876543210')
+    expect(sanitized).not.toContain('25678901')
+    expect(sanitized).toContain('2026-12-28')
+    expect(sanitized).toContain('GRV-2026-0042')
+    expect(sanitized).toContain('11111111-1111-4111-8111-111111111111')
+    expect(sanitized).not.toContain('\n')
+
+    const leakAdapter: SimulatedDispatchAdapter = {
+      async dispatch() {
+        return { status: 'FAILED', reason: 'secret-token@private.invalid 9876543210' }
+      },
+    }
+    const leakHarness = setupHarness(leakAdapter)
+    const citizen = makeHuman(profilesList[0]!)
+    const admin = makeHuman(profilesList[5]!)
+    const sys = makeSystem('replay_test')
+
+    const created = await leakHarness.grievances.createGrievance(citizen, {
+      idempotencyKey: randomUUID(),
+      description: 'Water valve repair',
+      categoryId: routinePolicyV1.categoryId,
+      broadLocation: 'Haveli',
+    })
+    const assessed = await leakHarness.grievances.assessAndGate(sys, {
+      grievanceId: created.grievanceId,
+      expectedVersion: created.version,
+      idempotencyKey: randomUUID(),
+      categoryId: routinePolicyV1.categoryId,
+      confidence: 0.95,
+      summary: 'Water valve repair',
+    })
+    await leakHarness.grievances.createWorkOrder(sys, assessed.grievanceId, {
+      action: 'RESOLUTION',
+      expectedVersion: assessed.version,
+      idempotencyKey: randomUUID(),
+    })
+    const auditLogs = await leakHarness.grievances.listAuditLogs(admin, { limit: 20 })
+    const failedEntry = auditLogs.items.find(e => e.action === 'work_order.resolution')
+    expect(failedEntry?.decisionSummary).toBe('Simulated RESOLUTION dispatch failed')
+    expect(failedEntry?.decisionSummary).not.toContain('private.invalid')
+
+    // Replay assign/resolve after policy flip returns cached success without forcing HUMAN_REVIEW
+    const { policies, grievances, app } = setupHarness()
+    const c2 = await grievances.createGrievance(citizen, {
+      idempotencyKey: randomUUID(),
+      description: 'Street pipe leak',
+      categoryId: routinePolicyV1.categoryId,
+      broadLocation: 'Haveli',
+    })
+    const a2 = await grievances.assessAndGate(sys, {
+      grievanceId: c2.grievanceId,
+      expectedVersion: c2.version,
+      idempotencyKey: randomUUID(),
+      categoryId: routinePolicyV1.categoryId,
+      confidence: 0.95,
+      summary: 'Street pipe leak',
+    })
+    const assignKey = randomUUID()
+    const assigned = await grievances.assignGrievance(sys, a2.grievanceId, {
+      departmentId: 'DEPT-01',
+      reason: 'Initial automated route',
+      expectedVersion: a2.version,
+      idempotencyKey: assignKey,
+    })
+    // Flip category to sensitive AFTER assignment succeeded
+    policies.upsertCategory({ ...routinePolicyV1, sensitive: true, policyVersion: '9'.repeat(64) })
+    const replayedAssign = await grievances.assignGrievance(sys, a2.grievanceId, {
+      departmentId: 'DEPT-01',
+      reason: 'Initial automated route',
+      expectedVersion: a2.version,
+      idempotencyKey: assignKey,
+    })
+    expect(replayedAssign).toEqual(assigned)
+    const afterReplay = await grievances.getGrievanceDetail(admin, a2.grievanceId)
+    expect(afterReplay.status).toBe('ASSIGNED')
+
+    // Revert policy for HTTP workOrderId receipt test
+    policies.upsertCategory(routinePolicyV1)
+    const server = app.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('No listener')
+      const base = `http://127.0.0.1:${address.port}/api/v1`
+      const tokD1 = makeToken(OFFICER_D1_ID)
+      const tokA = makeToken(CITIZEN_A_ID)
+
+      const routingOrderRes = await fetch(`${base}/grievances/${a2.grievanceId}/work-orders`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokD1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'ROUTING', expectedVersion: assigned.version, idempotencyKey: randomUUID() }),
+      })
+      const routingOrder = workOrder.parse(((await routingOrderRes.json()) as { data: unknown }).data)
+      const badResolve = await fetch(`${base}/grievances/${a2.grievanceId}/resolve`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokD1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          evidence: 'Wrong receipt type',
+          resolution: 'Should fail',
+          workOrderId: routingOrder.workOrderId,
+          expectedVersion: assigned.version,
+          idempotencyKey: randomUUID(),
+        }),
+      })
+      expect(badResolve.status).toBe(409)
+
+      const resOrderRes = await fetch(`${base}/grievances/${a2.grievanceId}/work-orders`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokD1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'RESOLUTION', expectedVersion: assigned.version, idempotencyKey: randomUUID() }),
+      })
+      const resOrder = workOrder.parse(((await resOrderRes.json()) as { data: unknown }).data)
+      const goodResolve = await fetch(`${base}/grievances/${a2.grievanceId}/resolve`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokD1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          evidence: 'Completed work order',
+          resolution: 'Valve replaced',
+          workOrderId: resOrder.workOrderId,
+          expectedVersion: assigned.version,
+          idempotencyKey: randomUUID(),
+        }),
+      })
+      expect(goodResolve.status).toBe(200)
+      const resolvedJson = grievanceDetail.parse(((await goodResolve.json()) as { data: unknown }).data)
+      expect(resolvedJson.receiptId).toBe(resOrder.receipt!.receiptId)
+
+      // Flip policy to sensitive BEFORE citizen confirms -> citizen confirm MUST NOT close
+      policies.upsertCategory({ ...routinePolicyV1, sensitive: true, policyVersion: '8'.repeat(64) })
+      const confirmRes = await fetch(`${base}/grievances/${a2.grievanceId}/feedback`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokA}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ resolutionVersion: 1, decision: 'CONFIRM', idempotencyKey: randomUUID() }),
+      })
+      expect(confirmRes.status).toBe(200)
+      expect(grievanceSchema.parse(((await confirmRes.json()) as { data: unknown }).data).status).toBe('RESOLVED')
+
+      const detailRes = await fetch(`${base}/grievances/${a2.grievanceId}`, {
+        headers: { authorization: `Bearer ${tokA}` },
+      })
+      const detail = grievanceDetail.parse(((await detailRes.json()) as { data: unknown }).data)
+      expect(detail.resolutions).toHaveLength(1)
+      expect(detail.feedback).toHaveLength(1)
     } finally {
       server.close()
     }

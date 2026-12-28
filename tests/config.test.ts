@@ -6,8 +6,15 @@ import { createTracing } from '../apps/api/src/ai/tracing/index.js'
 it('keeps local startup credential-free and external tracing off', () => {
   const config = parseSettings({})
   expect(config.EMBEDDING_DIMENSIONS).toBe(768)
+  expect(config.DATABASE_POOL_MAX).toBe(5)
   expect(createTracing(config)).toBeUndefined()
   expect(createClients(config).gemini).toBeUndefined()
+})
+
+it('accepts valid DATABASE_POOL_MAX bounds', () => {
+  expect(parseSettings({ DATABASE_POOL_MAX: '1' }).DATABASE_POOL_MAX).toBe(1)
+  expect(parseSettings({ DATABASE_POOL_MAX: '5' }).DATABASE_POOL_MAX).toBe(5)
+  expect(parseSettings({ DATABASE_POOL_MAX: '20' }).DATABASE_POOL_MAX).toBe(20)
 })
 
 it('initializes the SDK boundaries offline with synthetic configuration', () => {
@@ -39,6 +46,8 @@ it.each([
   { WEB_ORIGIN: 'private' },
   { PORT: '65536' }, { WEB_ORIGIN: 'https://localhost/path' }, { NODE_ENV: 'production' },
   { DATABASE_URL: 'postgres://user:private@localhost/db?sslmode=disable' },
+  { DATABASE_POOL_MAX: '0' }, { DATABASE_POOL_MAX: '-1' }, { DATABASE_POOL_MAX: '1.5' },
+  { DATABASE_POOL_MAX: '21' }, { DATABASE_POOL_MAX: 'abc' }, { DATABASE_POOL_MAX: ' 5' },
   { SUPABASE_ANON_KEY: 'private' }, { LANGFUSE_SECRET_KEY: 'private' },
   { VITE_GEMINI_API_KEY: 'private' }, { TRACE_EXPORT: 'true' },
   { EMBEDDING_DIMENSIONS: '1536' }, { GEMINI_MODEL: 'unverified' },

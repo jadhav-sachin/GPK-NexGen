@@ -59,7 +59,8 @@ function Shell() {
   useEffect(() => {
     if (!ready) return
     if (isProtected && !session) {
-      navigate('/sign-in', true)
+      const returnTo = encodeURIComponent(window.location.pathname + window.location.search)
+      navigate(`/sign-in?returnTo=${returnTo}`, true)
     }
   }, [ready, isProtected, session, navigate])
 

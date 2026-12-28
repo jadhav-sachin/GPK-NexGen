@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
@@ -10,7 +9,7 @@ import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch
 import { createGrievanceService, createPgGrievanceStore } from '../apps/api/src/modules/grievances/index.js'
 import { createIntakeService, createPgConversationStore } from '../apps/api/src/modules/intake/index.js'
 import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
-import { migrateSources, sourceClient } from '../scripts/import/database.js'
+import { migrateAll, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 
 const maintenanceUrl = process.env.T03_TEST_DATABASE_URL
@@ -32,14 +31,11 @@ async function withMigratedDatabase(run: (pool: Pool) => Promise<void>) {
       const client = sourceClient(url.href)
       await client.connect()
       try {
-        await migrateSources(client)
-        for (const file of [
-          '../supabase/migrations/20261227000200_auth_profiles_and_identity.sql',
-          '../supabase/migrations/20261227000300_grievances_policy_lifecycle.sql',
-          '../supabase/migrations/20261227000400_intake_conversations.sql',
-        ]) {
-          await client.query(await readFile(new URL(file, import.meta.url), 'utf8'))
-        }
+        const firstRun = await migrateAll(client)
+        expect(firstRun.applied.length).toBeGreaterThanOrEqual(4)
+        const secondRun = await migrateAll(client)
+        expect(secondRun.applied).toEqual([])
+        expect(secondRun.skipped).toEqual(firstRun.applied)
         await importPack(client, fileURLToPath(suppliedDirectory))
       } finally {
         await client.end()
@@ -100,6 +96,20 @@ describe.skipIf(!maintenanceUrl)('T05a real PostgreSQL intake & confirm delegati
 
       const postCount = await pool.query<{ count: string }>('SELECT count(*) AS count FROM public.grievances')
       expect(Number(postCount.rows[0]!.count)).toBe(1)
+
+      // Stale draft confirm on a fresh conversation leaves ZERO orphan grievances (single atomic tx).
+      const conv2 = await intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+      await intake.postMessage(caller, conv2.conversationId, {
+        text: 'Leaking pipe near park',
+        source: 'text',
+        expectedVersion: 1,
+        idempotencyKey: randomUUID(),
+      })
+      await expect(
+        intake.confirmDraft(caller, conv2.conversationId, { draftVersion: 1, idempotencyKey: randomUUID() }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' })
+      const finalCount = await pool.query<{ count: string }>('SELECT count(*) AS count FROM public.grievances')
+      expect(Number(finalCount.rows[0]!.count)).toBe(1)
     })
   }, 60000)
 })

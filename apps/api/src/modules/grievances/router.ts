@@ -1,12 +1,8 @@
 import { Router } from 'express'
 import { pathParams, routes } from '@nivaran/contracts'
 import { getPrincipal, requireAuth, requireRole, type AuthService } from '../auth/index.js'
-import { handleDomainError, parseQueryObject, sendDomainError } from '../policy/index.js'
+import { handleDomainError, parseQueryObject, requestIdOf, sendDomainError } from '../policy/index.js'
 import { makeHumanCaller, type GrievanceService } from './service.js'
-
-function requestIdOf(res: { locals: Record<string, unknown> }): string {
-  return typeof res.locals.requestId === 'string' ? res.locals.requestId : '00000000-0000-4000-8000-000000000000'
-}
 
 export function createGrievancesRouter(
   auth: Pick<AuthService, 'authenticatePrincipal'>,
@@ -127,6 +123,7 @@ export function createGrievancesRouter(
       const updated = await service.resolveGrievance(caller, params.data.id, {
         evidence: body.data.evidence,
         resolution: body.data.resolution,
+        ...(body.data.workOrderId !== undefined ? { workOrderId: body.data.workOrderId } : {}),
         expectedVersion: body.data.expectedVersion,
         idempotencyKey: body.data.idempotencyKey,
       })

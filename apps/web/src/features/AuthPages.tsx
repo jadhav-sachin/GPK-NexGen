@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { language, routes, type Language } from '@nivaran/contracts'
 import { callApi, errorKeyForCode } from '../lib/api'
-import { defaultRouteForRole, useAuth } from '../lib/auth'
+import { defaultRouteForRole, sanitizeReturnTo, useAuth } from '../lib/auth'
 import { labels } from '../lib/locale'
 import { AppLink } from '../lib/router'
 
@@ -42,7 +42,8 @@ export function SignInPage({ navigate }: { navigate: (to: string, replace?: bool
       return
     }
     setAuth(res.data.data.session, res.data.data.accessToken)
-    navigate(defaultRouteForRole(res.data.data.session.profile.role), true)
+    const returnTo = new URLSearchParams(window.location.search).get('returnTo')
+    navigate(sanitizeReturnTo(returnTo, res.data.data.session.profile.role), true)
   }
 
   return (

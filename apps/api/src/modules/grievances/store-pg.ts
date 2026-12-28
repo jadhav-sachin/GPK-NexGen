@@ -1,5 +1,14 @@
 import type { Pool, PoolClient } from 'pg'
-import { encodeTimeCursor, type PolicySnapshot, type ReviewReason } from '../policy/index.js'
+import {
+  encodeTimeCursor,
+  mapCategoryRow,
+  mapDepartmentDetailRow,
+  sanitizeAuditSummary,
+  type CategoryRow,
+  type DepartmentRow,
+  type PolicySnapshot,
+  type ReviewReason,
+} from '../policy/index.js'
 import type {
   AuditEventDto,
   AuditListFilters,
@@ -44,6 +53,8 @@ type GrievanceRow = {
   reopened_at: Date | string | null
   current_resolution_version: number | null
   resolution_text?: string | null
+  resolution_evidence?: string | null
+  receipt_id?: string | null
   version: number
   submitted_at: Date | string
   updated_at: Date | string
@@ -83,6 +94,8 @@ function mapGrievance(row: GrievanceRow, includeIdentity: boolean): StoredGrieva
     reopenedAt: isoOrNull(row.reopened_at),
     currentResolutionVersion: row.current_resolution_version,
     resolutionText: row.resolution_text ?? null,
+    resolutionEvidence: row.resolution_evidence ?? null,
+    receiptId: row.receipt_id ?? null,
     version: row.version,
     submittedAt: iso(row.submitted_at),
     updatedAt: iso(row.updated_at),
@@ -156,73 +169,102 @@ function mapNotification(row: {
 }
 
 const GRIEVANCE_SELECT = `
-  SELECT g.*, r.resolution_text
+  SELECT g.*, r.resolution_text, r.evidence AS resolution_evidence, r.receipt_id
   FROM public.grievances g
   LEFT JOIN public.grievance_resolutions r
     ON r.grievance_id = g.grievance_id
    AND r.resolution_version = g.current_resolution_version`
 
-export function createPgGrievanceStore(pool: Pool): GrievanceStore {
-  function buildTx(client: PoolClient): GrievanceTx {
-    return {
-      async getIdempotency(scope, callerId, key) {
-        const res = await client.query<{
-          scope: string
-          caller_id: string
-          idempotency_key: string
-          request_hash: string
-          status_code: number
-          response_body: unknown
-        }>(
-          `SELECT scope, caller_id, idempotency_key, request_hash, status_code, response_body
-           FROM public.operation_idempotency
-           WHERE scope = $1 AND caller_id = $2 AND idempotency_key = $3`,
-          [scope, callerId, key],
-        )
-        const row = res.rows[0]
-        if (!row) return null
-        const record: IdempotencyRecord = {
-          scope: row.scope,
-          callerId: row.caller_id,
-          idempotencyKey: row.idempotency_key,
-          requestHash: row.request_hash,
-          statusCode: row.status_code,
-          responseBody: row.response_body,
-        }
-        return record
-      },
+export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
+  return {
+    async getIdempotency(scope, callerId, key) {
+      const res = await client.query<{
+        scope: string
+        caller_id: string
+        idempotency_key: string
+        request_hash: string
+        status_code: number
+        response_body: unknown
+      }>(
+        `SELECT scope, caller_id, idempotency_key, request_hash, status_code, response_body
+         FROM public.operation_idempotency
+         WHERE scope = $1 AND caller_id = $2 AND idempotency_key = $3`,
+        [scope, callerId, key],
+      )
+      const row = res.rows[0]
+      if (!row) return null
+      const record: IdempotencyRecord = {
+        scope: row.scope,
+        callerId: row.caller_id,
+        idempotencyKey: row.idempotency_key,
+        requestHash: row.request_hash,
+        statusCode: row.status_code,
+        responseBody: row.response_body,
+      }
+      return record
+    },
 
-      async saveIdempotency(record) {
-        await client.query(
-          `INSERT INTO public.operation_idempotency
-             (scope, caller_id, idempotency_key, request_hash, status_code, response_body)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-           ON CONFLICT (scope, caller_id, idempotency_key) DO NOTHING`,
-          [
-            record.scope,
-            record.callerId,
-            record.idempotencyKey,
-            record.requestHash,
-            record.statusCode,
-            JSON.stringify(record.responseBody),
-          ],
-        )
-      },
+    async saveIdempotency(record) {
+      await client.query(
+        `INSERT INTO public.operation_idempotency
+           (scope, caller_id, idempotency_key, request_hash, status_code, response_body)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+         ON CONFLICT (scope, caller_id, idempotency_key) DO NOTHING`,
+        [
+          record.scope,
+          record.callerId,
+          record.idempotencyKey,
+          record.requestHash,
+          record.statusCode,
+          JSON.stringify(record.responseBody),
+        ],
+      )
+    },
 
-      async getGrievanceForUpdate(grievanceId) {
-        const res = await client.query<GrievanceRow>(
-          `SELECT g.*,
-                  (SELECT r.resolution_text FROM public.grievance_resolutions r
-                   WHERE r.grievance_id = g.grievance_id
-                     AND r.resolution_version = g.current_resolution_version) AS resolution_text
-           FROM public.grievances g
-           WHERE g.grievance_id = $1
-           FOR UPDATE`,
-          [grievanceId],
-        )
-        const row = res.rows[0]
-        return row ? mapGrievance(row, false) : null
-      },
+    async getCategoryById(categoryId) {
+      const rows = await client.query<CategoryRow>(
+        `SELECT category_id, category, subcategory, responsible_department_id,
+                default_assignee, sla_days, default_priority, sensitive,
+                identity_hiding, auto_resolution_allowed, policy_note, policy_version
+         FROM nivaran_source.categories
+         WHERE category_id = $1
+         FOR SHARE`,
+        [categoryId],
+      )
+      const row = rows.rows[0]
+      return row ? mapCategoryRow(row) : null
+    },
+
+    async getDepartmentById(departmentId) {
+      const rows = await client.query<DepartmentRow>(
+        `SELECT department_id, department_name, service_scope, jurisdiction_type,
+                jurisdiction_mapping, contact_channel, mock_webhook_id, is_real_contact
+         FROM nivaran_source.departments
+         WHERE department_id = $1
+         FOR SHARE`,
+        [departmentId],
+      )
+      const row = rows.rows[0]
+      return row ? mapDepartmentDetailRow(row) : null
+    },
+
+    async getGrievanceForUpdate(grievanceId) {
+      const res = await client.query<GrievanceRow>(
+        `SELECT g.*,
+                r.resolution_text,
+                r.evidence AS resolution_evidence,
+                r.receipt_id
+         FROM public.grievances g
+         LEFT JOIN public.grievance_resolutions r
+           ON r.grievance_id = g.grievance_id
+          AND r.resolution_version = g.current_resolution_version
+         WHERE g.grievance_id = $1
+         FOR UPDATE OF g`,
+        [grievanceId],
+      )
+      const row = res.rows[0]
+      return row ? mapGrievance(row, false) : null
+    },
 
       async insertGrievance(record: CreateGrievanceRecord) {
         const res = await client.query<GrievanceRow>(
@@ -666,7 +708,7 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
             entry.confidence,
             entry.policyVersion,
             entry.reason,
-            entry.decisionSummary,
+            sanitizeAuditSummary(entry.decisionSummary),
             entry.outcome,
             entry.at,
           ],
@@ -675,12 +717,13 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
     }
   }
 
+export function createPgGrievanceStore(pool: Pool): GrievanceStore {
   return {
     async withTransaction<T>(fn: (tx: GrievanceTx) => Promise<T>): Promise<T> {
       const client = await pool.connect()
       try {
         await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
-        const result = await fn(buildTx(client))
+        const result = await fn(createPgGrievanceTx(client))
         await client.query('COMMIT')
         return result
       } catch (error) {
@@ -693,7 +736,8 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
 
     async getGrievance(grievanceId, includeIdentity) {
       const sql = includeIdentity
-        ? `SELECT g.*, r.resolution_text, i.contact_name, i.contact_channel, i.exact_location
+        ? `SELECT g.*, r.resolution_text, r.evidence AS resolution_evidence, r.receipt_id,
+                  i.contact_name, i.contact_channel, i.exact_location
            FROM public.grievances g
            LEFT JOIN public.grievance_resolutions r
              ON r.grievance_id = g.grievance_id
@@ -728,9 +772,10 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
       if (filters.priority) where.push(`g.priority = ${push(filters.priority)}`)
       if (filters.filterDepartmentId) where.push(`g.department_id = ${push(filters.filterDepartmentId)}`)
       if (filters.search) {
-        const pattern = `%${filters.search}%`
+        const escaped = filters.search.replace(/[\\%_]/g, '\\$&')
+        const pattern = `%${escaped}%`
         const p = push(pattern)
-        where.push(`(g.reference ILIKE ${p} OR COALESCE(g.summary, '') ILIKE ${p})`)
+        where.push(`(g.reference ILIKE ${p} ESCAPE '\\' OR COALESCE(g.summary, '') ILIKE ${p} ESCAPE '\\')`)
       }
       if (filters.cursor) {
         const pAt = push(filters.cursor.at)
@@ -784,6 +829,70 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
       }))
       const last = items[items.length - 1]
       return { items, nextCursor: hasMore && last ? encodeTimeCursor(last.at, last.eventId) : null }
+    },
+
+    async listResolutions(grievanceId) {
+      const res = await pool.query<{
+        grievance_id: string
+        resolution_version: number
+        actor_kind: 'system' | 'human'
+        actor_id: string
+        work_order_id: string | null
+        receipt_id: string | null
+        evidence: string
+        resolution_text: string
+        policy_version: string
+        created_at: Date | string
+      }>(
+        `SELECT grievance_id, resolution_version, actor_kind, actor_id, work_order_id,
+                receipt_id, evidence, resolution_text, policy_version, created_at
+         FROM public.grievance_resolutions
+         WHERE grievance_id = $1
+         ORDER BY resolution_version DESC`,
+        [grievanceId],
+      )
+      return res.rows.map(r => ({
+        grievanceId: r.grievance_id,
+        resolutionVersion: r.resolution_version,
+        actorKind: r.actor_kind,
+        actorId: r.actor_id,
+        workOrderId: r.work_order_id,
+        receiptId: r.receipt_id,
+        evidence: r.evidence,
+        resolutionText: r.resolution_text,
+        policyVersion: r.policy_version,
+        createdAt: iso(r.created_at),
+      }))
+    },
+
+    async listFeedback(grievanceId) {
+      const res = await pool.query<{
+        feedback_id: string
+        grievance_id: string
+        citizen_id: string
+        resolution_version: number
+        decision: 'CONFIRM' | 'DISPUTE'
+        comment: string | null
+        idempotency_key: string
+        created_at: Date | string
+      }>(
+        `SELECT feedback_id, grievance_id, citizen_id, resolution_version,
+                decision, comment, idempotency_key, created_at
+         FROM public.feedback
+         WHERE grievance_id = $1
+         ORDER BY created_at ASC, feedback_id ASC`,
+        [grievanceId],
+      )
+      return res.rows.map(r => ({
+        feedbackId: r.feedback_id,
+        grievanceId: r.grievance_id,
+        citizenId: r.citizen_id,
+        resolutionVersion: r.resolution_version,
+        decision: r.decision,
+        comment: r.comment,
+        idempotencyKey: r.idempotency_key,
+        createdAt: iso(r.created_at),
+      }))
     },
 
     async listReviews(filters: ReviewListFilters) {
@@ -918,9 +1027,11 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
         policy_version: string | null
         reason: ReviewReason | null
         outcome: AuditEventDto['outcome']
+        decision_summary: string
       }>(
         `SELECT a.event_id, a.request_id, a.run_id, a.target_id, a.created_at, a.actor,
-                a.action, a.model, a.tool, a.confidence, a.policy_version, a.reason, a.outcome
+                a.action, a.model, a.tool, a.confidence, a.policy_version, a.reason,
+                a.outcome, a.decision_summary
          FROM public.audit_logs a
          ${joinSql}
          ${whereSql}
@@ -943,6 +1054,7 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
         policyVersion: r.policy_version,
         reason: r.reason,
         outcome: r.outcome,
+        decisionSummary: sanitizeAuditSummary(r.decision_summary),
       }))
       const last = items[items.length - 1]
       return { items, nextCursor: hasMore && last ? encodeTimeCursor(last.at, last.eventId) : null }

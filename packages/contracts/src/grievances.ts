@@ -11,9 +11,29 @@ export const grievance = z.strictObject({
   departmentId: sourceId.nullable(), summary: text.nullable(), submittedAt: timestamp,
   dueAt: timestamp.nullable(), version,
 })
+export const resolutionRecord = z.strictObject({
+  resolutionVersion: version,
+  actorKind: z.enum(['system', 'human']),
+  receiptId: id.nullable(),
+  evidence: text,
+  resolution: text,
+  policyVersion: sourceId,
+  createdAt: timestamp,
+})
+export const feedbackRecord = z.strictObject({
+  feedbackId: id,
+  resolutionVersion: version,
+  decision: z.enum(['CONFIRM', 'DISPUTE']),
+  comment: text.nullable(),
+  createdAt: timestamp,
+})
 export const grievanceDetail = grievance.extend({
   description: text, location: text.nullable(), assignee: text.nullable(),
   resolutionVersion: version.nullable(), resolution: text.nullable(),
+  resolutionEvidence: text.nullable().optional(),
+  receiptId: id.nullable().optional(),
+  resolutions: z.array(resolutionRecord).optional(),
+  feedback: z.array(feedbackRecord).optional(),
 })
 export const grievanceEvent = z.strictObject({
   eventId: id, grievanceId: id, previous: status.nullable(), status, at: timestamp,
@@ -27,7 +47,7 @@ export const reviewDecision = mutation.extend({
   decision: z.enum(['APPROVE', 'REJECT_RECOMMENDATION']), reason: text,
 })
 export const assignment = mutation.extend({ departmentId: sourceId, assignee: text.optional(), reason: text })
-export const resolution = mutation.extend({ evidence: text, resolution: text })
+export const resolution = mutation.extend({ evidence: text, resolution: text, workOrderId: id.optional() })
 export const closure = mutation.extend({ reason: text })
 export type Grievance = z.infer<typeof grievance>
 export type Feedback = z.infer<typeof feedback>

@@ -11,11 +11,15 @@ export function usePathname(): [string, (to: string, replace?: boolean) => void]
 
   const navigate = useCallback((to: string, replace = false) => {
     const url = new URL(to, window.location.origin)
-    if (url.pathname === window.location.pathname && url.search === window.location.search) return
+    if (
+      url.pathname === window.location.pathname &&
+      url.search === window.location.search &&
+      url.hash === window.location.hash
+    ) return
     if (replace) {
-      window.history.replaceState(null, '', url.pathname + url.search)
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash)
     } else {
-      window.history.pushState(null, '', url.pathname + url.search)
+      window.history.pushState(null, '', url.pathname + url.search + url.hash)
     }
     setPath(url.pathname)
     window.scrollTo(0, 0)

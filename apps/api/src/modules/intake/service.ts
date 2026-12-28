@@ -4,6 +4,7 @@ import {
   EMPTY_DRAFT,
   computeMissingFields,
   localizedDraftReply,
+  type ExtractFallbackReason,
   type IntakeDraft,
   type IntakeExtractor,
 } from '../../ai/intake/index.js'
@@ -12,8 +13,17 @@ import { DomainError, hashRequestPayload, type PolicyRepository } from '../polic
 import type { ConversationStore } from './store.js'
 
 type ConversationDto = RouteResponse<'conversations'>['data']
+type ConversationStateDto = RouteResponse<'conversation'>['data']
 type DraftReplyDto = RouteResponse<'messages'>['data']
 type SubmissionDto = RouteResponse<'confirm'>['data']
+
+export type ExtractorFallbackEvent = {
+  readonly requestId: string
+  readonly conversationId: string
+  readonly reason: ExtractFallbackReason
+}
+
+const MAX_CATEGORY_PAGES = 5
 
 function assertCitizenOwner(caller: HumanCaller, citizenId?: string): string {
   if (caller.principal.profile.role !== 'citizen') {
@@ -31,10 +41,23 @@ export function createIntakeService(deps: {
   policies: PolicyRepository
   grievances: GrievanceService
   extractor: IntakeExtractor
+  onExtractorFallback?: (event: ExtractorFallbackEvent) => void
   now?: () => Date
 }) {
-  const { store, policies, grievances, extractor } = deps
+  const { store, policies, grievances, extractor, onExtractorFallback } = deps
   const now = deps.now ?? (() => new Date())
+
+  async function listAllCategories() {
+    const items = []
+    let cursor: string | undefined
+    for (let page = 0; page < MAX_CATEGORY_PAGES; page++) {
+      const res = await policies.listCategories({ cursor, limit: 100 })
+      items.push(...res.items)
+      if (!res.nextCursor) break
+      cursor = res.nextCursor
+    }
+    return items
+  }
 
   return {
     async startConversation(
@@ -78,6 +101,42 @@ export function createIntakeService(deps: {
       })
     },
 
+    async getConversation(
+      caller: HumanCaller,
+      conversationId: string,
+    ): Promise<ConversationStateDto> {
+      assertCitizenOwner(caller)
+      const record = await store.getConversation(conversationId)
+      if (!record) throw new DomainError('NOT_FOUND', 'Conversation not found')
+      assertCitizenOwner(caller, record.citizenId)
+      const messages = await store.listMessages(conversationId)
+      let submission: SubmissionDto | null = null
+      if (record.status === 'CONFIRMED' && record.grievanceId && record.runId) {
+        const reference = store.getGrievanceReference
+          ? await store.getGrievanceReference(record.grievanceId)
+          : (await grievances.getGrievanceDetail(caller, record.grievanceId)).reference
+        if (reference) {
+          submission = { grievanceId: record.grievanceId, reference, runId: record.runId }
+        }
+      }
+      return {
+        conversationId: record.conversationId,
+        language: record.language,
+        status: record.status,
+        draft: record.draft,
+        draftVersion: record.draftVersion,
+        missingFields: computeMissingFields(record.draft),
+        messages: messages.slice(-200).map(m => ({
+          messageId: m.messageId,
+          role: m.role,
+          source: m.source,
+          content: m.content,
+          createdAt: m.createdAt,
+        })),
+        submission,
+      }
+    },
+
     async postMessage(
       caller: HumanCaller,
       conversationId: string,
@@ -89,6 +148,19 @@ export function createIntakeService(deps: {
       },
     ): Promise<DraftReplyDto> {
       const citizenId = assertCitizenOwner(caller)
+      const requestHash = hashRequestPayload(input)
+
+      // Check idempotency BEFORE calling the external model provider to avoid duplicate quota spend.
+      const replay = await store.withTransaction(async tx => {
+        const existingIdem = await tx.getIdempotency(`conversation_msg:${conversationId}`, citizenId, input.idempotencyKey)
+        if (!existingIdem) return null
+        if (existingIdem.requestHash !== requestHash) {
+          throw new DomainError('CONFLICT', 'Idempotency key reused with different payload')
+        }
+        return existingIdem.responseBody as DraftReplyDto
+      })
+      if (replay) return replay
+
       const precheck = await store.getConversation(conversationId)
       if (!precheck) throw new DomainError('NOT_FOUND', 'Conversation not found')
       assertCitizenOwner(caller, precheck.citizenId)
@@ -100,14 +172,20 @@ export function createIntakeService(deps: {
       }
 
       // Call extractor OUTSIDE any open DB transaction.
-      const { items: categories } = await policies.listCategories({ limit: 100 })
+      const categories = await listAllCategories()
       const extracted = await extractor.extract({
         language: precheck.language,
         message: input.text,
         currentDraft: precheck.draft,
         categories,
       })
-      const requestHash = hashRequestPayload(input)
+      if (extracted.malformedFallback) {
+        onExtractorFallback?.({
+          requestId: caller.requestId,
+          conversationId,
+          reason: extracted.fallbackReason ?? 'malformed_output',
+        })
+      }
 
       return store.withTransaction(async tx => {
         const existingIdem = await tx.getIdempotency(`conversation_msg:${conversationId}`, citizenId, input.idempotencyKey)
@@ -177,13 +255,13 @@ export function createIntakeService(deps: {
       },
     ): Promise<DraftReplyDto> {
       const citizenId = assertCitizenOwner(caller)
-      const validCategory = input.draft.categoryId
-        ? await policies.getCategoryById(input.draft.categoryId)
-        : null
-      const sanitizedDraft: IntakeDraft = {
-        ...input.draft,
-        categoryId: validCategory ? validCategory.categoryId : null,
+      if (input.draft.categoryId) {
+        const validCategory = await policies.getCategoryById(input.draft.categoryId)
+        if (!validCategory) {
+          throw new DomainError('VALIDATION', 'Unknown category identifier')
+        }
       }
+      const sanitizedDraft: IntakeDraft = { ...input.draft }
       const requestHash = hashRequestPayload(input)
 
       return store.withTransaction(async tx => {
@@ -234,46 +312,9 @@ export function createIntakeService(deps: {
       input: { draftVersion: number; idempotencyKey: string },
     ): Promise<SubmissionDto> {
       const citizenId = assertCitizenOwner(caller)
-      const precheck = await store.getConversation(conversationId)
-      if (!precheck) throw new DomainError('NOT_FOUND', 'Conversation not found')
-      assertCitizenOwner(caller, precheck.citizenId)
-
-      if (precheck.status === 'CONFIRMED' && precheck.grievanceId && precheck.runId) {
-        // Idempotent replay of confirmed conversation returns same submission receipt.
-        const replayHash = hashRequestPayload(input)
-        const existingIdem = await store.withTransaction(tx =>
-          tx.getIdempotency(`conversation_confirm:${conversationId}`, citizenId, input.idempotencyKey),
-        )
-        if (existingIdem) {
-          if (existingIdem.requestHash !== replayHash) {
-            throw new DomainError('CONFLICT', 'Idempotency key reused with different payload')
-          }
-          return existingIdem.responseBody as SubmissionDto
-        }
-        throw new DomainError('CONFLICT', 'Conversation has already been confirmed')
-      }
-
-      if (precheck.draftVersion !== input.draftVersion) {
-        throw new DomainError('CONFLICT', 'Stale draft version')
-      }
-      if (!precheck.draft.description || !precheck.draft.description.trim()) {
-        throw new DomainError('VALIDATION', 'Draft description is required before submission')
-      }
-
       const requestHash = hashRequestPayload(input)
-      // Delegate grievance persistence EXCLUSIVELY to T06!
-      const created = await grievances.createGrievance(caller, {
-        idempotencyKey: input.idempotencyKey,
-        description: precheck.draft.description.trim(),
-        categoryId: precheck.draft.categoryId,
-        broadLocation: precheck.draft.location,
-        priority: precheck.draft.urgency,
-        summary: precheck.draft.description.trim().slice(0, 140),
-      })
 
-      const runId = randomUUID()
-
-      return store.withTransaction(async tx => {
+      const runConfirm = async (tx: Parameters<Parameters<ConversationStore['withTransaction']>[0]>[0], grievanceTx?: Parameters<typeof grievances.createGrievanceInTx>[0]): Promise<SubmissionDto> => {
         const existingIdem = await tx.getIdempotency(`conversation_confirm:${conversationId}`, citizenId, input.idempotencyKey)
         if (existingIdem) {
           if (existingIdem.requestHash !== requestHash) {
@@ -284,12 +325,34 @@ export function createIntakeService(deps: {
 
         const current = await tx.getConversationForUpdate(conversationId)
         if (!current) throw new DomainError('NOT_FOUND', 'Conversation not found')
-        if (current.status === 'CONFIRMED' && current.grievanceId && current.runId) {
+        assertCitizenOwner(caller, current.citizenId)
+        if (current.status === 'CONFIRMED') {
           throw new DomainError('CONFLICT', 'Conversation has already been confirmed')
         }
         if (current.draftVersion !== input.draftVersion) {
           throw new DomainError('CONFLICT', 'Stale draft version')
         }
+        if (!current.draft.description || !current.draft.description.trim()) {
+          throw new DomainError('VALIDATION', 'Draft description is required before submission')
+        }
+
+        const grievanceInput = {
+          idempotencyKey: input.idempotencyKey,
+          description: current.draft.description.trim(),
+          categoryId: current.draft.categoryId,
+          broadLocation: current.draft.location,
+          priority: current.draft.urgency,
+          summary: current.draft.description.trim().slice(0, 140),
+        }
+
+        // Delegate grievance persistence exclusively to T06 inside the SAME DB transaction when available.
+        const created = grievanceTx
+          ? await grievances.createGrievanceInTx(grievanceTx, caller, grievanceInput)
+          : await grievances.createGrievance(caller, grievanceInput)
+
+        // T08a seam: runId is currently a correlation ID required by migration 000400 CHECK constraint
+        // and the confirm contract; durable agent_runs persistence and FK belong strictly to T08a.
+        const runId = randomUUID()
 
         const updated = await tx.markConfirmedVersioned(
           conversationId,
@@ -314,7 +377,12 @@ export function createIntakeService(deps: {
           responseBody: dto,
         })
         return dto
-      })
+      }
+
+      if (store.withConfirmTransaction) {
+        return store.withConfirmTransaction(runConfirm)
+      }
+      return store.withTransaction(tx => runConfirm(tx))
     },
   }
 }

@@ -1,10 +1,11 @@
 import { generateKeyPairSync, randomUUID, sign, type JsonWebKey } from 'node:crypto'
 import { once } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { draftReply, errorEnvelope, submission as submissionSchema } from '@nivaran/contracts'
+import { conversationState, draftReply, errorEnvelope, submission as submissionSchema } from '@nivaran/contracts'
 import { createApp } from '../apps/api/src/app.js'
 import {
   createGeminiIntakeExtractor,
+  minimizeIdentifiersForProvider,
   type IntakeExtractor,
 } from '../apps/api/src/ai/intake/index.js'
 import {
@@ -87,14 +88,15 @@ function setupHarness(extractor: IntakeExtractor) {
       isRealContact: false,
     }],
   })
-  const grievanceStore = createInMemoryGrievanceStore()
+  const grievanceStore = createInMemoryGrievanceStore(policies)
   const grievances = createGrievanceService({
     store: grievanceStore,
     policies,
     dispatchAdapter: createSimulatedDispatchAdapter(),
   })
   const convStore = createInMemoryConversationStore()
-  const intake = createIntakeService({ store: convStore, policies, grievances, extractor })
+  const onExtractorFallback = vi.fn()
+  const intake = createIntakeService({ store: convStore, policies, grievances, extractor, onExtractorFallback })
   const auth = createAuthService({
     supabaseUrl: SUPABASE_URL,
     webOrigin: 'http://localhost:5173',
@@ -102,7 +104,7 @@ function setupHarness(extractor: IntakeExtractor) {
     jwtVerifier: createJwtVerifier({ supabaseUrl: SUPABASE_URL, fetchJwks: async () => [publicJwk] }),
   })
   const app = createApp({ auth, domain: { policies, grievances, intake } })
-  return { app, grievanceStore, convStore, policies }
+  return { app, grievanceStore, convStore, policies, onExtractorFallback }
 }
 
 describe('T05a Gemini extractor malformed output & category allowlist', () => {
@@ -151,25 +153,114 @@ describe('T05a Gemini extractor malformed output & category allowlist', () => {
     expect(result.draft.categoryId).toBeNull()
     expect(result.draft.urgency).toBe('HIGH')
   })
+
+  it('minimizes direct identifiers, passes responseJsonSchema + abortSignal + >=1024 tokens, and preserves original description', async () => {
+    let capturedBody: { contents?: string; config?: { maxOutputTokens?: number; responseJsonSchema?: unknown; abortSignal?: AbortSignal } } = {}
+    const generateContent = vi.fn(async (req: typeof capturedBody) => {
+      capturedBody = req
+      return {
+        text: JSON.stringify({
+          reply: 'Please confirm.',
+          description: 'Water leak reported by [EMAIL] phone [PHONE]',
+          categoryId: 'CAT-WATER',
+          location: 'Shivaji Nagar',
+          urgency: 'HIGH',
+        }),
+      }
+    })
+    const extractor = createGeminiIntakeExtractor(
+      { models: { generateContent } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const rawMsg = 'Tap leaking; contact citizen@example.org or +91 9876543210 id 1234 5678 9012'
+    const result = await extractor.extract({
+      language: 'en',
+      message: rawMsg,
+      currentDraft: { description: null, categoryId: null, location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(capturedBody.contents).not.toContain('citizen@example.org')
+    expect(capturedBody.contents).not.toContain('9876543210')
+    expect(capturedBody.contents).not.toContain('1234 5678 9012')
+    expect(capturedBody.config?.maxOutputTokens).toBeGreaterThanOrEqual(1024)
+    expect(capturedBody.config?.responseJsonSchema).toBeDefined()
+    expect(capturedBody.config?.abortSignal).toBeInstanceOf(AbortSignal)
+    expect(result.draft.description).toBe(rawMsg)
+    expect(result.malformedFallback).toBe(false)
+
+    // D1 regression: preserve ISO dates, references & UUIDs while redacting actual phone numbers
+    const mixed = minimizeIdentifiersForProvider(
+      'Out since 2026-12-28 (2026-12-28 14:30, 2026/12/28, 2026-12-28T10:30:00Z), ref GRV-2026-0042, id 11111111-1111-4111-8111-111111111111; call 9876543210, +91-98765-43210, (020) 25678901, 98765 43210, mail a@b.co, visit https://example.org, aadhaar 1234 5678 9012',
+    )
+    expect(mixed).toContain('2026-12-28')
+    expect(mixed).toContain('2026/12/28')
+    expect(mixed).toContain('2026-12-28T10:30:00Z')
+    expect(mixed).toContain('GRV-2026-0042')
+    expect(mixed).toContain('11111111-1111-4111-8111-111111111111')
+    expect(mixed).toContain('[EMAIL]')
+    expect(mixed).toContain('[URL]')
+    expect(mixed).toContain('[ID]')
+    expect(mixed).not.toContain('9876543210')
+    expect(mixed).not.toContain('98765-43210')
+    expect(mixed).not.toContain('25678901')
+    expect(mixed).not.toContain('98765 43210')
+  })
+
+  it('stops retrying immediately on 429 rate limit and reports timeout fallback cleanly', async () => {
+    const rateLimitMock = vi.fn(async () => {
+      throw Object.assign(new Error('quota exceeded'), { status: 429 })
+    })
+    const rlExtractor = createGeminiIntakeExtractor(
+      { models: { generateContent: rateLimitMock } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const rlRes = await rlExtractor.extract({
+      language: 'hi',
+      message: 'नल से पानी बह रहा है',
+      currentDraft: { description: null, categoryId: null, location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(rateLimitMock).toHaveBeenCalledTimes(1)
+    expect(rlRes.malformedFallback).toBe(true)
+    expect(rlRes.fallbackReason).toBe('rate_limited')
+
+    const timeoutMock = vi.fn(async () => {
+      const err = new Error('timed out')
+      err.name = 'TimeoutError'
+      throw err
+    })
+    const toExtractor = createGeminiIntakeExtractor(
+      { models: { generateContent: timeoutMock } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const toRes = await toExtractor.extract({
+      language: 'mr',
+      message: 'रस्त्यावरील दिवा बंद आहे',
+      currentDraft: { description: null, categoryId: null, location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(timeoutMock).toHaveBeenCalledTimes(1)
+    expect(toRes.malformedFallback).toBe(true)
+    expect(toRes.fallbackReason).toBe('timeout')
+  })
 })
 
 describe('T05a HTTP intake flow, isolation, stale confirmation & T06 delegation', () => {
   it('persists zero grievances before confirmation, enforces ownership, rejects stale versions and replays idempotent confirm', async () => {
-    const extractor: IntakeExtractor = {
-      async extract({ message, currentDraft }) {
-        const hasLocation = /shivaji|park/i.test(message)
-        return {
-          reply: hasLocation ? 'Please confirm the draft.' : 'Please share the broad location and urgency.',
-          draft: {
-            description: currentDraft.description ?? message,
-            categoryId: 'CAT-WATER',
-            location: hasLocation ? 'Shivaji Nagar' : currentDraft.location,
-            urgency: hasLocation ? 'HIGH' : currentDraft.urgency,
-          },
-          malformedFallback: false,
-        }
-      },
-    }
+    const extractSpy = vi.fn(async ({ message, currentDraft }: Parameters<IntakeExtractor['extract']>[0]) => {
+      const hasLocation = /shivaji|park/i.test(message)
+      return {
+        reply: hasLocation ? 'Please confirm the draft.' : 'Please share the broad location and urgency.',
+        draft: {
+          description: currentDraft.description ?? message,
+          categoryId: 'CAT-WATER',
+          location: hasLocation ? 'Shivaji Nagar' : currentDraft.location,
+          urgency: hasLocation ? 'HIGH' as const : currentDraft.urgency,
+        },
+        malformedFallback: false,
+      }
+    })
+    const extractor: IntakeExtractor = { extract: extractSpy }
     const { app, grievanceStore } = setupHarness(extractor)
     const server = app.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -199,20 +290,67 @@ describe('T05a HTTP intake flow, isolation, stale confirmation & T06 delegation'
       const { conversationId } = ((await startRes.json()) as { data: { conversationId: string } }).data
 
       // Message 1: missing location & urgency -> NO grievance written
+      const msg1Key = randomUUID()
+      const msg1Body = {
+        text: 'कालपासून tap लीक होतोय',
+        source: 'transcript',
+        expectedVersion: 1,
+        idempotencyKey: msg1Key,
+      }
       const msg1 = await fetch(`${base}/conversations/${conversationId}/messages`, {
         method: 'POST',
         headers: { authorization: `Bearer ${tokA}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          text: 'कालपासून tap लीक होतोय',
-          source: 'transcript',
-          expectedVersion: 1,
-          idempotencyKey: randomUUID(),
-        }),
+        body: JSON.stringify(msg1Body),
       })
       expect(msg1.status).toBe(200)
       const reply1 = draftReply.parse(((await msg1.json()) as { data: unknown }).data)
       expect(reply1.draftVersion).toBe(2)
       expect(reply1.missingFields).toEqual(['location', 'urgency'])
+
+      // Replaying identical message returns cached reply WITHOUT calling extractor again
+      const msg1Replay = await fetch(`${base}/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokA}`, 'content-type': 'application/json' },
+        body: JSON.stringify(msg1Body),
+      })
+      expect(msg1Replay.status).toBe(200)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // GET /conversations/:id allows owner recovery and denies cross-account / staff access
+      const ownerGet = await fetch(`${base}/conversations/${conversationId}`, {
+        headers: { authorization: `Bearer ${tokA}` },
+      })
+      expect(ownerGet.status).toBe(200)
+      const state = conversationState.parse(((await ownerGet.json()) as { data: unknown }).data)
+      expect(state.draftVersion).toBe(2)
+      expect(state.messages).toHaveLength(2)
+      expect(state.submission).toBeNull()
+
+      const crossGet = await fetch(`${base}/conversations/${conversationId}`, {
+        headers: { authorization: `Bearer ${tokB}` },
+      })
+      expect(crossGet.status).toBe(403)
+      const officerGet = await fetch(`${base}/conversations/${conversationId}`, {
+        headers: { authorization: `Bearer ${tokOfficer}` },
+      })
+      expect(officerGet.status).toBe(403)
+
+      // Unknown categoryId on editDraft is rejected with 400 VALIDATION
+      const invalidCatEdit = await fetch(`${base}/conversations/${conversationId}/draft`, {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${tokA}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          draft: {
+            description: 'Water tap leaking',
+            categoryId: 'NO-SUCH-CAT',
+            location: 'Shivaji Nagar',
+            urgency: 'HIGH',
+          },
+          expectedVersion: 2,
+          idempotencyKey: randomUUID(),
+        }),
+      })
+      expect(invalidCatEdit.status).toBe(400)
 
       // Verify zero grievances persisted before confirmation
       const beforeConfirm = await grievanceStore.listGrievances({ citizenId: CITIZEN_A_ID, limit: 10 })

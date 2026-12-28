@@ -27,6 +27,7 @@ const settings = z.object({
   WEB_ORIGIN: origin.default('http://localhost:5173'),
   DATABASE_URL: databaseUrl.optional(),
   DATABASE_CA_FILE: credential.optional(),
+  DATABASE_POOL_MAX: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().min(1).max(20)).default(5),
   SUPABASE_URL: z.string().regex(/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/).optional(),
   SUPABASE_ANON_KEY: credential.optional(),
   GEMINI_API_KEY: credential.optional(),

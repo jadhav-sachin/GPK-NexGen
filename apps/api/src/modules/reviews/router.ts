@@ -2,11 +2,7 @@ import { Router } from 'express'
 import { pathParams, routes } from '@nivaran/contracts'
 import { getPrincipal, requireAuth, requireRole, type AuthService } from '../auth/index.js'
 import { makeHumanCaller, type GrievanceService } from '../grievances/index.js'
-import { handleDomainError, parseQueryObject, sendDomainError } from '../policy/index.js'
-
-function requestIdOf(res: { locals: Record<string, unknown> }): string {
-  return typeof res.locals.requestId === 'string' ? res.locals.requestId : '00000000-0000-4000-8000-000000000000'
-}
+import { handleDomainError, parseQueryObject, requestIdOf, sendDomainError } from '../policy/index.js'
 
 export function createReviewsRouter(
   auth: Pick<AuthService, 'authenticatePrincipal'>,

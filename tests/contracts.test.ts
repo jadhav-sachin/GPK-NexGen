@@ -59,4 +59,15 @@ describe('v1 contracts', () => {
     expect(Object.keys(dictionaries[locale]).sort()).toEqual(Object.keys(dictionaries.en).sort())
     for (const label of Object.values(dictionaries[locale])) expect(label.trim().length).toBeGreaterThan(0)
   })
+
+  it('keeps Marathi punctuation clean and distinguishes RESOLVED from CLOSED', () => {
+    expect(dictionaries.mr.intro).not.toContain('।')
+    expect(dictionaries.en.status_RESOLVED).not.toBe('Resolved')
+    expect(dictionaries.en.status_RESOLVED.toLowerCase()).toContain('confirmation')
+    expect(routes.conversation.method).toBe('GET')
+    expect(routes.resolve.input.safeParse({
+      evidence: 'Receipt', resolution: 'Fixed', workOrderId: event.runId,
+      expectedVersion: 1, idempotencyKey: event.eventId,
+    }).success).toBe(true)
+  })
 })

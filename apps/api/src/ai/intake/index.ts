@@ -1,9 +1,13 @@
 export {
+  DEFAULT_INTAKE_MAX_OUTPUT_TOKENS,
+  DEFAULT_INTAKE_TIMEOUT_MS,
   EMPTY_DRAFT,
   computeMissingFields,
   createFallbackIntakeExtractor,
   createGeminiIntakeExtractor,
   localizedDraftReply,
+  minimizeIdentifiersForProvider,
+  type ExtractFallbackReason,
   type ExtractInput,
   type ExtractResult,
   type IntakeDraft,

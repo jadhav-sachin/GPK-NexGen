@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { status as statusEnum, type Grievance } from '@nivaran/contracts'
 import { CasePanel } from '../components/CasePanel'
@@ -19,21 +19,33 @@ export function CitizenCasesView({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const activeRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
   const loadCases = useCallback(async () => {
     if (!accessToken) return
+    activeRequest.current?.abort()
+    const controller = new AbortController()
+    activeRequest.current = controller
     setLoading(true)
     setError(null)
     const res = await callApi({
       route: 'grievances',
       token: accessToken,
+      signal: controller.signal,
       input: {
         limit: mode === 'home' ? 5 : 20,
         ...(statusFilter ? { status: statusEnum.parse(statusFilter) } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
       },
     })
+    if (controller.signal.aborted) return
     setLoading(false)
     if (!res.ok) {
       if (res.code === 'UNAUTHENTICATED') {
@@ -45,10 +57,11 @@ export function CitizenCasesView({
       return
     }
     setCases(res.data.data)
-  }, [accessToken, mode, statusFilter, search, clearAuth, navigate, t])
+  }, [accessToken, mode, statusFilter, debouncedSearch, clearAuth, navigate, t])
 
   useEffect(() => {
     void loadCases()
+    return () => activeRequest.current?.abort()
   }, [loadCases])
 
   const hasFilters = Boolean(search.trim() || statusFilter)

@@ -20,6 +20,7 @@ export const auditEvent = z.strictObject({
   tool: sourceId.nullable(), confidence: z.number().min(0).max(1).nullable(),
   policyVersion: sourceId.nullable(), reason: reviewReason.nullable(),
   outcome: z.enum(['SUCCEEDED', 'DENIED', 'FAILED', 'REVIEW']),
+  decisionSummary: z.string().min(1).max(240).optional(),
 })
 export type RunEvent = z.infer<typeof runEvent>
 export type AuditEvent = z.infer<typeof auditEvent>

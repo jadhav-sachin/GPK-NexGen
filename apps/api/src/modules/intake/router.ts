@@ -2,12 +2,8 @@ import { Router } from 'express'
 import { pathParams, routes } from '@nivaran/contracts'
 import { getPrincipal, requireAuth, requireRole, type AuthService } from '../auth/index.js'
 import { makeHumanCaller } from '../grievances/index.js'
-import { handleDomainError, sendDomainError } from '../policy/index.js'
+import { handleDomainError, requestIdOf, sendDomainError } from '../policy/index.js'
 import type { IntakeService } from './service.js'
-
-function requestIdOf(res: { locals: Record<string, unknown> }): string {
-  return typeof res.locals.requestId === 'string' ? res.locals.requestId : '00000000-0000-4000-8000-000000000000'
-}
 
 export function createIntakeRouter(
   auth: Pick<AuthService, 'authenticatePrincipal'>,
@@ -23,6 +19,18 @@ export function createIntakeRouter(
       const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
       const data = await service.startConversation(caller, parsed.data)
       res.status(routes.conversations.status).json(routes.conversations.response.parse({ data }))
+    } catch (error) {
+      handleDomainError(res, error)
+    }
+  })
+
+  router.get(routes.conversation.path, ...citizen, async (req, res) => {
+    const params = pathParams.safeParse(req.params)
+    if (!params.success) return sendDomainError(res, 'VALIDATION', 'Invalid conversation ID')
+    try {
+      const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
+      const data = await service.getConversation(caller, params.data.id)
+      res.status(routes.conversation.status).json(routes.conversation.response.parse({ data }))
     } catch (error) {
       handleDomainError(res, error)
     }

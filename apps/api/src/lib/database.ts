@@ -7,7 +7,8 @@ export function connectDatabase(config: Settings) {
   const pool = new Pool({
     connectionString: config.DATABASE_URL,
     ssl: { rejectUnauthorized: true, ...(ca && { ca }) },
-    max: 1,
+    max: config.DATABASE_POOL_MAX,
+    idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 3000,
     query_timeout: 3000,
     allowExitOnIdle: true,
