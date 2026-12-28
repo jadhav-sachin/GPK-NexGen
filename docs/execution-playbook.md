@@ -1,6 +1,15 @@
-# Nivaran OS — Engineering execution playbook v1.2
+# Nivaran OS — Engineering execution playbook v1.3
 
-Status: execution guide; no implementation verified. Canonical scope and architecture remain in requirements.md and architecture.md; this operational companion supplies task prompts. T01–T16 match docs/implementation.md. All prompts are agent-neutral. Sachin reports AI-tool use is unrestricted and complete pre-event website expected; proceed with actual competition product. Review later organizer add-ons separately.
+## 1.3 · Copy this into the next coding session
+
+> Inspect the synchronized integration SHA, AGENTS.md, current ledger, assigned task dependencies and allowed paths. Report differences from the December 27 snapshot before editing. Implement only the assigned slice. Use the existing workspace, typed contracts and authentic provider boundaries. Preserve all earlier functionality. Return the completion report below with exact evidence and blockers. Leave the shared ledger to integration finalization.
+
+**M4 first assignment** — Refresh T02u and the existing sign-in presentation in the web workspace only. Read design-system.md, screen-specifications.md and user-flows.md. Preserve auth calls, routes and locale keys. Share a single brand mark, shell, language picker, accessible fields and action feedback. Treat all illustrations as decoration. Cover failed sign-in, recovery, keyboard, narrow screens and authorized redirect. Present screenshots before extending to intake. Keep API, migrations and lockfile outside this assignment.
+
+**Next live slice** — Sachin uses the T08a prompt and M2 the T07 prompt below. M3 reviews the T05a to T06 boundary independently. M4 integrates T09a after T08a. Preserve all individual task dependencies.
+
+
+Use implementation.md for progress. Bootstrap applies only to a new checkout. Canonical scope and architecture remain in requirements.md and architecture.md; this operational companion supplies task prompts. T01–T16 match docs/implementation.md. All prompts are agent-neutral. Sachin reports AI-tool use is unrestricted and complete pre-event website expected; proceed with actual competition product. Review later organizer add-ons separately.
 
 ## 1. Bootstrap (lead only)
 
@@ -29,7 +38,7 @@ Only docs/implementation.md owns the dependency graph and exact subtask IDs. Use
 |---|---|---|---|---|
 | A | B00,T01a,T02 | T01b | T01d | T01c |
 | B | contract freeze and review | T03,T04 then T07 | T06 after T04 | T02u design gate, then T05b shell within frozen contract |
-| C | T05a then T08a | T07 | T06 integration/T10 after T08a | T05b/T09a live integration |
+| C | T05a then T08a | T07 | T06 integration/T10 after T07 and T08a | T05b/T09a live integration |
 | D | T08b then T12 | T11 after T10 (only SLA module) | T10 then T09b | T05c then T09c after backend gates, T12u after T12 |
 | E | T13, then T15 API | verification/deploy | T14a | T14b, T15u once copilot API ready |
 | F | T16 release | T16 data/deploy evidence | T16 safety/load tests | T16 E2E/demo |
@@ -172,7 +181,7 @@ The finalizing agent directly updates docs/implementation.md on integration. Kee
 | YYYY-MM-DD | Txx | REVIEW | OWNER | INTEGRATION_SHA or PR | Implemented and integrated. Local evidence: [commands/results]. Post-merge: [commands/results]. Remaining blockers: [items]. Next: [task IDs]. |
 ~~~
 
-For the current merged T02 foundation, the proposed row is:
+Historical example only. Do not append this row or reuse this SHA.
 
 ~~~markdown
 | 2026-12-27 | T02 | REVIEW | S | 976b1ee | Foundation merged into integration. Local evidence includes clean npm ci, lint, typecheck, 27 automated tests, build and 6 browser checks. The finalizing agent must record the post-merge command results, independent review and remaining provider, quota and deployment limitations before changing the state to VERIFIED. Next: T02u and T03. |
@@ -249,10 +258,18 @@ Report the mandatory completion report above. Include task ID, current branch, b
 ### T07 — Historical RAG (M2)
 > Embed organizer historical records using verified model and dimension, persist model/version metadata, support repeatable indexing and safe regeneration. Retrieve relevant top-k cases using semantic and category/metadata compatibility; prefer relevant resolved evidence for recommendations, handle missing resolution and insufficient evidence. Return actual source IDs and evidence, never treat history as policy. Test dimension mismatch, repeat indexing, unseen query, irrelevant results and provider failure. Report real retrieval evidence and quota limitations.
 
-### T08 — Agent workflow and mock execution (Sachin)
+### T08a — Assignment only (Sachin)
+
+> Confirm T05a and T06 exist on the assigned base. Reuse the confirmed grievance and durable primitives. Persist one authorized simulated assignment with policy version, idempotent receipt and correlated events. Exercise duplicate confirmation, failed dispatch, sensitive and unknown routes. Return scoped queue read evidence for M4. Stop before retrieval integration, auto-resolution or frontend changes.
+
+### T09a — First tracking view (M4)
+
+> Use the approved T02u components and existing authorized reads. Show one real confirmed case on the owner's tracker and permitted department queue. Verify reload, forbidden cross-account and cross-department reads, empty and retry states. Coordinate trace evidence with Sachin. Defer full operations to T09b/c.
+
+### T08 — Combined reference for T08a and T08b (full scope after T07 and T08a)
 > Implement persisted typed workflow, validated tool registry, bounded retries/checkpoints, current-policy authorization before mutations and audit/tracing events. First integrate confirmed text complaint → assignment → officer view; then integrate T07 retrieval, department/assignee/jurisdiction lookup, mock dispatch, work-order receipts and permitted routine auto-resolution with durable notification; closure only via versioned resolution confirmation or authorized human action. No dispatch to real placeholder endpoints. Sensitive/identity-hiding/uncertain cases route to review. Failed dispatch cannot resolve; duplicate retries cannot duplicate orders. Demonstrate actual DB changes, receipts, recovery and trace. Never fabricate successful actions.
 
-### T09 — Citizen/officer operations (M4 UI / M3 backend)
+### T09 — Combined reference for T09a/b/c (follow individual register dependencies)
 > Implement authorized tracking timeline, individual persisted simulated notifications, officer and basic admin queue/review/incident/alert screens (using owned modules), resolution evidence and citizen feedback/dispute including reopening after previous confirmation/closure of same version. Fully localize core citizen/officer/admin surfaces; unknown/unassigned centrally reviewable. Use shared lifecycle services; do not duplicate state logic. UI includes loading/error/empty states and clear review reasons. Test notification retry, ownership, review restrictions, immutable resolution version, confirmation followed by later dispute/reopen and individual tracking even for grouped cases. Verify complete browser workflow with real API.
 
 ### T10 — Incident fusion (M3)

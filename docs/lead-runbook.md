@@ -1,6 +1,18 @@
-# Sachin's implementation command centre — human lead runbook v1.2
+# Sachin's implementation command centre — human lead runbook v1.3
 
-Read this first. The coding-agent task prompts are in execution-playbook.md; task status/dependencies in implementation.md. This is the human operational checklist, not another product spec. No accounts, code or deployment have been created by the planning revision.
+## 1.3 · Resume from the reviewed integration branch
+
+| Owner | Start in parallel | Evidence to bring back |
+|---|---|---|
+| Sachin | Verify current SHA, CI, contract review and Gemini smoke. T08a after T05a and T06 are available. | One confirmed case, policy decision, durable simulated assignment, trace ID and retry safety |
+| M2 | Resolve isolated Postgres 17, Supabase migration, staff provisioning and recovery evidence. T07 after T03 and T01a, check quotas before batching. | Four skipped DB checks accounted for, vector dimension and actual retrieved IDs or empty fallback |
+| M3 | Review intake delegation, prepare fresh sensitive, stale policy and concurrent retry scenarios. Arrange an independent reviewer of M3's T06 work. | No unauthorized transition, duplicate write or exposed identity |
+| M4 | Refresh T02u shell, sign-in and T05 intake with shared components. Check target mic, translations and post-merge browser run. | Mobile and desktop evidence, T09a fixture shell ready for live T08a |
+
+G3 requires T09a live integration after T08a. T08b and T10 both depend on T08a and T07. T09b follows T08b. T11 follows T10 and T06. T09c and T12 can then progress independently when their individual dependencies pass. T12u follows both. T13 gates optional work. Prepare host configuration early and retain DEPLOY approval. The ledger below or in implementation.md owns actual status. A design milestone never upgrades an engineering state.
+
+
+Start with START-HERE.md in the distribution. The coding-agent task prompts are in execution-playbook.md; task status/dependencies in implementation.md. This is the human operational checklist, not another product spec. Use the dated ledger for observed project progress.
 
 ## 0. Stop/go before coding
 - Sachin confirmed (2026-12-25) unrestricted AI tool usage and expects a complete website before the hackathon, with possible event add-ons. Start actual product now. Keep evidence of written/announced rules if available; check later changes and source redistribution rules separately. Do not misrepresent unverified features or official integration.
@@ -104,7 +116,7 @@ npm.cmd run test:e2e
 
 For a GitHub pull request, push the task branch, open it against integration, complete the required review and checks, and merge through GitHub. This repository currently has no gh executable, so PR creation uses the GitHub web interface. Do not merge until the same acceptance and safety review is complete.
 
-Review the agent’s actual docs/implementation.md diff and supporting evidence after finalization. Keep the existing ledger states. The current T02 example is:
+Review the agent’s actual docs/implementation.md diff and supporting evidence after finalization. Keep the existing ledger states. The historical T02 example is:
 
 ~~~markdown
 | 2026-12-27 | T02 | REVIEW | S | 976b1ee | Foundation merged into integration. Local evidence includes clean npm ci, lint, typecheck, 27 automated tests, build and 6 browser checks. The finalizing agent must record post-merge results, independent review and remaining provider, quota and deployment limitations before changing the state to VERIFIED. Next: T02u and T03. |
@@ -130,22 +142,6 @@ git branch --delete <task-branch>
 ~~~
 
 Do not run the deletion commands for unmerged or recovery-only branches.
-
-### Next-task handoff after the current integration checkpoint
-
-The current repository state is integration at 976b1ee, with the T02 foundation merge present. After T02 satisfies its mandatory post-merge checks and approvals, T02u and T03 are newly unblocked and can run in parallel. Allocate T02u to M4 for the design and locale gate and T03 to M2 for isolated migrations and repeatable ingestion. T04, T05a, T06, T07, T08a, T09a, T10 and later tasks remain dependency-blocked according to docs/implementation.md. T04 waits for T03. T06 waits for T03 and T04. T07 waits for T03 and T01a.
-
-Create the two task worktrees from the synchronized integration branch:
-
-~~~powershell
-git fetch origin
-git switch integration
-git pull --ff-only origin integration
-git worktree add -b feat/T02u-design ..\hf-t02u origin/integration
-git worktree add -b feat/t03-data-import ..\hf-t03-data origin/integration
-~~~
-
-Give M4 the T02u prompt in docs/execution-playbook.md and give M2 the T03 prompt in the same file. T02u must complete the lead-approved design and locale gate before feature UI work is verified. T03 must use an isolated database and coordinate migration ownership with the lead. Do not start either task automatically from an agent handoff. The lead assigns the task, confirms the worktree and base SHA, and supplies the applicable acceptance IDs first.
 
 ## 4. Pre-event completion and 36-hour finale readiness
 The new objective is a complete working website BEFORE the competition, not bootstrapping during the event. Confirm actual available hours with team; the plan below is relative and gate-based (not a promise). Parallelize only after contract/design gates, with daily merge checkpoints.
@@ -180,5 +176,3 @@ Core narrative: "One conversation turns a messy citizen grievance into a trackab
 - 2–5 minute demo video: problem/solution 20s; routine voice-to-tool 70s; sensitive gate 40s; duplicate/SLA 50s; trace, dispute and impact 40s. Adjust to fit actual organizer range.
 - Check clean repo and README/architecture/API, actual deployed interface, public redacted Langfuse link opened signed-out, video access and official portal submission requirements. Confirm exact current rules before final submit. Keep a local demo with same real provider and seeded synthetic data as fallback; label any recorded fallback honestly.
 
-## 6. Foundation handoff
-Review [B00 and T01](feasibility/README.md) and the [ledger](implementation.md) on integration. Confirm quota limits before sizing workloads. Assign T02 explicitly with base SHA, ownership and allowed paths. Keep deployment, paid activation and release approval separate.

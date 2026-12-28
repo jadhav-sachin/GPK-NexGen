@@ -1,6 +1,14 @@
-# UI/UX — v1.2 implementation baseline
+# UI/UX — v1.3 implementation baseline
+
+## 1.3 · Visual revision for T02u review
+
+Apply [tokens and layout](design-system.md), [screen specifications](screen-specifications.md) and [journeys](user-flows.md). These supersede earlier visual suggestions, including the blue speech bubble and mobile tabs, once adopted. Keep canonical routes, privacy, localization and verification requirements. Historical T02u samples document the previous UI. Record the new visual decision separately in the existing ledger.
+
 
 Requirements.md owns R/N/E scope; architecture.md owns contracts. This document is binding for UI implementation and review. Design goal: credible, polished civic service with genuinely useful workflows; not a generic AI dashboard, not a government-branded imitation. The application is a complete competition product with simulated government integrations, not real official services. Do not imply official affiliation. T1 includes high-quality, accessible, fully functional screens; T2 adds richer capabilities only after T13.
+
+### How to interpret earlier samples
+Keep the approved product name. Use one mark after visual sign-off. Use the T02u review to document the selected navigation and tokens. Preserve all existing route, access, accessibility, localization and state requirements. Settings can be an account panel. Never expose an unimplemented control. The Studio diagram is an optional enhancement after T13. Authorized run evidence remains mandatory.
 
 ## 1. Product identity and design system (T02u approval)
 Proposed visual direction: professional civic SaaS, bright calming neutral surfaces, deep navy/slate text and blue action color; use color sparingly to prioritize action and evidence. The finalized product name is Nivaran OS. Wordmark and visual identity remain subject to T02u review. No government seals, fake certification, gratuitous slogans, stock decoration or competing page-specific visual styles. Use a simple original logo/wordmark and only meaningful iconography. Default light only; dark mode is not committed. If approved later, every token and state must pass contrast/review before shipping.

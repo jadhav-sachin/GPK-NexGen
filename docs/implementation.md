@@ -1,4 +1,16 @@
-# Implementation and verified progress — v1.2
+# Implementation and verified progress — v1.3
+
+## 1.3 · Resume from the reviewed integration branch
+
+| Owner | Start in parallel | Evidence to bring back |
+|---|---|---|
+| Sachin | Verify current SHA, CI, contract review and Gemini smoke. T08a after T05a and T06 are available. | One confirmed case, policy decision, durable simulated assignment, trace ID and retry safety |
+| M2 | Resolve isolated Postgres 17, Supabase migration, staff provisioning and recovery evidence. T07 after T03 and T01a, check quotas before batching. | Four skipped DB checks accounted for, vector dimension and actual retrieved IDs or empty fallback |
+| M3 | Review intake delegation, prepare fresh sensitive, stale policy and concurrent retry scenarios. Arrange an independent reviewer of M3's T06 work. | No unauthorized transition, duplicate write or exposed identity |
+| M4 | Refresh T02u shell, sign-in and T05 intake with shared components. Check target mic, translations and post-merge browser run. | Mobile and desktop evidence, T09a fixture shell ready for live T08a |
+
+G3 requires T09a live integration after T08a. T08b and T10 both depend on T08a and T07. T09b follows T08b. T11 follows T10 and T06. T09c and T12 can then progress independently when their individual dependencies pass. T12u follows both. T13 gates optional work. Prepare host configuration early and retain DEPLOY approval. The ledger below or in implementation.md owns actual status. A design milestone never upgrades an engineering state.
+
 
 Status on 2026-12-27: B00 and T01a–d evidence is in [feasibility](feasibility/README.md) for lead review. The corrected database URI and test-user JWT passed. T02 foundation merged at `976b1ee`. Local post-merge checks passed on `13e6abf`. T02 remains in REVIEW pending shared-contract review evidence and CI confirmation. T02u, T03, T04, T06 (`0ab4489`), and T05 (`d8deb5b`) have since merged; T05 and T06 post-merge static/unit/build checks passed on `d8deb5b` and remain in REVIEW pending Postgres 17 CI, live Gemini/mic smoke, and independent review. Confirm quotas before sizing or indexing. DEPLOY awaits separate approval. Requirements IDs remain stable; quality-gates.md owns verification. Subtask IDs below are atomic work assignments, not additional scope. Single accountable owner per subtask. S=Sachin, M2=data/backend, M3=domain policy, M4=web. S backs up M2/M3/M4; M2 backs up S. Confirm allocations before beginning. Lead may reassign by recording owner/path change; never let two agents edit same files.
 

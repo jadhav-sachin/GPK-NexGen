@@ -1,4 +1,12 @@
-# Quality, verification and release gates — v1.2
+# Quality, verification and release gates — v1.3
+
+## 1.3 · Evidence at each merge
+
+1. Feature owner records SHA, R/N IDs, role, locale, viewport, action, expected and observed outcome, evidence path, reviewer and blocker. Use the existing handoff. Exercise keyboard, denied access, stale writes and network failures relevant to the change.
+2. Review at 360 and 1440px plus 768px for shell changes. Include long Hindi and Marathi strings and a narrow zoom check. Confirm no hidden actions behind keyboard or fixed navigation. Reduced motion must preserve all information.
+3. For admin, reconcile unique open IDs against department subtotals plus unassigned at the same snapshot. Drill down every metric. Scope changes invalidate old results. For tracking, verify confirm then dispute on the same version. For sign-in, verify safe return routes and denied staff destinations.
+4. G3 evidence uses one fresh text complaint, one receipt, the matching officer record, negative cross-department access and correlated trace. T13 repeats full regression. Keep skipped checks visible through T16.
+
 
 All targets are proposed engineering targets (not organizer scoring thresholds). No passing test or deployed capacity is claimed. This file is the verification plan; requirements.md is canonical scope and implementation.md is canonical status. The product is a complete competition product with synthetic datasets and simulated government integrations, not certified government software.
 
