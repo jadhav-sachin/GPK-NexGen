@@ -1,3 +1,7 @@
+AUDIT.md 
+START-HERE.md
+previous-to-v1.3.diff
+
 # Private configuration and local credentials
 .env
 .env.*
