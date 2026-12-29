@@ -4,14 +4,20 @@ import { toSession } from './identity.js'
 import { extractBearerToken, getPrincipal, requireAuth } from './middleware.js'
 import { AuthServiceError, type AuthService } from './supabase-auth.js'
 
-function sendError(res: Response, code: ErrorCode, message: string) {
+function sendError(res: Response, code: ErrorCode, message: string, retryAfterSeconds?: number) {
   const requestId = typeof res.locals.requestId === 'string' ? res.locals.requestId : ''
-  res.status(errorStatus[code]).json(errorEnvelope.parse({ error: { code, message, requestId } }))
+  const error = {
+    code,
+    message,
+    requestId,
+    ...(retryAfterSeconds !== undefined && retryAfterSeconds > 0 ? { details: { retryAfterSeconds } } : {}),
+  }
+  res.status(errorStatus[code]).json(errorEnvelope.parse({ error }))
 }
 
 function handleServiceError(res: Response, error: unknown) {
   if (error instanceof AuthServiceError) {
-    return sendError(res, error.code, error.message)
+    return sendError(res, error.code, error.message, error.retryAfterSeconds)
   }
   return sendError(res, 'INTERNAL', 'Authentication request failed')
 }
@@ -41,11 +47,48 @@ export function createAuthRouter(auth: AuthService) {
     }
   })
 
+  router.post(routes.signUpSendOtp.path, async (req, res) => {
+    const parsed = routes.signUpSendOtp.input.safeParse(req.body)
+    if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid email address')
+    try {
+      const result = await auth.sendSignUpOtp(parsed.data)
+      res.json(routes.signUpSendOtp.response.parse({ data: result }))
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
+  router.post(routes.signUpVerifyOtp.path, async (req, res) => {
+    const parsed = routes.signUpVerifyOtp.input.safeParse(req.body)
+    if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid verification code')
+    try {
+      const result = await auth.verifySignUpOtp(parsed.data)
+      res.json(routes.signUpVerifyOtp.response.parse({ data: result }))
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
+  router.post(routes.signUpComplete.path, async (req, res) => {
+    const parsed = routes.signUpComplete.input.safeParse(req.body)
+    if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid registration details')
+    try {
+      const result = await auth.completeSignUp(parsed.data)
+      res.status(routes.signUpComplete.status).json(routes.signUpComplete.response.parse({ data: result }))
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
   router.post(routes.signIn.path, async (req, res) => {
     const parsed = routes.signIn.input.safeParse(req.body)
     if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid sign-in request')
     try {
-      const result = await auth.signIn(parsed.data)
+      const result = await auth.signIn({
+        email: parsed.data.email,
+        password: parsed.data.password,
+        portal: parsed.data.portal,
+      })
       res.json(routes.signIn.response.parse({ data: result }))
     } catch (error) {
       handleServiceError(res, error)
@@ -72,6 +115,17 @@ export function createAuthRouter(auth: AuthService) {
         ...(parsed.data.redirectTo !== undefined ? { redirectTo: parsed.data.redirectTo } : {}),
       })
       res.json(routes.recover.response.parse({ data: result }))
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
+  router.post(routes.recoverVerifyOtp.path, async (req, res) => {
+    const parsed = routes.recoverVerifyOtp.input.safeParse(req.body)
+    if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid recovery code')
+    try {
+      const result = await auth.verifyRecoveryOtp(parsed.data)
+      res.json(routes.recoverVerifyOtp.response.parse({ data: result }))
     } catch (error) {
       handleServiceError(res, error)
     }

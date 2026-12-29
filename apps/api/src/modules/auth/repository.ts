@@ -22,6 +22,7 @@ export type StaffProvisionInput = {
 
 export interface ProfileRepository {
   findByUserId(userId: string): Promise<TrustedProfile | null>
+  existsByUserId(userId: string): Promise<boolean>
   provisionCitizen(userId: string, preferredLanguage?: Language): Promise<TrustedProfile>
   provisionStaff(actor: TrustedPrincipal, input: StaffProvisionInput): Promise<TrustedProfile>
   seedStaff(input: StaffProvisionInput, seedSource?: string): Promise<TrustedProfile>
@@ -159,8 +160,18 @@ export function createPgProfileRepository(db: Queryable): ProfileRepository {
     return mapped
   }
 
+  async function existsByUserId(userId: string): Promise<boolean> {
+    if (!uuidSchema.safeParse(userId).success) return false
+    const result = await db.query<{ exists: number }>(
+      'SELECT 1 AS exists FROM public.profiles WHERE user_id = $1 LIMIT 1',
+      [userId],
+    )
+    return result.rows.length > 0
+  }
+
   return {
     findByUserId,
+    existsByUserId,
     async provisionCitizen(userId: string, preferredLanguage: Language = 'en'): Promise<TrustedProfile> {
       const userIdParsed = uuidSchema.safeParse(userId)
       const langParsed = language.safeParse(preferredLanguage)
@@ -228,6 +239,9 @@ export function createInMemoryProfileRepository(initial: TrustedProfile[] = []):
     async findByUserId(userId: string) {
       const p = store.get(userId)
       return p?.active ? p : null
+    },
+    async existsByUserId(userId: string) {
+      return store.has(userId)
     },
     async provisionCitizen(userId: string, preferredLanguage: Language = 'en') {
       const userIdParsed = uuidSchema.safeParse(userId)

@@ -11,6 +11,7 @@ export type VerifiedJwtClaims = {
   readonly expiresAt: string
   readonly expiresAtMs: number
   readonly keyId: string
+  readonly aal?: string | null
 }
 
 export type JwkWithMeta = JsonWebKey & {
@@ -157,6 +158,7 @@ export function createJwtVerifier(options: JwtVerifierOptions) {
       }
 
       const expiresAtMs = payload.exp * 1000
+      const aal = typeof payload.aal === 'string' ? payload.aal : null
       // Never derive application role or departmentId from JWT claims (role, user_metadata, app_metadata).
       return {
         userId: subResult.data,
@@ -164,6 +166,7 @@ export function createJwtVerifier(options: JwtVerifierOptions) {
         expiresAt: new Date(expiresAtMs).toISOString(),
         expiresAtMs,
         keyId: kid,
+        aal,
       }
     },
   }
