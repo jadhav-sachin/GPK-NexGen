@@ -215,9 +215,23 @@ export function createAuthService(options: SupabaseAuthServiceOptions): AuthServ
         email: input.email.trim().toLowerCase(),
         password: input.password,
       })
-      const principal = await authenticatePrincipal(result.accessToken)
+      let principal = await authenticatePrincipal(result.accessToken)
       if (!principal) {
-        throw new AuthServiceError('FORBIDDEN', 'Account is not provisioned for access')
+        const claims = await verifier.verify(result.accessToken)
+        if (!claims) {
+          throw new AuthServiceError('UNAUTHENTICATED', 'Issued session failed verification')
+        }
+        const existing = await options.profiles.findByUserId(claims.userId)
+        if (existing && !existing.active) {
+          throw new AuthServiceError('FORBIDDEN', 'Account is deactivated')
+        }
+        // Auto-provision citizen profile for verified Supabase users without a profile row.
+        // Never grants officer or admin roles.
+        const profile = existing ?? (await options.profiles.provisionCitizen(claims.userId, 'en'))
+        if (!profile.active) {
+          throw new AuthServiceError('FORBIDDEN', 'Account is deactivated')
+        }
+        principal = { profile, expiresAt: claims.expiresAt }
       }
       return {
         session: toSession(principal),

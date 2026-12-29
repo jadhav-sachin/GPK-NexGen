@@ -49,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [accessToken, setAccessToken] = useState<string | null>(() => {
     try {
-      return sessionStorage.getItem(TOKEN_STORAGE_KEY)
+      return localStorage.getItem(TOKEN_STORAGE_KEY) ?? sessionStorage.getItem(TOKEN_STORAGE_KEY)
     } catch {
       return null
     }
@@ -62,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(null)
     setExpiredNotice(expired)
     try {
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
       sessionStorage.removeItem(TOKEN_STORAGE_KEY)
     } catch {
       /* Storage may be unavailable. */
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setExpiredNotice(false)
     setReady(true)
     try {
+      localStorage.setItem(TOKEN_STORAGE_KEY, nextToken)
       sessionStorage.setItem(TOKEN_STORAGE_KEY, nextToken)
     } catch {
       /* Storage may be unavailable. */
