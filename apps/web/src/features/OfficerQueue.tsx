@@ -2,19 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowRight,
-  Building2,
   Inbox,
-  ListChecks,
-  LogOut,
   Search,
 } from 'lucide-react'
 import { priority as priorityEnum, status as statusEnum, type Grievance } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
-import { BrandMark } from '../components/BrandMark'
 import { EmptyState } from '../components/EmptyState'
 import { Field } from '../components/Field'
 import { LoadingState } from '../components/LoadingState'
-import { LocaleMenu } from '../components/LocaleMenu'
+import { StaffShell } from '../components/StaffShell'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
 import { callApi, errorKeyForCode } from '../lib/api'
@@ -36,10 +32,15 @@ function parseSearchParam(locationSearch: string): string {
   return (new URLSearchParams(locationSearch).get('search') ?? '').trim().slice(0, 120)
 }
 
-function buildQueueQuery(status: string, priority: string, search: string): string {
+function parseDeptParam(locationSearch: string): string {
+  return (new URLSearchParams(locationSearch).get('departmentId') ?? '').trim().slice(0, 128)
+}
+
+function buildQueueQuery(status: string, priority: string, search: string, departmentId: string): string {
   const params = new URLSearchParams()
   if (status) params.set('status', status)
   if (priority) params.set('priority', priority)
+  if (departmentId) params.set('departmentId', departmentId)
   const trimmed = search.trim().slice(0, 120)
   if (trimmed) params.set('search', trimmed)
   return params.toString()
@@ -66,15 +67,18 @@ function useIsCompactQueue(): boolean {
 }
 
 export function OfficerQueueView({
+  role = 'officer',
   navigate,
   onSignOut,
 }: {
+  role?: 'officer' | 'admin'
   navigate: (to: string, replace?: boolean) => void
   onSignOut: () => Promise<void>
 }) {
   const { t, i18n } = useTranslation()
   const { session, accessToken, clearAuth } = useAuth()
   const locationSearch = useLocationSearch()
+  const basePath = role === 'admin' ? '/admin' : '/officer'
 
   const [cases, setCases] = useState<Grievance[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -89,6 +93,7 @@ export function OfficerQueueView({
   const [debouncedSearch, setDebouncedSearch] = useState(() => parseSearchParam(locationSearch))
   const [statusFilter, setStatusFilter] = useState(() => parseStatusParam(locationSearch))
   const [priorityFilter, setPriorityFilter] = useState(() => parsePriorityParam(locationSearch))
+  const [deptFilter, setDeptFilter] = useState(() => (role === 'admin' ? parseDeptParam(locationSearch) : ''))
   const isCompactQueue = useIsCompactQueue()
 
   const activeRequest = useRef<AbortController | null>(null)
@@ -96,10 +101,11 @@ export function OfficerQueueView({
   useEffect(() => {
     setStatusFilter(parseStatusParam(locationSearch))
     setPriorityFilter(parsePriorityParam(locationSearch))
+    if (role === 'admin') setDeptFilter(parseDeptParam(locationSearch))
     const urlSearch = parseSearchParam(locationSearch)
     setSearch(prev => (prev.trim() === urlSearch ? prev : urlSearch))
     setDebouncedSearch(urlSearch)
-  }, [locationSearch])
+  }, [locationSearch, role])
 
   useEffect(() => {
     const trimmed = search.trim().slice(0, 120)
@@ -166,6 +172,7 @@ export function OfficerQueueView({
         ...(cursor ? { cursor } : {}),
         ...(statusFilter ? { status: statusEnum.parse(statusFilter) } : {}),
         ...(priorityFilter ? { priority: priorityEnum.parse(priorityFilter) } : {}),
+        ...(role === 'admin' && deptFilter ? { departmentId: deptFilter } : {}),
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
       },
     })
@@ -176,7 +183,7 @@ export function OfficerQueueView({
     if (!res.ok) {
       if (res.code === 'UNAUTHENTICATED') {
         clearAuth(true)
-        navigate('/sign-in?returnTo=%2Fofficer', true)
+        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`, true)
         return
       }
       setError({ key: errorKeyForCode(res.code), requestId: res.requestId, isAppend })
@@ -189,7 +196,7 @@ export function OfficerQueueView({
       return [...prev, ...res.data.data.filter(item => !seen.has(item.grievanceId))]
     })
     setNextCursor(res.data.meta.nextCursor)
-  }, [accessToken, statusFilter, priorityFilter, debouncedSearch, clearAuth, navigate])
+  }, [accessToken, statusFilter, priorityFilter, role, deptFilter, debouncedSearch, clearAuth, navigate])
 
   useEffect(() => {
     void loadPage()
@@ -206,28 +213,38 @@ export function OfficerQueueView({
     replaceQueryParam('priority', next)
   }
 
+  function updateDepartment(next: string) {
+    setDeptFilter(next)
+    replaceQueryParam('departmentId', next)
+  }
+
   function clearFilters() {
     setSearch('')
     setDebouncedSearch('')
     setStatusFilter('')
     setPriorityFilter('')
+    setDeptFilter('')
     replaceQueryParam('search', '')
     replaceQueryParam('status', '')
     replaceQueryParam('priority', '')
+    if (role === 'admin') replaceQueryParam('departmentId', '')
   }
 
-  const queueQuery = buildQueueQuery(statusFilter, priorityFilter, search)
+  const queueQuery = buildQueueQuery(statusFilter, priorityFilter, search, role === 'admin' ? deptFilter : '')
   const detailPathFor = (grievanceId: string) =>
-    queueQuery ? `/officer/grievances/${grievanceId}?${queueQuery}` : `/officer/grievances/${grievanceId}`
+    queueQuery ? `${basePath}/grievances/${grievanceId}?${queueQuery}` : `${basePath}/grievances/${grievanceId}`
 
   const dateFormatter = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }),
     [i18n.language],
   )
-  const hasFilters = Boolean(search.trim() || statusFilter || priorityFilter)
-  const officerDeptName = session?.profile.departmentId
-    ? (departments.get(session.profile.departmentId) ?? t('departmentPending'))
-    : t('officerWorkspaceLabel')
+  const hasFilters = Boolean(search.trim() || statusFilter || priorityFilter || deptFilter)
+  const officerDeptName =
+    role === 'admin'
+      ? t('allDepartments')
+      : session?.profile.departmentId
+        ? (departments.get(session.profile.departmentId) ?? t('departmentPending'))
+        : t('officerWorkspaceLabel')
   const effectiveSelectedId =
     selectedId && cases.some(item => item.grievanceId === selectedId)
       ? selectedId
@@ -235,65 +252,15 @@ export function OfficerQueueView({
   const selectedCase = cases.find(item => item.grievanceId === effectiveSelectedId) ?? null
 
   return (
-    <div className="officer-shell">
-      <aside className="officer-rail" aria-label={t('officerNavLabel')}>
-        <div className="officer-rail-brand">
-          <AppLink to="/officer" navigate={navigate} className="brand">
-            <BrandMark />
-          </AppLink>
-          <span className="officer-rail-role">{t('officerWorkspaceLabel')}</span>
-        </div>
-
-        <div className="officer-dept-badge">
-          <Building2 size={15} aria-hidden />
-          <span>{officerDeptName}</span>
-        </div>
-
-        <nav className="officer-rail-nav" aria-label={t('officerNavLabel')}>
-          <AppLink to="/officer" navigate={navigate} current className="officer-nav-item">
-            <ListChecks size={17} aria-hidden />
-            <span>{t('officerQueueNav')}</span>
-          </AppLink>
-        </nav>
-
-        <div className="officer-rail-footer">
-          <LocaleMenu />
-          <button
-            type="button"
-            className="secondary-btn officer-signout-btn"
-            onClick={() => void onSignOut()}
-          >
-            <LogOut size={16} aria-hidden />
-            <span>{t('signOut')}</span>
-          </button>
-        </div>
-      </aside>
-
-      <div className="officer-main">
-        <header className="officer-mobile-header">
-          <AppLink to="/officer" navigate={navigate} className="brand">
-            <BrandMark />
-          </AppLink>
-          <div className="officer-mobile-actions">
-            <LocaleMenu />
-            <button
-              type="button"
-              className="secondary-btn signout-btn"
-              aria-label={t('signOut')}
-              onClick={() => void onSignOut()}
-            >
-              <LogOut size={16} aria-hidden />
-            </button>
-          </div>
-        </header>
-
-        <div className="officer-header-bar">
-          <div>
-            <h1>{t('officerQueueTitle')}</h1>
-            <p className="officer-subtitle">{t('demoActionNotice')}</p>
-          </div>
-          <span className="officer-dept-pill">{officerDeptName}</span>
-        </div>
+    <StaffShell
+      role={role}
+      active="queue"
+      deptName={officerDeptName}
+      title={role === 'admin' ? t('adminQueueTitle') : t('officerQueueTitle')}
+      subtitle={role === 'admin' ? t('adminQueueSubtitle') : t('demoActionNotice')}
+      navigate={navigate}
+      onSignOut={onSignOut}
+    >
 
         <div className="filter-bar officer-filters">
           <Field htmlFor="officer-search" label={t('searchLabel')} className="filter-field-search">
@@ -332,6 +299,20 @@ export function OfficerQueueView({
               ))}
             </select>
           </Field>
+          {role === 'admin' && (
+            <Field htmlFor="admin-dept-filter" label={t('departmentFilterLabel')}>
+              <select
+                id="admin-dept-filter"
+                value={deptFilter}
+                onChange={e => updateDepartment(e.target.value)}
+              >
+                <option value="">{t('allDepartments')}</option>
+                {[...departments.entries()].map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+            </Field>
+          )}
           <div className="filter-clear-wrap">
             <ActionButton
               variant="secondary"
@@ -512,7 +493,6 @@ export function OfficerQueueView({
             </aside>
           </div>
         )}
-      </div>
-    </div>
+    </StaffShell>
   )
 }

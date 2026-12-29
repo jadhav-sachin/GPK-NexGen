@@ -657,11 +657,11 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
     })
   })
 
-  // S03 empty state (no fake totals, no unbuilt notifications link)
+  // S03 empty state (no fake totals; T09c Inbox link now wired to real /citizen/notifications)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/citizen')
   await expect(page.getByRole('heading', { name: dictionaries.en.emptyCasesTitle })).toBeVisible()
-  await expect(page.getByRole('link', { name: /notifications/i })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: dictionaries.en.navNotifications })).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('citizen-s03-empty-1440.png'), fullPage: true })
 
