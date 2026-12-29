@@ -405,18 +405,10 @@ Open only that directory in that agent. Another agent uses another worktree/bran
 - `scripts/release/check-policy.mjs` fails if any path listed in `.github/main-excluded-paths.txt` is tracked, if `vercel.json` is missing or invalid, or if any kept doc contains a broken local relative markdown link.
 - Keep GitHub branch protection enabled on `main` requiring `release-policy` and `verify` status checks, pull requests, and no force-pushes.
 
-### Preparing a release
+### How `npm run release` works
 Never merge `integration` directly into `main` manually, and never merge `main` back into `integration` (that would delete internal docs from `integration`). Cherry-pick any `main`-only config or hotfix commits back to `integration`.
 
-```sh
-git fetch origin
-git switch integration
-git pull --ff-only origin integration
-npm run release -- --dry-run
-npm run release
-```
-
-`npm run release` (`scripts/release/release.mjs`) handles the entire release safely without manually creating or merging `release/*` branches:
+`npm run release` (`scripts/release/release.mjs`) handles the release safely without manually creating or merging `release/*` branches:
 - Runs the merge inside an isolated temporary Git worktree so your active checkout stays untouched on failure.
 - Merges `integration` into `main` with `--no-ff --no-commit`, preserving real Git merge history (no force pushes, no `-s ours`).
 - Automatically resolves modify/delete conflicts and strips newly added files matching `.github/main-excluded-paths.txt` (reading the union of both branches' manifests).
@@ -425,8 +417,85 @@ npm run release
 
 Optional flags: `--dry-run`, `--from <ref>` (default `integration`), `--to <branch>` (default `main`), `--message <msg>`.
 
-After reviewing and running `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` (and `npm run test:e2e` as applicable), push `main` when approved:
-- Direct push (if allowed): `git push origin main`
-- PR-protected `main`: `git push origin main:release/<version>` and open a PR into `main`
+> **Shell compatibility:** Run the commands below one line at a time (no `&&`), so they work identically in **Windows PowerShell**, **Git Bash**, and **Linux**. If Windows PowerShell blocks `npm.ps1` with a script execution error, replace `npm` with `npm.cmd` (for example, `npm.cmd run release -- --dry-run`).
 
-Merge/deploy only after `release-policy` and `verify` pass; Vercel and Render automatically deploy from `main`.
+### 1. Preparing a release
+Sync local branches with `origin` and confirm your working tree is clean:
+
+```sh
+git fetch origin
+git status
+git switch main
+git pull --ff-only origin main
+git switch integration
+git pull --ff-only origin integration
+```
+
+### 2. Previewing a release (dry-run)
+Preview commits, automatically excluded files, and the resulting `main` diff stat without modifying any branch:
+
+```sh
+npm run release -- --dry-run
+```
+
+*(PowerShell fallback: `npm.cmd run release -- --dry-run`)*
+
+### 3. Validating and pushing `main`
+Create the local release commit on `main`, inspect it, run verification checks on `main`, and push only after checks pass:
+
+```sh
+npm run release
+git switch main
+git show --stat HEAD
+node scripts/release/check-policy.mjs
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+```
+
+*(PowerShell fallback: use `npm.cmd` instead of `npm`.)*
+
+Push `main` (Vercel and Render automatically deploy from `main`):
+- **Direct push (if allowed):**
+  ```sh
+  git push origin main
+  ```
+- **PR-protected `main` (recommended):**
+  ```sh
+  git push origin main:release/<version>
+  ```
+  Open a PR from `release/<version>` into `main` on GitHub and merge after `release-policy` and `verify` pass.
+
+### 4. Returning to `integration`
+Return to `integration` for continued development:
+
+```sh
+git switch integration
+git status -sb
+```
+
+### 5. Recovering from a failed release
+`npm run release` runs in a temporary worktree, so a conflict or policy failure leaves `main` and `integration` unchanged.
+
+- **Working tree not clean:** Inspect changes (`git status`), then commit or stash them before re-running:
+  ```sh
+  git status
+  git stash push -m "wip before release"
+  ```
+- **Non-excluded merge conflict (e.g. `README.md`, `vercel.json`, source code):** Resolve the conflict on a branch off `integration`, merge into `integration`, then re-run `npm run release -- --dry-run` and `npm run release`.
+- **Policy check failure (excluded file leaked, invalid `vercel.json`, or broken doc link):** Fix the issue reported by `scripts/release/check-policy.mjs` on `integration`, commit, and re-run `npm run release -- --dry-run`.
+- **Interrupted run / stale temp worktree:** Clean up stale Git worktree metadata:
+  ```sh
+  git worktree list
+  git worktree prune
+  ```
+- **Undo a local, UNPUSHED release commit on `main`:** Check that `main` has not been pushed to `origin/main` first, then reset `main` back to `origin/main`:
+  ```sh
+  git log --oneline origin/main..main
+  git switch main
+  git reset --hard origin/main
+  git switch integration
+  ```
+  *(Never run `git reset --hard` on commits that have already been pushed to `origin/main`.)*
