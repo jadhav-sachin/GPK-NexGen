@@ -67,8 +67,12 @@ function start() {
     })
     const slaScheduler = createSlaScheduler({
       scanFn: () => sla.scanOnce(),
-      onError: () => {
-        console.warn('SLA monitor scan failed')
+      onError: error => {
+        const code =
+          error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code)
+            ? error.code
+            : 'UNKNOWN'
+        console.warn('SLA monitor scan failed', { code })
       },
     })
     const runs = createPgRunStore(database.pool)
@@ -91,8 +95,12 @@ function start() {
             const result = await orchestrator.processNext()
             if (result.status !== 'IDLE') drainAgain = true
           } while (drainAgain && !stopping)
-        } catch {
-          console.warn('Assignment orchestrator drain failed')
+        } catch (error) {
+          const code =
+            error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code)
+              ? error.code
+              : 'UNKNOWN'
+          console.warn('Assignment orchestrator drain failed', { code })
         } finally {
           draining = false
           activeDrain = null
