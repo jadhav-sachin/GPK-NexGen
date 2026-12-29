@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import type { Language } from '@nivaran/contracts'
 import type { IntakeDraft } from '../../ai/intake/index.js'
+import { createPgRunTx, type RunTx } from '../../ai/workflow/index.js'
 import { createPgGrievanceTx, type GrievanceTx } from '../grievances/index.js'
 
 export type ConversationRecord = {
@@ -61,7 +62,9 @@ export interface ConversationStore {
    * Executes conversation confirmation and grievance persistence inside one DB transaction
    * when backed by PostgreSQL so stale draft versions or DB failures leave zero orphan rows.
    */
-  withConfirmTransaction?<T>(fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined) => Promise<T>): Promise<T>
+  withConfirmTransaction?<T>(
+    fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined, runTx?: RunTx) => Promise<T>,
+  ): Promise<T>
   getConversation(conversationId: string): Promise<ConversationRecord | null>
   getGrievanceReference?(grievanceId: string): Promise<string | null>
   listMessages(conversationId: string): Promise<MessageRecord[]>
@@ -71,64 +74,69 @@ export function createInMemoryConversationStore(): ConversationStore {
   let conversations = new Map<string, ConversationRecord>()
   let messages: MessageRecord[] = []
   let idempotency = new Map<string, IntakeIdempotencyRecord>()
+  let txQueue: Promise<unknown> = Promise.resolve()
 
   return {
-    async withTransaction<T>(fn: (tx: ConversationTx) => Promise<T>): Promise<T> {
-      const nextConv = structuredClone(conversations)
-      const nextMsgs = structuredClone(messages)
-      const nextIdem = structuredClone(idempotency)
-      const tx: ConversationTx = {
-        async getIdempotency(scope, callerId, key) {
-          return nextIdem.get(`${scope}:${callerId}:${key}`) ?? null
-        },
-        async saveIdempotency(record) {
-          nextIdem.set(`${record.scope}:${record.callerId}:${record.idempotencyKey}`, record)
-        },
-        async getConversationForUpdate(conversationId) {
-          return nextConv.get(conversationId) ?? null
-        },
-        async insertConversation(record) {
-          nextConv.set(record.conversationId, record)
-          return record
-        },
-        async updateDraftVersioned(conversationId, expectedVersion, draft, updatedAt) {
-          const existing = nextConv.get(conversationId)
-          if (!existing || existing.draftVersion !== expectedVersion || existing.status !== 'OPEN') {
-            return null
-          }
-          const updated: ConversationRecord = {
-            ...existing,
-            draft,
-            draftVersion: existing.draftVersion + 1,
-            updatedAt,
-          }
-          nextConv.set(conversationId, updated)
-          return updated
-        },
-        async markConfirmedVersioned(conversationId, expectedVersion, grievanceId, runId, updatedAt) {
-          const existing = nextConv.get(conversationId)
-          if (!existing || existing.draftVersion !== expectedVersion || existing.status !== 'OPEN') {
-            return null
-          }
-          const updated: ConversationRecord = {
-            ...existing,
-            status: 'CONFIRMED',
-            grievanceId,
-            runId,
-            updatedAt,
-          }
-          nextConv.set(conversationId, updated)
-          return updated
-        },
-        async insertMessage(message) {
-          nextMsgs.push(message)
-        },
-      }
-      const result = await fn(tx)
-      conversations = nextConv
-      messages = nextMsgs
-      idempotency = nextIdem
-      return result
+    withTransaction<T>(fn: (tx: ConversationTx) => Promise<T>): Promise<T> {
+      const run = txQueue.then(async () => {
+        const nextConv = structuredClone(conversations)
+        const nextMsgs = structuredClone(messages)
+        const nextIdem = structuredClone(idempotency)
+        const tx: ConversationTx = {
+          async getIdempotency(scope, callerId, key) {
+            return nextIdem.get(`${scope}:${callerId}:${key}`) ?? null
+          },
+          async saveIdempotency(record) {
+            nextIdem.set(`${record.scope}:${record.callerId}:${record.idempotencyKey}`, record)
+          },
+          async getConversationForUpdate(conversationId) {
+            return nextConv.get(conversationId) ?? null
+          },
+          async insertConversation(record) {
+            nextConv.set(record.conversationId, record)
+            return record
+          },
+          async updateDraftVersioned(conversationId, expectedVersion, draft, updatedAt) {
+            const existing = nextConv.get(conversationId)
+            if (!existing || existing.draftVersion !== expectedVersion || existing.status !== 'OPEN') {
+              return null
+            }
+            const updated: ConversationRecord = {
+              ...existing,
+              draft,
+              draftVersion: existing.draftVersion + 1,
+              updatedAt,
+            }
+            nextConv.set(conversationId, updated)
+            return updated
+          },
+          async markConfirmedVersioned(conversationId, expectedVersion, grievanceId, runId, updatedAt) {
+            const existing = nextConv.get(conversationId)
+            if (!existing || existing.draftVersion !== expectedVersion || existing.status !== 'OPEN') {
+              return null
+            }
+            const updated: ConversationRecord = {
+              ...existing,
+              status: 'CONFIRMED',
+              grievanceId,
+              runId,
+              updatedAt,
+            }
+            nextConv.set(conversationId, updated)
+            return updated
+          },
+          async insertMessage(message) {
+            nextMsgs.push(message)
+          },
+        }
+        const result = await fn(tx)
+        conversations = nextConv
+        messages = nextMsgs
+        idempotency = nextIdem
+        return result
+      })
+      txQueue = run.catch(() => {})
+      return run
     },
 
     async getConversation(conversationId) {
@@ -293,11 +301,13 @@ export function createPgConversationStore(pool: Pool): ConversationStore {
         client.release()
       }
     },
-    async withConfirmTransaction<T>(fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined) => Promise<T>): Promise<T> {
+    async withConfirmTransaction<T>(
+      fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined, runTx?: RunTx) => Promise<T>,
+    ): Promise<T> {
       const client = await pool.connect()
       try {
         await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
-        const result = await fn(buildTx(client), createPgGrievanceTx(client))
+        const result = await fn(buildTx(client), createPgGrievanceTx(client), createPgRunTx(client))
         await client.query('COMMIT')
         return result
       } catch (error) {

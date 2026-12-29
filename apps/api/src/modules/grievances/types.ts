@@ -225,6 +225,7 @@ export interface GrievanceTx {
   }): Promise<GrievanceEventDto>
 
   getWorkOrderById(workOrderId: string): Promise<StoredWorkOrder | null>
+  getWorkOrderByIdempotencyKey?(idempotencyKey: string): Promise<StoredWorkOrder | null>
   insertWorkOrder(order: {
     readonly workOrderId: string
     readonly grievanceId: string

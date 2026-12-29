@@ -1,0 +1,328 @@
+import type { Pool, PoolClient } from 'pg'
+import type {
+  AppendRunEventInput,
+  AssignmentCheckpoint,
+  CreateRunRecord,
+  RecordToolExecutionInput,
+  RunState,
+  RunStep,
+  RunStore,
+  RunTx,
+  RunWorkflow,
+  StoredAgentRun,
+  StoredRunEvent,
+  StoredToolExecution,
+  ToolOutcome,
+  UpdateRunPatch,
+} from './types.js'
+import type { ReviewReason } from '../../modules/policy/index.js'
+
+type RunRow = {
+  run_id: string
+  grievance_id: string | null
+  conversation_id: string | null
+  workflow: RunWorkflow
+  state: RunState
+  checkpoint: AssignmentCheckpoint | null
+  trace_id: string | null
+  request_id: string
+  policy_version: string | null
+  idempotency_key: string
+  attempts: number
+  max_attempts: number
+  lease_owner: string | null
+  lease_expires_at: Date | string | null
+  next_attempt_at: Date | string
+  last_error_code: string | null
+  started_at: Date | string
+  finished_at: Date | string | null
+  updated_at: Date | string
+}
+
+type RunEventRow = {
+  event_id: string
+  run_id: string
+  sequence: number
+  step: RunStep
+  state: RunState
+  reason: ReviewReason | null
+  evidence_ids: string[] | null
+  metadata: Record<string, unknown> | null
+  created_at: Date | string
+}
+
+type ToolExecutionRow = {
+  execution_id: string
+  run_id: string
+  tool: string
+  arguments: Record<string, unknown> | null
+  result: Record<string, unknown> | null
+  outcome: ToolOutcome
+  idempotency_key: string
+  created_at: Date | string
+}
+
+function iso(v: Date | string): string {
+  return v instanceof Date ? v.toISOString() : new Date(v).toISOString()
+}
+
+function mapRun(row: RunRow): StoredAgentRun {
+  return {
+    runId: row.run_id,
+    grievanceId: row.grievance_id,
+    conversationId: row.conversation_id,
+    workflow: row.workflow,
+    state: row.state,
+    checkpoint: row.checkpoint ?? {},
+    traceId: row.trace_id,
+    requestId: row.request_id,
+    policyVersion: row.policy_version,
+    idempotencyKey: row.idempotency_key,
+    attempts: row.attempts,
+    maxAttempts: row.max_attempts,
+    leaseOwner: row.lease_owner,
+    leaseExpiresAt: row.lease_expires_at ? iso(row.lease_expires_at) : null,
+    nextAttemptAt: iso(row.next_attempt_at),
+    lastErrorCode: row.last_error_code,
+    startedAt: iso(row.started_at),
+    finishedAt: row.finished_at ? iso(row.finished_at) : null,
+    updatedAt: iso(row.updated_at),
+  }
+}
+
+function mapEvent(row: RunEventRow): StoredRunEvent {
+  return {
+    eventId: row.event_id,
+    runId: row.run_id,
+    sequence: row.sequence,
+    step: row.step,
+    state: row.state,
+    reason: row.reason,
+    evidenceIds: Array.isArray(row.evidence_ids) ? row.evidence_ids : [],
+    metadata: row.metadata ?? {},
+    createdAt: iso(row.created_at),
+  }
+}
+
+function mapExecution(row: ToolExecutionRow): StoredToolExecution {
+  return {
+    executionId: row.execution_id,
+    runId: row.run_id,
+    tool: row.tool,
+    arguments: row.arguments ?? {},
+    result: row.result ?? {},
+    outcome: row.outcome,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at),
+  }
+}
+
+export function createPgRunTx(client: PoolClient): RunTx {
+  return {
+    async getRunForUpdate(runId) {
+      const res = await client.query<RunRow>(
+        'SELECT * FROM public.agent_runs WHERE run_id = $1 FOR UPDATE',
+        [runId],
+      )
+      return res.rows[0] ? mapRun(res.rows[0]) : null
+    },
+    async getRunByIdempotencyKey(idempotencyKey) {
+      const res = await client.query<RunRow>(
+        'SELECT * FROM public.agent_runs WHERE idempotency_key = $1',
+        [idempotencyKey],
+      )
+      return res.rows[0] ? mapRun(res.rows[0]) : null
+    },
+    async insertRun(record: CreateRunRecord) {
+      const res = await client.query<RunRow>(
+        `INSERT INTO public.agent_runs (
+           run_id, grievance_id, conversation_id, workflow, state, checkpoint,
+           trace_id, request_id, policy_version, idempotency_key,
+           attempts, max_attempts, next_attempt_at, started_at, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, 0, $11, $12, $12, $12)
+         RETURNING *`,
+        [
+          record.runId,
+          record.grievanceId,
+          record.conversationId,
+          record.workflow,
+          record.state,
+          JSON.stringify(record.checkpoint ?? {}),
+          record.traceId,
+          record.requestId,
+          record.policyVersion,
+          record.idempotencyKey,
+          record.maxAttempts ?? 3,
+          record.at,
+        ],
+      )
+      return mapRun(res.rows[0]!)
+    },
+    async updateRun(runId: string, patch: UpdateRunPatch) {
+      const sets: string[] = ['updated_at = $2']
+      const vals: unknown[] = [runId, patch.updatedAt]
+      const add = (col: string, value: unknown, cast = '') => {
+        vals.push(value)
+        sets.push(`${col} = $${vals.length}${cast}`)
+      }
+      if (patch.state !== undefined) add('state', patch.state)
+      if (patch.checkpoint !== undefined) add('checkpoint', JSON.stringify(patch.checkpoint), '::jsonb')
+      if (patch.policyVersion !== undefined) add('policy_version', patch.policyVersion)
+      if (patch.leaseOwner !== undefined) add('lease_owner', patch.leaseOwner)
+      if (patch.leaseExpiresAt !== undefined) add('lease_expires_at', patch.leaseExpiresAt)
+      if (patch.nextAttemptAt !== undefined) add('next_attempt_at', patch.nextAttemptAt)
+      if (patch.lastErrorCode !== undefined) add('last_error_code', patch.lastErrorCode)
+      if (patch.finishedAt !== undefined) add('finished_at', patch.finishedAt)
+
+      const res = await client.query<RunRow>(
+        `UPDATE public.agent_runs SET ${sets.join(', ')} WHERE run_id = $1 RETURNING *`,
+        vals,
+      )
+      return res.rows[0] ? mapRun(res.rows[0]) : null
+    },
+    async nextEventSequence(runId: string) {
+      const res = await client.query<{ next_seq: number }>(
+        'SELECT COALESCE(MAX(sequence), 0) + 1 AS next_seq FROM public.agent_run_events WHERE run_id = $1',
+        [runId],
+      )
+      return Number(res.rows[0]?.next_seq ?? 1)
+    },
+    async appendRunEvent(input: AppendRunEventInput) {
+      // Lock the parent run row so concurrent appends serialize sequence numbering safely.
+      await client.query('SELECT run_id FROM public.agent_runs WHERE run_id = $1 FOR UPDATE', [input.runId])
+      const sequence = await this.nextEventSequence(input.runId)
+      const res = await client.query<RunEventRow>(
+        `INSERT INTO public.agent_run_events (
+           event_id, run_id, sequence, step, state, reason, evidence_ids, metadata, created_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)
+         RETURNING *`,
+        [
+          input.eventId,
+          input.runId,
+          sequence,
+          input.step,
+          input.state,
+          input.reason,
+          JSON.stringify(input.evidenceIds ?? []),
+          JSON.stringify(input.metadata ?? {}),
+          input.at,
+        ],
+      )
+      return mapEvent(res.rows[0]!)
+    },
+    async recordToolExecution(entry: RecordToolExecutionInput) {
+      const inserted = await client.query<ToolExecutionRow>(
+        `INSERT INTO public.tool_executions (
+           execution_id, run_id, tool, arguments, result, outcome, idempotency_key, created_at
+         )
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8)
+         ON CONFLICT (idempotency_key) DO NOTHING
+         RETURNING *`,
+        [
+          entry.executionId,
+          entry.runId,
+          entry.tool,
+          JSON.stringify(entry.arguments),
+          JSON.stringify(entry.result),
+          entry.outcome,
+          entry.idempotencyKey,
+          entry.at,
+        ],
+      )
+      if (inserted.rows[0]) return mapExecution(inserted.rows[0])
+      const existing = await client.query<ToolExecutionRow>(
+        'SELECT * FROM public.tool_executions WHERE idempotency_key = $1',
+        [entry.idempotencyKey],
+      )
+      return mapExecution(existing.rows[0]!)
+    },
+  }
+}
+
+export function createPgRunStore(pool: Pool): RunStore {
+  return {
+    async withTransaction<T>(fn: (tx: RunTx) => Promise<T>): Promise<T> {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+        const result = await fn(createPgRunTx(client))
+        await client.query('COMMIT')
+        return result
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    async claimNextRun({ leaseOwner, leaseDurationMs, nowIso }) {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+        const picked = await client.query<RunRow>(
+          `SELECT * FROM public.agent_runs
+           WHERE attempts < max_attempts
+             AND (
+               (state IN ('PENDING', 'RETRY') AND next_attempt_at <= $1)
+               OR (state = 'RUNNING' AND lease_expires_at <= $1)
+             )
+           ORDER BY started_at ASC
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED`,
+          [nowIso],
+        )
+        const row = picked.rows[0]
+        if (!row) {
+          await client.query('COMMIT')
+          return null
+        }
+        const expiresAt = new Date(Date.parse(nowIso) + leaseDurationMs).toISOString()
+        const updated = await client.query<RunRow>(
+          `UPDATE public.agent_runs
+           SET state = 'RUNNING',
+               attempts = attempts + 1,
+               lease_owner = $2,
+               lease_expires_at = $3,
+               updated_at = $1
+           WHERE run_id = $4
+           RETURNING *`,
+          [nowIso, leaseOwner, expiresAt, row.run_id],
+        )
+        await client.query('COMMIT')
+        return mapRun(updated.rows[0]!)
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    async getRun(runId) {
+      const res = await pool.query<RunRow>(
+        'SELECT * FROM public.agent_runs WHERE run_id = $1',
+        [runId],
+      )
+      return res.rows[0] ? mapRun(res.rows[0]) : null
+    },
+
+    async listRunEvents(runId) {
+      const res = await pool.query<RunEventRow>(
+        'SELECT * FROM public.agent_run_events WHERE run_id = $1 ORDER BY sequence ASC',
+        [runId],
+      )
+      return res.rows.map(mapEvent)
+    },
+
+    async listToolExecutions(runId) {
+      const res = await pool.query<ToolExecutionRow>(
+        'SELECT * FROM public.tool_executions WHERE run_id = $1 ORDER BY created_at ASC',
+        [runId],
+      )
+      return res.rows.map(mapExecution)
+    },
+  }
+}

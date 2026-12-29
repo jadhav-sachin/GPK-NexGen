@@ -129,6 +129,12 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
         async getWorkOrderById(workOrderId) {
           return draft.workOrders.get(workOrderId) ?? null
         },
+        async getWorkOrderByIdempotencyKey(idempotencyKey) {
+          for (const wo of draft.workOrders.values()) {
+            if (wo.idempotencyKey === idempotencyKey) return wo
+          }
+          return null
+        },
         async insertWorkOrder(order) {
           const row: StoredWorkOrder = {
             workOrderId: order.workOrderId,

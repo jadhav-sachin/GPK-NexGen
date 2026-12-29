@@ -394,6 +394,22 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
         return row ? mapWorkOrder(row) : null
       },
 
+      async getWorkOrderByIdempotencyKey(idempotencyKey) {
+        const res = await client.query<{
+          work_order_id: string
+          grievance_id: string
+          action: StoredWorkOrder['action']
+          status: StoredWorkOrder['status']
+          receipt_id: string | null
+          receipt_outcome: string | null
+          receipt_at: Date | string | null
+          dispatch_channel: string
+          idempotency_key: string
+        }>('SELECT * FROM public.work_orders WHERE idempotency_key = $1 FOR UPDATE', [idempotencyKey])
+        const row = res.rows[0]
+        return row ? mapWorkOrder(row) : null
+      },
+
       async insertWorkOrder(order) {
         const res = await client.query<{
           work_order_id: string

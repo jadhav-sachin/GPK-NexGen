@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { createFallbackIntakeExtractor, createGeminiIntakeExtractor } from './ai/intake/index.js'
 import { createClients } from './ai/providers/clients.js'
+import { createAssignmentOrchestrator, createPgRunStore } from './ai/workflow/index.js'
 import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
@@ -37,12 +38,38 @@ function start() {
             console.warn('GEMINI_API_KEY not configured; using deterministic development intake fallback extractor.')
             return createFallbackIntakeExtractor()
           })()
+    const runs = createPgRunStore(database.pool)
+    const orchestrator = createAssignmentOrchestrator({ runs, grievances, policies })
+    let draining = false
+    let drainAgain = false
+    const triggerAssignmentDrain = () => {
+      if (draining) {
+        drainAgain = true
+        return
+      }
+      draining = true
+      void (async () => {
+        try {
+          do {
+            drainAgain = false
+            const result = await orchestrator.processNext()
+            if (result.status !== 'IDLE') drainAgain = true
+          } while (drainAgain)
+        } catch {
+          console.warn('Assignment orchestrator drain failed')
+        } finally {
+          draining = false
+        }
+      })()
+    }
     const intake = extractor
       ? createIntakeService({
           store: createPgConversationStore(database.pool),
           policies,
           grievances,
           extractor,
+          runs,
+          onRunEnqueued: () => triggerAssignmentDrain(),
           onExtractorFallback: ({ requestId, reason }) => {
             console.warn('Intake extractor fallback triggered', { requestId, reason })
           },

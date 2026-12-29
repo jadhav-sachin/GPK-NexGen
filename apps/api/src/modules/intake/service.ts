@@ -8,6 +8,7 @@ import {
   type IntakeDraft,
   type IntakeExtractor,
 } from '../../ai/intake/index.js'
+import type { AssignmentCheckpoint, RunStore, RunTx } from '../../ai/workflow/index.js'
 import type { GrievanceService, HumanCaller } from '../grievances/index.js'
 import { DomainError, hashRequestPayload, type PolicyRepository } from '../policy/index.js'
 import type { ConversationStore } from './store.js'
@@ -41,10 +42,13 @@ export function createIntakeService(deps: {
   policies: PolicyRepository
   grievances: GrievanceService
   extractor: IntakeExtractor
+  runs?: RunStore
+  onRunEnqueued?: (runId: string) => void
+  resolveRunCheckpoint?: (draft: IntakeDraft) => AssignmentCheckpoint
   onExtractorFallback?: (event: ExtractorFallbackEvent) => void
   now?: () => Date
 }) {
-  const { store, policies, grievances, extractor, onExtractorFallback } = deps
+  const { store, policies, grievances, extractor, runs, onRunEnqueued, resolveRunCheckpoint, onExtractorFallback } = deps
   const now = deps.now ?? (() => new Date())
 
   async function listAllCategories() {
@@ -314,7 +318,12 @@ export function createIntakeService(deps: {
       const citizenId = assertCitizenOwner(caller)
       const requestHash = hashRequestPayload(input)
 
-      const runConfirm = async (tx: Parameters<Parameters<ConversationStore['withTransaction']>[0]>[0], grievanceTx?: Parameters<typeof grievances.createGrievanceInTx>[0]): Promise<SubmissionDto> => {
+      let enqueuedRunId: string | null = null
+      const runConfirm = async (
+        tx: Parameters<Parameters<ConversationStore['withTransaction']>[0]>[0],
+        grievanceTx?: Parameters<typeof grievances.createGrievanceInTx>[0],
+        runTx?: RunTx,
+      ): Promise<SubmissionDto> => {
         const existingIdem = await tx.getIdempotency(`conversation_confirm:${conversationId}`, citizenId, input.idempotencyKey)
         if (existingIdem) {
           if (existingIdem.requestHash !== requestHash) {
@@ -350,16 +359,56 @@ export function createIntakeService(deps: {
           ? await grievances.createGrievanceInTx(grievanceTx, caller, grievanceInput)
           : await grievances.createGrievance(caller, grievanceInput)
 
-        // T08a seam: runId is currently a correlation ID required by migration 000400 CHECK constraint
-        // and the confirm contract; durable agent_runs persistence and FK belong strictly to T08a.
+        const at = now().toISOString()
         const runId = randomUUID()
+        const currentPolicy = current.draft.categoryId
+          ? await policies.getCategoryById(current.draft.categoryId)
+          : null
+        const checkpoint: AssignmentCheckpoint = resolveRunCheckpoint
+          ? resolveRunCheckpoint(current.draft)
+          : { confidence: null }
+
+        const persistRun = async (rtx: RunTx) => {
+          await rtx.insertRun({
+            runId,
+            grievanceId: created.grievanceId,
+            conversationId,
+            workflow: 'ASSIGNMENT',
+            state: 'PENDING',
+            checkpoint,
+            traceId: caller.requestId,
+            requestId: caller.requestId,
+            policyVersion: currentPolicy?.policyVersion ?? null,
+            idempotencyKey: input.idempotencyKey,
+            at,
+          })
+          await rtx.appendRunEvent({
+            eventId: randomUUID(),
+            runId,
+            step: 'INTAKE',
+            state: 'SUCCEEDED',
+            reason: null,
+            metadata: {
+              draftVersion: current.draftVersion,
+              policyVersion: currentPolicy?.policyVersion ?? null,
+            },
+            at,
+          })
+          enqueuedRunId = runId
+        }
+
+        if (runTx) {
+          await persistRun(runTx)
+        } else if (runs) {
+          await runs.withTransaction(persistRun)
+        }
 
         const updated = await tx.markConfirmedVersioned(
           conversationId,
           current.draftVersion,
           created.grievanceId,
           runId,
-          now().toISOString(),
+          at,
         )
         if (!updated) throw new DomainError('CONFLICT', 'Concurrent confirmation conflict')
 
@@ -379,10 +428,15 @@ export function createIntakeService(deps: {
         return dto
       }
 
-      if (store.withConfirmTransaction) {
-        return store.withConfirmTransaction(runConfirm)
+      const dto = store.withConfirmTransaction
+        ? await store.withConfirmTransaction(runConfirm)
+        : await store.withTransaction(tx => runConfirm(tx))
+
+      // Notify assignment worker only AFTER the database transaction commits.
+      if (enqueuedRunId && onRunEnqueued) {
+        onRunEnqueued(enqueuedRunId)
       }
-      return store.withTransaction(tx => runConfirm(tx))
+      return dto
     },
   }
 }

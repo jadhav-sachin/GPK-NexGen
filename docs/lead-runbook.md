@@ -176,3 +176,14 @@ Core narrative: "One conversation turns a messy citizen grievance into a trackab
 - 2–5 minute demo video: problem/solution 20s; routine voice-to-tool 70s; sensitive gate 40s; duplicate/SLA 50s; trace, dispute and impact 40s. Adjust to fit actual organizer range.
 - Check clean repo and README/architecture/API, actual deployed interface, public redacted Langfuse link opened signed-out, video access and official portal submission requirements. Confirm exact current rules before final submit. Keep a local demo with same real provider and seeded synthetic data as fallback; label any recorded fallback honestly.
 
+
+
+Independently review TASK_ID against all authoritative requirements, acceptance criteria and quality gates.
+
+Inspect the complete implementation, including committed, uncommitted and untracked changes against the correct task baseline.
+
+Check correctness, security, authorization, database compatibility, edge cases, integration, regressions, performance and test coverage. Verify actual behavior where possible.
+
+Run applicable validation checks using isolated data
+
+
