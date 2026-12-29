@@ -406,19 +406,27 @@ Open only that directory in that agent. Another agent uses another worktree/bran
 - Keep GitHub branch protection enabled on `main` requiring `release-policy` and `verify` status checks, pull requests, and no force-pushes.
 
 ### Preparing a release
-Never merge `integration` directly into `main`, and never merge `main` back into `integration` (that would delete internal docs from `integration`). Cherry-pick any `main`-only config or hotfix commits back to `integration`.
+Never merge `integration` directly into `main` manually, and never merge `main` back into `integration` (that would delete internal docs from `integration`). Cherry-pick any `main`-only config or hotfix commits back to `integration`.
 
 ```sh
 git fetch origin
 git switch integration
 git pull --ff-only origin integration
-git switch -c release/<version>
-node scripts/release/prepare-release.mjs --dry-run
-node scripts/release/prepare-release.mjs
-git diff --cached --stat
-git commit -m "chore(release): prepare <version> release"
-npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e
-git push -u origin release/<version>
+npm run release -- --dry-run
+npm run release
 ```
 
-Open a PR from `release/<version>` into `main`. Merge only after `release-policy` and `verify` pass; Vercel and Render automatically deploy from `main`. Because every `release/<version>` branch descends from `integration` and removes the same excluded paths, future release merges advance the shared merge base cleanly without force pushes or reintroducing excluded files.
+`npm run release` (`scripts/release/release.mjs`) handles the entire release safely without manually creating or merging `release/*` branches:
+- Runs the merge inside an isolated temporary Git worktree so your active checkout stays untouched on failure.
+- Merges `integration` into `main` with `--no-ff --no-commit`, preserving real Git merge history (no force pushes, no `-s ours`).
+- Automatically resolves modify/delete conflicts and strips newly added files matching `.github/main-excluded-paths.txt` (reading the union of both branches' manifests).
+- Aborts cleanly without modifying `main` if any non-excluded file has a merge conflict or if `scripts/release/check-policy.mjs` fails (invalid `vercel.json`, leftover excluded file, or broken relative link in kept docs).
+- Commits the verified release locally on `main` and **never pushes automatically**.
+
+Optional flags: `--dry-run`, `--from <ref>` (default `integration`), `--to <branch>` (default `main`), `--message <msg>`.
+
+After reviewing and running `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` (and `npm run test:e2e` as applicable), push `main` when approved:
+- Direct push (if allowed): `git push origin main`
+- PR-protected `main`: `git push origin main:release/<version>` and open a PR into `main`
+
+Merge/deploy only after `release-policy` and `verify` pass; Vercel and Render automatically deploy from `main`.

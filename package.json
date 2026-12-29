@@ -19,6 +19,7 @@
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
     "test": "tsc -b apps/api && vitest run",
     "build": "tsc -b && npm run build -w @nivaran/web",
+    "release": "node scripts/release/release.mjs",
     "start": "npm run start -w @nivaran/api",
     "test:e2e": "playwright test"
   },
