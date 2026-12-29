@@ -5,6 +5,11 @@ import { createAssignmentOrchestrator, createPgRunStore } from './ai/workflow/in
 import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
+import {
+  createGeminiEmbeddingProvider,
+  createHistoryService,
+  createPgHistoryStore,
+} from './modules/history/index.js'
 import { createIntakeService, createPgConversationStore } from './modules/intake/index.js'
 import { createPgPolicyRepository } from './modules/policy/index.js'
 import { createApp } from './app.js'
@@ -38,6 +43,17 @@ function start() {
             console.warn('GEMINI_API_KEY not configured; using deterministic development intake fallback extractor.')
             return createFallbackIntakeExtractor()
           })()
+    const embedder = clients.gemini
+      ? createGeminiEmbeddingProvider({
+          client: clients.gemini,
+          model: settings.EMBEDDING_MODEL,
+          dimensions: settings.EMBEDDING_DIMENSIONS,
+        })
+      : undefined
+    const history = createHistoryService({
+      store: createPgHistoryStore(database.pool),
+      embedder,
+    })
     const runs = createPgRunStore(database.pool)
     const orchestrator = createAssignmentOrchestrator({ runs, grievances, policies, tracing })
     let draining = false
@@ -87,6 +103,7 @@ function start() {
       policies,
       grievances,
       intake,
+      history,
       startDrain: () => triggerAssignmentDrain(),
       stopDrain: async () => {
         stopping = true
