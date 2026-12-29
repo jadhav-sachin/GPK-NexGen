@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../apps/api/src/app.js'
+import { instrument } from '../apps/api/src/ai/tracing/index.js'
 import {
   createAssignmentOrchestrator,
   createInMemoryRunStore,
@@ -9,6 +11,7 @@ import {
 } from '../apps/api/src/ai/workflow/index.js'
 import { createFallbackIntakeExtractor } from '../apps/api/src/ai/intake/index.js'
 import {
+  AI_SYSTEM_ACTOR,
   createAuthService,
   createInMemoryProfileRepository,
   toHumanActor,
@@ -475,5 +478,529 @@ describe('T08a durable assignment orchestration', () => {
     } finally {
       server.close()
     }
+  })
+
+  it('uses transaction-bound policy read and locks conversation before idempotency check during confirmDraft', async () => {
+    const callOrder: string[] = []
+    let poolPolicyLookupsDuringConfirm = 0
+    let insideConfirm = false
+
+    const basePolicies = createInMemoryPolicyRepository({
+      categories: [makePolicy()],
+      departments: [DEPT_ROUTINE],
+    })
+    const trackedPolicies = {
+      ...basePolicies,
+      async getCategoryById(id: string) {
+        if (insideConfirm) poolPolicyLookupsDuringConfirm++
+        return basePolicies.getCategoryById(id)
+      },
+    }
+    const baseConv = createInMemoryConversationStore()
+    const grievanceStore = createInMemoryGrievanceStore(basePolicies)
+    const runs = createInMemoryRunStore()
+    const trackedConv: typeof baseConv = {
+      ...baseConv,
+      async withConfirmTransaction<T>(
+        fn: Parameters<NonNullable<typeof baseConv.withConfirmTransaction>>[0],
+      ): Promise<T> {
+        insideConfirm = true
+        try {
+          return (await baseConv.withTransaction(async tx => {
+            const wrappedTx = {
+              ...tx,
+              async getConversationForUpdate(id: string) {
+                callOrder.push('getConversationForUpdate')
+                return tx.getConversationForUpdate(id)
+              },
+              async getIdempotency(scope: string, callerId: string, key: string) {
+                callOrder.push('getIdempotency')
+                return tx.getIdempotency(scope, callerId, key)
+              },
+            }
+            return grievanceStore.withTransaction(gtx =>
+              runs.withTransaction(rtx => fn(wrappedTx, gtx, rtx)),
+            )
+          })) as T
+        } finally {
+          insideConfirm = false
+        }
+      },
+    }
+    const grievances = createGrievanceService({
+      store: grievanceStore,
+      policies: trackedPolicies,
+      dispatchAdapter: createSimulatedDispatchAdapter(),
+    })
+    const intake = createIntakeService({
+      store: trackedConv,
+      policies: trackedPolicies,
+      grievances,
+      extractor: createFallbackIntakeExtractor(),
+      runs,
+      resolveRunCheckpoint: () => ({ confidence: 0.9 }),
+    })
+
+    const caller = asCaller(citizenA)
+    const { conversationId } = await intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+    const edited = await intake.editDraft(caller, conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Pool deadlock regression', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+    })
+
+    callOrder.length = 0
+    await intake.confirmDraft(caller, conversationId, { draftVersion: edited.draftVersion, idempotencyKey: randomUUID() })
+
+    expect(poolPolicyLookupsDuringConfirm).toBe(0)
+    expect(callOrder.indexOf('getConversationForUpdate')).toBeGreaterThanOrEqual(0)
+    expect(callOrder.indexOf('getIdempotency')).toBeGreaterThan(callOrder.indexOf('getConversationForUpdate'))
+  })
+
+  it('allows two citizens to confirm separate conversations with the same raw idempotencyKey without run-key collision', async () => {
+    const h = buildHarness({ confidence: 0.9 })
+    const sharedKey = randomUUID()
+
+    const c1 = asCaller(citizenA)
+    const conv1 = await h.intake.startConversation(c1, { language: 'en', idempotencyKey: randomUUID() })
+    const ed1 = await h.intake.editDraft(c1, conv1.conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Citizen A issue', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'MEDIUM' },
+    })
+
+    const c2 = asCaller(citizenB)
+    const conv2 = await h.intake.startConversation(c2, { language: 'en', idempotencyKey: randomUUID() })
+    const ed2 = await h.intake.editDraft(c2, conv2.conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Citizen B issue', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'MEDIUM' },
+    })
+
+    const sub1 = await h.intake.confirmDraft(c1, conv1.conversationId, { draftVersion: ed1.draftVersion, idempotencyKey: sharedKey })
+    const sub2 = await h.intake.confirmDraft(c2, conv2.conversationId, { draftVersion: ed2.draftVersion, idempotencyKey: sharedKey })
+    expect(sub1.runId).not.toBe(sub2.runId)
+
+    const r1 = await h.runs.getRun(sub1.runId)
+    const r2 = await h.runs.getRun(sub2.runId)
+    expect(r1?.idempotencyKey).not.toBe(r2?.idempotencyKey)
+  })
+
+  it('backfills POLICY event and tool record idempotently on crash-resume after assessAndGate committed ASSIGNED', async () => {
+    let clock = Date.parse('2026-12-29T10:00:00.000Z')
+    let dispatchCalls = 0
+    const adapter: SimulatedDispatchAdapter = {
+      async dispatch() {
+        dispatchCalls++
+        return {
+          status: 'COMPLETED',
+          receiptId: deriveStepKey('resume-receipt', String(dispatchCalls)),
+          outcome: 'Simulated routing completed',
+          at: new Date(clock).toISOString(),
+        }
+      },
+    }
+    const h = buildHarness({ dispatchAdapter: adapter, confidence: 0.93, now: () => new Date(clock) })
+    const caller = asCaller(citizenA)
+    const { conversationId } = await h.intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+    const edited = await h.intake.editDraft(caller, conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Crash after assessAndGate', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+    })
+    const sub = await h.intake.confirmDraft(caller, conversationId, { draftVersion: edited.draftVersion, idempotencyKey: randomUUID() })
+
+    // Simulate Worker A claiming, committing assessAndGate -> ASSIGNED, and crashing BEFORE recording POLICY event.
+    const claimed = await h.runs.claimNextRun({ leaseOwner: 'crashed-a', leaseDurationMs: 10_000, nowIso: new Date(clock).toISOString() })
+    expect(claimed?.runId).toBe(sub.runId)
+    await h.grievances.assessAndGate(
+      { kind: 'system', actor: AI_SYSTEM_ACTOR, requestId: randomUUID(), runId: sub.runId, model: null, tool: 'assess_and_gate' },
+      { grievanceId: sub.grievanceId, expectedVersion: 1, idempotencyKey: deriveStepKey(sub.runId, 'assess_and_gate'), categoryId: 'CAT-T08A-ROUTINE', confidence: 0.93, summary: 'Crash after assessAndGate' },
+    )
+    expect((await h.runs.listRunEvents(sub.runId)).map(e => e.step)).toEqual(['INTAKE'])
+
+    // Advance past lease expiry -> Worker B recovers cleanly and backfills POLICY + EXECUTION with zero duplicates.
+    clock += 11_000
+    const outcome = await h.orchestrator.processNext()
+    expect(outcome).toMatchObject({ status: 'ASSIGNED', runId: sub.runId })
+    expect(dispatchCalls).toBe(1)
+
+    const events = await h.runs.listRunEvents(sub.runId)
+    expect(events.map(e => [e.sequence, e.step, e.state])).toEqual([
+      [1, 'INTAKE', 'SUCCEEDED'],
+      [2, 'POLICY', 'SUCCEEDED'],
+      [3, 'EXECUTION', 'SUCCEEDED'],
+    ])
+    const tools = await h.runs.listToolExecutions(sub.runId)
+    expect(tools.map(t => [t.tool, t.outcome])).toEqual([
+      ['assess_and_gate', 'SUCCEEDED'],
+      ['create_work_order', 'SUCCEEDED'],
+    ])
+
+    // Re-appending an already persisted deterministic event is a no-op.
+    const replayed = await h.runs.withTransaction(tx =>
+      tx.appendRunEvent({
+        eventId: deriveStepKey(sub.runId, 'event_policy_assigned'),
+        runId: sub.runId,
+        step: 'POLICY',
+        state: 'SUCCEEDED',
+        reason: null,
+        at: new Date(clock).toISOString(),
+      }),
+    )
+    expect(replayed.eventId).toBe(events[1]!.eventId)
+    expect((await h.runs.listRunEvents(sub.runId))).toHaveLength(3)
+  })
+
+  it('reaps expired-lease runs that exhausted maxAttempts to FAILED instead of leaving them stuck RUNNING', async () => {
+    let clock = Date.parse('2026-12-29T10:00:00.000Z')
+    const h = buildHarness({ confidence: 0.9, now: () => new Date(clock) })
+    const caller = asCaller(citizenA)
+    const { conversationId } = await h.intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+    const edited = await h.intake.editDraft(caller, conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Exhausted lease test', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+    })
+    const sub = await h.intake.confirmDraft(caller, conversationId, { draftVersion: edited.draftVersion, idempotencyKey: randomUUID() })
+
+    // Claim 3 times across expired leases without finishing.
+    for (let i = 0; i < 3; i++) {
+      const c = await h.runs.claimNextRun({ leaseOwner: `worker-${i}`, leaseDurationMs: 5_000, nowIso: new Date(clock).toISOString() })
+      expect(c?.attempts).toBe(i + 1)
+      clock += 6_000
+    }
+
+    expect(await h.orchestrator.processNext()).toEqual({ status: 'IDLE' })
+    const failed = await h.runs.getRun(sub.runId)
+    expect(failed?.state).toBe('FAILED')
+    expect(failed?.lastErrorCode).toBe('LEASE_EXHAUSTED')
+    expect(failed?.leaseOwner).toBeNull()
+    expect(failed?.finishedAt).toBeTruthy()
+    expect((await h.runs.listRunEvents(sub.runId)).at(-1)).toMatchObject({ step: 'EXECUTION', state: 'FAILED' })
+  })
+
+  it('serializes concurrent in-memory RunStore transactions and resumes PENDING work orders across version bumps', async () => {
+    const h = buildHarness({ confidence: 0.92 })
+    const caller = asCaller(citizenA)
+    const { conversationId } = await h.intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+    const edited = await h.intake.editDraft(caller, conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Concurrent run tx & WO resume', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+    })
+    const sub = await h.intake.confirmDraft(caller, conversationId, { draftVersion: edited.draftVersion, idempotencyKey: randomUUID() })
+
+    // 10 concurrent event appends must preserve every row with unique sequential numbering.
+    await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        h.runs.withTransaction(async tx => {
+          await new Promise(r => setTimeout(r, idx % 2 === 0 ? 5 : 1))
+          await tx.appendRunEvent({
+            eventId: deriveStepKey(sub.runId, `concurrent_${idx}`),
+            runId: sub.runId,
+            step: 'POLICY',
+            state: 'RUNNING',
+            reason: null,
+            at: new Date().toISOString(),
+          })
+        }),
+      ),
+    )
+    const evs = await h.runs.listRunEvents(sub.runId)
+    expect(evs).toHaveLength(11) // 1 INTAKE + 10 concurrent
+    expect(evs.map(e => e.sequence)).toEqual(Array.from({ length: 11 }, (_, i) => i + 1))
+
+    // Seed a PENDING work order directly, bump grievance version via startProgress, then resume createWorkOrder.
+    const sysCaller = { kind: 'system' as const, actor: AI_SYSTEM_ACTOR, requestId: randomUUID(), runId: sub.runId, model: null, tool: 'create_work_order' }
+    await h.grievances.assessAndGate(sysCaller, {
+      grievanceId: sub.grievanceId,
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      categoryId: 'CAT-T08A-ROUTINE',
+      confidence: 0.92,
+      summary: 'Assigned',
+    })
+    const woKey = deriveStepKey(sub.runId, 'pending_wo_resume')
+    await h.grievanceStore.withTransaction(tx =>
+      tx.insertWorkOrder({
+        workOrderId: randomUUID(),
+        grievanceId: sub.grievanceId,
+        action: 'ROUTING',
+        dispatchChannel: 'internal_mock_water',
+        status: 'PENDING',
+        receipt: null,
+        idempotencyKey: woKey,
+        at: new Date().toISOString(),
+      }),
+    )
+    await h.grievances.startProgress(asCaller(officerDept1), sub.grievanceId, {
+      expectedVersion: 2,
+      idempotencyKey: randomUUID(),
+      reason: 'Work started before WO resume',
+    })
+    const resumed = await h.grievances.createWorkOrder(sysCaller, sub.grievanceId, {
+      action: 'ROUTING',
+      expectedVersion: 2, // stale compared to current v3, but matches the existing PENDING order
+      idempotencyKey: woKey,
+    })
+    expect(resumed.status).toBe('COMPLETED')
+    expect(resumed.receipt?.receiptId).toBeTruthy()
+
+    // Runtime guard rejects non-system caller on getGrievanceForWorkflow.
+    await expect(
+      h.grievances.getGrievanceForWorkflow(caller as unknown as typeof sysCaller, sub.grievanceId),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+
+  it('emits redacted assignment.run trace spans without raw complaint text or PII', async () => {
+    const exporter = new InMemorySpanExporter()
+    const tracing = instrument(new SimpleSpanProcessor({ exporter }))
+    try {
+      const h = buildHarness({ confidence: 0.91 })
+      const orchestrator = createAssignmentOrchestrator({
+        runs: h.runs,
+        grievances: h.grievances,
+        policies: h.policies,
+        tracing,
+        leaseOwner: 'traced-worker',
+      })
+      const caller = asCaller(citizenA)
+      const { conversationId } = await h.intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+      const edited = await h.intake.editDraft(caller, conversationId, {
+        expectedVersion: 1,
+        idempotencyKey: randomUUID(),
+        draft: {
+          description: 'PRIVATE_COMPLAINT_TEXT_DO_NOT_EXPORT 9876543210',
+          categoryId: 'CAT-T08A-ROUTINE',
+          location: 'Nanded',
+          urgency: 'HIGH',
+        },
+      })
+      const sub = await h.intake.confirmDraft(caller, conversationId, {
+        draftVersion: edited.draftVersion,
+        idempotencyKey: randomUUID(),
+      })
+
+      const outcome = await orchestrator.processNext()
+      expect(outcome).toMatchObject({ status: 'ASSIGNED', runId: sub.runId })
+
+      const spans = exporter.getFinishedSpans()
+      expect(spans).toHaveLength(1)
+      expect(spans[0]?.name).toBe('assignment.run')
+      expect(spans[0]?.attributes).toMatchObject({
+        'langfuse.trace.metadata.runId': sub.runId,
+        'langfuse.trace.metadata.grievanceId': sub.grievanceId,
+        'nivaran.workflow.outcome': 'ASSIGNED',
+        'nivaran.policy.version': POLICY_V1,
+      })
+      expect(JSON.stringify(spans[0]?.attributes)).not.toContain('PRIVATE_COMPLAINT_TEXT_DO_NOT_EXPORT')
+      expect(JSON.stringify(spans[0]?.attributes)).not.toContain('9876543210')
+    } finally {
+      await tracing.shutdown()
+    }
+  })
+
+  it('fences stale lease owners so reclaimed runs cannot be overwritten and guards finalized work orders', async () => {
+    let clock = Date.parse('2026-12-29T10:00:00.000Z')
+    let releaseStalled!: () => void
+    let workerAInDispatch!: () => void
+    const stalledPromise = new Promise<void>(resolve => { releaseStalled = resolve })
+    const inDispatchPromise = new Promise<void>(resolve => { workerAInDispatch = resolve })
+    let dispatchCount = 0
+
+    const adapter: SimulatedDispatchAdapter = {
+      async dispatch() {
+        dispatchCount++
+        if (dispatchCount === 1) {
+          workerAInDispatch()
+          await stalledPromise
+        }
+        return {
+          status: 'COMPLETED',
+          receiptId: deriveStepKey('fenced-receipt', String(dispatchCount)),
+          outcome: `Receipt #${dispatchCount}`,
+          at: new Date(clock).toISOString(),
+        }
+      },
+    }
+
+    const exporter = new InMemorySpanExporter()
+    const tracing = instrument(new SimpleSpanProcessor({ exporter }))
+    try {
+      const h = buildHarness({ dispatchAdapter: adapter, confidence: 0.92, now: () => new Date(clock) })
+      const workerA = createAssignmentOrchestrator({
+        runs: h.runs,
+        grievances: h.grievances,
+        policies: h.policies,
+        tracing,
+        leaseOwner: 'worker-a',
+        leaseDurationMs: 5_000,
+        now: () => new Date(clock),
+      })
+      const workerB = createAssignmentOrchestrator({
+        runs: h.runs,
+        grievances: h.grievances,
+        policies: h.policies,
+        tracing,
+        leaseOwner: 'worker-b',
+        leaseDurationMs: 10_000,
+        now: () => new Date(clock),
+      })
+
+      const caller = asCaller(citizenA)
+      const { conversationId } = await h.intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+      const edited = await h.intake.editDraft(caller, conversationId, {
+        expectedVersion: 1,
+        idempotencyKey: randomUUID(),
+        draft: { description: 'Lease fencing test', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+      })
+      const sub = await h.intake.confirmDraft(caller, conversationId, { draftVersion: edited.draftVersion, idempotencyKey: randomUUID() })
+
+      // Start Worker A and pause it inside Phase 2 dispatch.
+      const pA = workerA.processNext()
+      await inDispatchPromise
+
+      // Expire Worker A's lease -> Worker B reclaims and completes.
+      clock += 6_000
+      const outB = await workerB.processNext()
+      expect(outB).toMatchObject({ status: 'ASSIGNED', runId: sub.runId })
+      const winnerReceipt = (outB as { receiptId: string }).receiptId
+
+      // Resume stalled Worker A: must NOT overwrite Worker B's work-order receipt or SUCCEEDED run.
+      releaseStalled()
+      const outA = await pA
+      expect(outA).toEqual({ status: 'IDLE' })
+
+      const finalRun = await h.runs.getRun(sub.runId)
+      expect(finalRun?.state).toBe('SUCCEEDED')
+      expect(finalRun?.checkpoint.receiptId).toBe(winnerReceipt)
+      expect(exporter.getFinishedSpans().map(s => s.attributes['nivaran.workflow.outcome']).sort()).toEqual([
+        'ASSIGNED',
+        'STALE_LEASE',
+      ])
+
+      // Direct guard check: updateWorkOrderStatus returns null once COMPLETED.
+      const woId = (outB as { workOrderId: string }).workOrderId
+      const blockedOverwrite = await h.grievanceStore.withTransaction(tx =>
+        tx.updateWorkOrderStatus(woId, 'FAILED', null, new Date(clock).toISOString()),
+      )
+      expect(blockedOverwrite).toBeNull()
+    } finally {
+      await tracing.shutdown()
+    }
+  })
+
+  it('handles policy-flip on resumed ASSIGNED, failed-dispatch crash recovery, and missing grievanceId FAILED outcome', async () => {
+    const clock = Date.parse('2026-12-29T10:00:00.000Z')
+    const policies = createInMemoryPolicyRepository({
+      categories: [makePolicy()],
+      departments: [DEPT_ROUTINE],
+    })
+    const grievanceStore = createInMemoryGrievanceStore(policies)
+    const runs = createInMemoryRunStore()
+    const dispatchAdapter = createSimulatedDispatchAdapter()
+    const grievances = createGrievanceService({
+      store: grievanceStore,
+      policies,
+      dispatchAdapter,
+      now: () => new Date(clock),
+    })
+    const intake = createIntakeService({
+      store: createInMemoryConversationStore(),
+      policies,
+      grievances,
+      extractor: createFallbackIntakeExtractor(),
+      runs,
+      resolveRunCheckpoint: () => ({ confidence: 0.92 }),
+      now: () => new Date(clock),
+    })
+    const orchestrator = createAssignmentOrchestrator({
+      runs,
+      grievances,
+      policies,
+      leaseOwner: 'recovery-worker',
+      leaseDurationMs: 5_000,
+      now: () => new Date(clock),
+    })
+
+    // 1. Policy flips to sensitive=true AFTER assessAndGate committed ASSIGNED -> retry routes grievance to HUMAN_REVIEW.
+    const caller = asCaller(citizenA)
+    const c1 = await intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+    const ed1 = await intake.editDraft(caller, c1.conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Policy flip after ASSIGNED', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+    })
+    const sub1 = await intake.confirmDraft(caller, c1.conversationId, { draftVersion: ed1.draftVersion, idempotencyKey: randomUUID() })
+    await grievances.assessAndGate(
+      { kind: 'system', actor: AI_SYSTEM_ACTOR, requestId: randomUUID(), runId: sub1.runId, model: null, tool: 'assess_and_gate' },
+      { grievanceId: sub1.grievanceId, expectedVersion: 1, idempotencyKey: deriveStepKey(sub1.runId, 'assess_and_gate'), categoryId: 'CAT-T08A-ROUTINE', confidence: 0.92, summary: 'Pre-flip assigned' },
+    )
+    policies.upsertCategory(makePolicy({ sensitive: true, autoResolutionAllowed: false, policyVersion: POLICY_V2 }))
+    const flipped = await orchestrator.processNext()
+    expect(flipped).toMatchObject({ status: 'REVIEW', runId: sub1.runId, reason: 'SENSITIVE', policyVersion: POLICY_V2 })
+    const g1 = await grievances.getGrievanceDetail(asCaller(centralAdmin), sub1.grievanceId)
+    expect(g1.status).toBe('HUMAN_REVIEW')
+    expect((await grievances.listReviews(asCaller(centralAdmin), { limit: 10 })).items.some(r => r.grievance.grievanceId === sub1.grievanceId && r.reason === 'SENSITIVE')).toBe(true)
+
+    // 2. Restore routine policy; crash after failed dispatch already moved grievance to HUMAN_REVIEW -> reports FAILED_ACTION.
+    policies.upsertCategory(makePolicy({ sensitive: false, autoResolutionAllowed: true, policyVersion: POLICY_V1 }))
+    const c2 = await intake.startConversation(caller, { language: 'en', idempotencyKey: randomUUID() })
+    const ed2 = await intake.editDraft(caller, c2.conversationId, {
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      draft: { description: 'Crash after failed dispatch', categoryId: 'CAT-T08A-ROUTINE', location: 'Nanded', urgency: 'HIGH' },
+    })
+    const sub2 = await intake.confirmDraft(caller, c2.conversationId, { draftVersion: ed2.draftVersion, idempotencyKey: randomUUID() })
+    const sys = { kind: 'system' as const, actor: AI_SYSTEM_ACTOR, requestId: randomUUID(), runId: sub2.runId, model: null, tool: 'create_work_order' }
+    await grievances.assessAndGate(sys, {
+      grievanceId: sub2.grievanceId,
+      expectedVersion: 1,
+      idempotencyKey: deriveStepKey(sub2.runId, 'assess_and_gate'),
+      categoryId: 'CAT-T08A-ROUTINE',
+      confidence: 0.92,
+      summary: 'Assigned before failed WO',
+    })
+    await grievanceStore.withTransaction(tx =>
+      tx.insertWorkOrder({
+        workOrderId: randomUUID(),
+        grievanceId: sub2.grievanceId,
+        action: 'ROUTING',
+        dispatchChannel: 'internal_mock_water',
+        status: 'FAILED',
+        receipt: null,
+        idempotencyKey: deriveStepKey(sub2.runId, 'routing_work_order'),
+        at: new Date(clock).toISOString(),
+      }),
+    )
+    await grievances.routeFailedActionToReview(sys, sub2.grievanceId, {
+      expectedVersion: 2,
+      idempotencyKey: deriveStepKey(sub2.runId, 'failed_dispatch_review'),
+      summary: 'Failed routing dispatch',
+    })
+    const rec2 = await orchestrator.processNext()
+    expect(rec2).toMatchObject({ status: 'REVIEW', runId: sub2.runId, reason: 'FAILED_ACTION' })
+    expect((await runs.listRunEvents(sub2.runId)).at(-1)).toMatchObject({ step: 'EXECUTION', state: 'FAILED', reason: 'FAILED_ACTION' })
+
+    // 3. Missing grievanceId returns FAILED (not RETRY).
+    const orphanRunId = randomUUID()
+    await runs.withTransaction(tx =>
+      tx.insertRun({
+        runId: orphanRunId,
+        grievanceId: null,
+        conversationId: c2.conversationId,
+        workflow: 'ASSIGNMENT',
+        state: 'PENDING',
+        traceId: randomUUID(),
+        requestId: randomUUID(),
+        policyVersion: null,
+        idempotencyKey: randomUUID(),
+        at: new Date(clock).toISOString(),
+      }),
+    )
+    const orphan = await orchestrator.processNext()
+    expect(orphan).toEqual({ status: 'FAILED', runId: orphanRunId, grievanceId: '', errorCode: 'MISSING_GRIEVANCE' })
+    expect((await runs.getRun(orphanRunId))?.state).toBe('FAILED')
   })
 })

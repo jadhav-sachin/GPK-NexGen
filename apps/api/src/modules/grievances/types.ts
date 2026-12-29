@@ -241,7 +241,7 @@ export interface GrievanceTx {
     status: 'SENT' | 'COMPLETED' | 'FAILED',
     receipt: { receiptId: string; outcome: string; at: string } | null,
     at: string,
-  ): Promise<StoredWorkOrder>
+  ): Promise<StoredWorkOrder | null>
 
   insertResolution(resolution: StoredResolution): Promise<StoredResolution>
   hasFeedbackDecision(grievanceId: string, resolutionVersion: number, decision: FeedbackDecision): Promise<boolean>

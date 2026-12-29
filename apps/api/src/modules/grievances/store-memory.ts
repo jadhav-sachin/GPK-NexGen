@@ -152,6 +152,7 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
         async updateWorkOrderStatus(workOrderId, status, receipt) {
           const existing = draft.workOrders.get(workOrderId)
           if (!existing) throw new Error('Work order missing')
+          if (existing.status !== 'PENDING') return null
           const next: StoredWorkOrder = { ...existing, status, receipt }
           draft.workOrders.set(workOrderId, next)
           return next

@@ -458,7 +458,7 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
         }>(
           `UPDATE public.work_orders
            SET status = $2, receipt_id = $3, receipt_outcome = $4, receipt_at = $5, updated_at = $6
-           WHERE work_order_id = $1
+           WHERE work_order_id = $1 AND status = 'PENDING'
            RETURNING *`,
           [
             workOrderId,
@@ -469,7 +469,7 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
             at,
           ],
         )
-        return mapWorkOrder(res.rows[0]!)
+        return res.rows[0] ? mapWorkOrder(res.rows[0]) : null
       },
 
       async insertResolution(resolution: StoredResolution) {

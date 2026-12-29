@@ -54,7 +54,8 @@ CREATE TABLE public.agent_run_events (
             'CONFLICTING_EVIDENCE', 'UNKNOWN_JURISDICTION', 'FAILED_ACTION', 'DISPUTE'
         )
     ),
-    evidence_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+    evidence_ids jsonb NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(evidence_ids) = 'array' AND jsonb_array_length(evidence_ids) <= 5),
     metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
     UNIQUE (run_id, sequence)

@@ -8,7 +8,7 @@ import {
   type IntakeDraft,
   type IntakeExtractor,
 } from '../../ai/intake/index.js'
-import type { AssignmentCheckpoint, RunStore, RunTx } from '../../ai/workflow/index.js'
+import { deriveStepKey, type AssignmentCheckpoint, type RunStore, type RunTx } from '../../ai/workflow/index.js'
 import type { GrievanceService, HumanCaller } from '../grievances/index.js'
 import { DomainError, hashRequestPayload, type PolicyRepository } from '../policy/index.js'
 import type { ConversationStore } from './store.js'
@@ -324,6 +324,12 @@ export function createIntakeService(deps: {
         grievanceTx?: Parameters<typeof grievances.createGrievanceInTx>[0],
         runTx?: RunTx,
       ): Promise<SubmissionDto> => {
+        // Lock the conversation row first so concurrent retries under READ COMMITTED
+        // observe the winner's committed idempotency record instead of throwing 409.
+        const current = await tx.getConversationForUpdate(conversationId)
+        if (!current) throw new DomainError('NOT_FOUND', 'Conversation not found')
+        assertCitizenOwner(caller, current.citizenId)
+
         const existingIdem = await tx.getIdempotency(`conversation_confirm:${conversationId}`, citizenId, input.idempotencyKey)
         if (existingIdem) {
           if (existingIdem.requestHash !== requestHash) {
@@ -332,9 +338,6 @@ export function createIntakeService(deps: {
           return existingIdem.responseBody as SubmissionDto
         }
 
-        const current = await tx.getConversationForUpdate(conversationId)
-        if (!current) throw new DomainError('NOT_FOUND', 'Conversation not found')
-        assertCitizenOwner(caller, current.citizenId)
         if (current.status === 'CONFIRMED') {
           throw new DomainError('CONFLICT', 'Conversation has already been confirmed')
         }
@@ -361,8 +364,12 @@ export function createIntakeService(deps: {
 
         const at = now().toISOString()
         const runId = randomUUID()
+        // Read category policy via the transaction-bound client when available so
+        // concurrent confirms never acquire a second pool client and deadlock.
         const currentPolicy = current.draft.categoryId
-          ? await policies.getCategoryById(current.draft.categoryId)
+          ? await (grievanceTx?.getCategoryById
+              ? grievanceTx.getCategoryById(current.draft.categoryId)
+              : policies.getCategoryById(current.draft.categoryId))
           : null
         const checkpoint: AssignmentCheckpoint = resolveRunCheckpoint
           ? resolveRunCheckpoint(current.draft)
@@ -379,11 +386,13 @@ export function createIntakeService(deps: {
             traceId: caller.requestId,
             requestId: caller.requestId,
             policyVersion: currentPolicy?.policyVersion ?? null,
-            idempotencyKey: input.idempotencyKey,
+            // Scope globally-unique agent_runs.idempotency_key by conversationId so
+            // different callers/conversations reusing the same UUID key never collide.
+            idempotencyKey: deriveStepKey(conversationId, input.idempotencyKey),
             at,
           })
           await rtx.appendRunEvent({
-            eventId: randomUUID(),
+            eventId: deriveStepKey(runId, 'event_intake'),
             runId,
             step: 'INTAKE',
             state: 'SUCCEEDED',

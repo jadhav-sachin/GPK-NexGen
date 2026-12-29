@@ -7,6 +7,7 @@ import {
   type PolicyRepository,
   type ReviewReason,
 } from '../../modules/policy/index.js'
+import type { TraceBoundary } from '../tracing/index.js'
 import type { RunStore, StoredAgentRun } from './types.js'
 
 /**
@@ -49,6 +50,12 @@ export type AssignmentRunOutcome =
       readonly grievanceId: string
       readonly errorCode: string
     }
+  | {
+      readonly status: 'FAILED'
+      readonly runId: string
+      readonly grievanceId: string
+      readonly errorCode: string
+    }
 
 const DEFAULT_LEASE_MS = 30_000
 const DEFAULT_RETRY_DELAY_MS = 5_000
@@ -57,6 +64,7 @@ export type AssignmentOrchestratorOptions = {
   readonly runs: RunStore
   readonly grievances: GrievanceService
   readonly policies: PolicyRepository
+  readonly tracing?: TraceBoundary | undefined
   readonly leaseOwner?: string
   readonly leaseDurationMs?: number
   readonly retryDelayMs?: number
@@ -87,6 +95,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
     runs,
     grievances,
     policies,
+    tracing,
     leaseOwner = `worker-${randomUUID().slice(0, 8)}`,
     leaseDurationMs = DEFAULT_LEASE_MS,
     retryDelayMs = DEFAULT_RETRY_DELAY_MS,
@@ -96,17 +105,8 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
   async function processClaimedRun(run: StoredAgentRun): Promise<AssignmentRunOutcome> {
     if (!run.grievanceId) {
       const at = now().toISOString()
-      await runs.withTransaction(async tx => {
-        await tx.appendRunEvent({
-          eventId: randomUUID(),
-          runId: run.runId,
-          step: 'POLICY',
-          state: 'FAILED',
-          reason: 'UNKNOWN_POLICY',
-          metadata: { error: 'missing_grievance_id' },
-          at,
-        })
-        await tx.updateRun(run.runId, {
+      const fenced = await runs.withTransaction(async tx => {
+        const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'FAILED',
           leaseOwner: null,
           leaseExpiresAt: null,
@@ -114,8 +114,20 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
           finishedAt: at,
           updatedAt: at,
         })
+        if (!updated) return false
+        await tx.appendRunEvent({
+          eventId: deriveStepKey(run.runId, 'event_policy_missing'),
+          runId: run.runId,
+          step: 'POLICY',
+          state: 'FAILED',
+          reason: 'UNKNOWN_POLICY',
+          metadata: { error: 'missing_grievance_id' },
+          at,
+        })
+        return true
       })
-      return { status: 'RETRY', runId: run.runId, grievanceId: '', errorCode: 'MISSING_GRIEVANCE' }
+      if (!fenced) return { status: 'IDLE' }
+      return { status: 'FAILED', runId: run.runId, grievanceId: '', errorCode: 'MISSING_GRIEVANCE' }
     }
 
     const grievanceId = run.grievanceId
@@ -146,6 +158,9 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
 
     const assessKey = deriveStepKey(run.runId, 'assess_and_gate')
     const assessExecKey = deriveStepKey(run.runId, 'exec_assess_and_gate')
+    const orderCaller = makeSystemCaller(run, 'create_work_order')
+    const routingOrderKey = deriveStepKey(run.runId, 'routing_work_order')
+    const dispatchExecKey = deriveStepKey(run.runId, 'exec_routing_work_order')
 
     // Already routed to HUMAN_REVIEW or awaiting policy gate -> handle safely.
     if (decision.targetStatus === 'HUMAN_REVIEW') {
@@ -161,29 +176,18 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
           summary: current.summary ?? current.description.slice(0, 140),
           conflictingEvidence,
         })
+      } else if (current.status === 'ASSIGNED') {
+        // Policy flipped to HUMAN_REVIEW after ASSIGNED committed and before crash retry.
+        await grievances.routeFailedActionToReview(policyCaller, grievanceId, {
+          expectedVersion: current.version,
+          idempotencyKey: deriveStepKey(run.runId, 'policy_change_review'),
+          reason,
+          summary: `Policy requires human review (${reason}) before routing dispatch`,
+        })
       }
       const at = now().toISOString()
-      await runs.withTransaction(async tx => {
-        await tx.recordToolExecution({
-          executionId: randomUUID(),
-          runId: run.runId,
-          tool: 'assess_and_gate',
-          arguments: { grievanceId, categoryId: current.categoryId },
-          result: { targetStatus: 'HUMAN_REVIEW', reason, policyVersion },
-          outcome: 'REVIEW',
-          idempotencyKey: assessExecKey,
-          at,
-        })
-        await tx.appendRunEvent({
-          eventId: randomUUID(),
-          runId: run.runId,
-          step: 'POLICY',
-          state: 'REVIEW',
-          reason,
-          metadata: { policyVersion },
-          at,
-        })
-        await tx.updateRun(run.runId, {
+      const fenced = await runs.withTransaction(async tx => {
+        const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'REVIEW',
           policyVersion,
           checkpoint: {
@@ -196,36 +200,120 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
           finishedAt: at,
           updatedAt: at,
         })
+        if (!updated) return false
+        await tx.recordToolExecution({
+          executionId: randomUUID(),
+          runId: run.runId,
+          tool: 'assess_and_gate',
+          arguments: { grievanceId, categoryId: current.categoryId },
+          result: { targetStatus: 'HUMAN_REVIEW', reason, policyVersion },
+          outcome: 'REVIEW',
+          idempotencyKey: assessExecKey,
+          at,
+        })
+        await tx.appendRunEvent({
+          eventId: deriveStepKey(run.runId, 'event_policy_review'),
+          runId: run.runId,
+          step: 'POLICY',
+          state: 'REVIEW',
+          reason,
+          metadata: { policyVersion },
+          at,
+        })
+        return true
       })
+      if (!fenced) return { status: 'IDLE' }
       return { status: 'REVIEW', runId: run.runId, grievanceId, reason, policyVersion }
     }
 
     // Eligible routine assignment: recheck current policy and persist ASSIGNED via T06.
     const activePolicy = policy!
     const activeDepartment = department!
-    let grievanceAfterAssess = current.status === 'ASSIGNED'
-      ? { version: current.version, departmentId: current.departmentId, policyVersion: activePolicy.policyVersion }
+    const resumedAssigned = current.status === 'ASSIGNED'
+    let grievanceAfterAssess = resumedAssigned
+      ? {
+          version: current.version,
+          departmentId: current.departmentId,
+          policyVersion: current.policyVersion ?? activePolicy.policyVersion,
+        }
       : null
 
     if (!grievanceAfterAssess) {
       if (!['SUBMITTED', 'ASSESSING', 'REOPENED'].includes(current.status)) {
+        // Crash recovery after failed dispatch already moved the grievance to HUMAN_REVIEW.
+        const existingOrder =
+          current.status === 'HUMAN_REVIEW'
+            ? await grievances.getWorkOrderForWorkflow(orderCaller, routingOrderKey)
+            : null
         const at = now().toISOString()
-        await runs.withTransaction(async tx => {
-          await tx.updateRun(run.runId, {
+        if (existingOrder && (existingOrder.status !== 'COMPLETED' || !existingOrder.receipt)) {
+          const fenced = await runs.withTransaction(async tx => {
+            const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
+              state: 'REVIEW',
+              policyVersion: current.policyVersion ?? activePolicy.policyVersion,
+              checkpoint: {
+                ...run.checkpoint,
+                policyVersion: current.policyVersion ?? activePolicy.policyVersion,
+                departmentId: current.departmentId ?? activeDepartment.departmentId,
+                workOrderId: existingOrder.workOrderId,
+                receiptId: null,
+                outcome: 'FAILED_DISPATCH',
+              },
+              lastErrorCode: 'FAILED_ACTION',
+              leaseOwner: null,
+              leaseExpiresAt: null,
+              finishedAt: at,
+              updatedAt: at,
+            })
+            if (!updated) return false
+            await tx.recordToolExecution({
+              executionId: randomUUID(),
+              runId: run.runId,
+              tool: 'create_work_order',
+              arguments: { grievanceId, action: 'ROUTING', idempotencyKey: routingOrderKey },
+              result: { workOrderId: existingOrder.workOrderId, status: existingOrder.status, receiptId: null },
+              outcome: 'FAILED',
+              idempotencyKey: dispatchExecKey,
+              at,
+            })
+            await tx.appendRunEvent({
+              eventId: deriveStepKey(run.runId, 'event_execution_failed'),
+              runId: run.runId,
+              step: 'EXECUTION',
+              state: 'FAILED',
+              reason: 'FAILED_ACTION',
+              metadata: { workOrderId: existingOrder.workOrderId, status: existingOrder.status, recovered: true },
+              at,
+            })
+            return true
+          })
+          if (!fenced) return { status: 'IDLE' }
+          return {
+            status: 'REVIEW',
+            runId: run.runId,
+            grievanceId,
+            reason: 'FAILED_ACTION',
+            policyVersion: current.policyVersion ?? activePolicy.policyVersion,
+          }
+        }
+        const fenced = await runs.withTransaction(async tx => {
+          const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
             state: 'REVIEW',
-            policyVersion: activePolicy.policyVersion,
+            policyVersion: current.policyVersion ?? activePolicy.policyVersion,
             leaseOwner: null,
             leaseExpiresAt: null,
             finishedAt: at,
             updatedAt: at,
           })
+          return Boolean(updated)
         })
+        if (!fenced) return { status: 'IDLE' }
         return {
           status: 'REVIEW',
           runId: run.runId,
           grievanceId,
           reason: 'CONFLICTING_EVIDENCE',
-          policyVersion: activePolicy.policyVersion,
+          policyVersion: current.policyVersion ?? activePolicy.policyVersion,
         }
       }
       const assessed = await grievances.assessAndGate(policyCaller, {
@@ -238,33 +326,60 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
         conflictingEvidence,
       })
       if (assessed.status !== 'ASSIGNED') {
+        const latest = await grievances.getGrievanceForWorkflow(policyCaller, grievanceId)
+        const latestPolicy = latest.categoryId ? await policies.getCategoryById(latest.categoryId) : null
+        const latestDept = latestPolicy ? await policies.getDepartmentById(latestPolicy.responsibleDepartmentId) : null
+        const latestJurisdictionKnown = Boolean(
+          latestDept && latest.location && isJurisdictionCompatible(latestDept, latest.location),
+        )
+        const latestDecision = evaluatePolicyGate({
+          policy: latestPolicy,
+          confidence,
+          conflictingEvidence,
+          jurisdictionKnown: latestJurisdictionKnown,
+        })
+        const resolvedReason: ReviewReason = latestDecision.reason ?? 'UNKNOWN_POLICY'
+        const resolvedPolicyVersion = latest.policyVersion ?? latestPolicy?.policyVersion ?? activePolicy.policyVersion
         const at = now().toISOString()
-        await runs.withTransaction(async tx => {
-          await tx.appendRunEvent({
-            eventId: randomUUID(),
-            runId: run.runId,
-            step: 'POLICY',
+        const fenced = await runs.withTransaction(async tx => {
+          const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
             state: 'REVIEW',
-            reason: 'UNKNOWN_POLICY',
-            metadata: { policyVersion: activePolicy.policyVersion },
-            at,
-          })
-          await tx.updateRun(run.runId, {
-            state: 'REVIEW',
-            policyVersion: activePolicy.policyVersion,
-            checkpoint: { ...run.checkpoint, policyVersion: activePolicy.policyVersion, outcome: 'HUMAN_REVIEW' },
+            policyVersion: resolvedPolicyVersion,
+            checkpoint: { ...run.checkpoint, policyVersion: resolvedPolicyVersion, outcome: 'HUMAN_REVIEW' },
             leaseOwner: null,
             leaseExpiresAt: null,
             finishedAt: at,
             updatedAt: at,
           })
+          if (!updated) return false
+          await tx.recordToolExecution({
+            executionId: randomUUID(),
+            runId: run.runId,
+            tool: 'assess_and_gate',
+            arguments: { grievanceId, categoryId: latest.categoryId },
+            result: { targetStatus: 'HUMAN_REVIEW', reason: resolvedReason, policyVersion: resolvedPolicyVersion },
+            outcome: 'REVIEW',
+            idempotencyKey: assessExecKey,
+            at,
+          })
+          await tx.appendRunEvent({
+            eventId: deriveStepKey(run.runId, 'event_policy_review'),
+            runId: run.runId,
+            step: 'POLICY',
+            state: 'REVIEW',
+            reason: resolvedReason,
+            metadata: { policyVersion: resolvedPolicyVersion },
+            at,
+          })
+          return true
         })
+        if (!fenced) return { status: 'IDLE' }
         return {
           status: 'REVIEW',
           runId: run.runId,
           grievanceId,
-          reason: 'UNKNOWN_POLICY',
-          policyVersion: activePolicy.policyVersion,
+          reason: resolvedReason,
+          policyVersion: resolvedPolicyVersion,
         }
       }
       grievanceAfterAssess = {
@@ -272,38 +387,44 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
         departmentId: assessed.departmentId,
         policyVersion: activePolicy.policyVersion,
       }
-      const policyAt = now().toISOString()
-      await runs.withTransaction(async tx => {
-        await tx.recordToolExecution({
-          executionId: randomUUID(),
-          runId: run.runId,
-          tool: 'assess_and_gate',
-          arguments: { grievanceId, categoryId: activePolicy.categoryId },
-          result: { targetStatus: 'ASSIGNED', departmentId: activeDepartment.departmentId, policyVersion: activePolicy.policyVersion },
-          outcome: 'SUCCEEDED',
-          idempotencyKey: assessExecKey,
-          at: policyAt,
-        })
-        await tx.appendRunEvent({
-          eventId: randomUUID(),
-          runId: run.runId,
-          step: 'POLICY',
-          state: 'SUCCEEDED',
-          reason: null,
-          metadata: {
-            policyVersion: activePolicy.policyVersion,
-            departmentId: activeDepartment.departmentId,
-          },
-          at: policyAt,
-        })
-      })
     }
 
-    // Dispatch exactly one idempotent simulated ROUTING work order (NO transaction held across adapter call).
-    const orderCaller = makeSystemCaller(run, 'create_work_order')
-    const routingOrderKey = deriveStepKey(run.runId, 'routing_work_order')
-    const dispatchExecKey = deriveStepKey(run.runId, 'exec_routing_work_order')
+    // Always record the POLICY event and assess_and_gate execution idempotently so
+    // crash recovery after assessAndGate commits never leaves an audit gap.
+    const policyAt = now().toISOString()
+    const recordedPolicyVersion = grievanceAfterAssess.policyVersion
+    const recordedDepartmentId = grievanceAfterAssess.departmentId ?? activeDepartment.departmentId
+    const stillLeased = await runs.withTransaction(async tx => {
+      const held = await tx.getRunForUpdate(run.runId)
+      if (!held || held.state !== 'RUNNING' || held.leaseOwner !== leaseOwner) return false
+      await tx.recordToolExecution({
+        executionId: randomUUID(),
+        runId: run.runId,
+        tool: 'assess_and_gate',
+        arguments: { grievanceId, categoryId: activePolicy.categoryId },
+        result: { targetStatus: 'ASSIGNED', departmentId: recordedDepartmentId, policyVersion: recordedPolicyVersion },
+        outcome: 'SUCCEEDED',
+        idempotencyKey: assessExecKey,
+        at: policyAt,
+      })
+      await tx.appendRunEvent({
+        eventId: deriveStepKey(run.runId, 'event_policy_assigned'),
+        runId: run.runId,
+        step: 'POLICY',
+        state: 'SUCCEEDED',
+        reason: null,
+        metadata: {
+          policyVersion: recordedPolicyVersion,
+          departmentId: recordedDepartmentId,
+          ...(resumedAssigned ? { recovered: true } : {}),
+        },
+        at: policyAt,
+      })
+      return true
+    })
+    if (!stillLeased) return { status: 'IDLE' }
 
+    // Dispatch exactly one idempotent simulated ROUTING work order (NO transaction held across adapter call).
     const order = await grievances.createWorkOrder(orderCaller, grievanceId, {
       action: 'ROUTING',
       expectedVersion: grievanceAfterAssess.version,
@@ -322,27 +443,8 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
           summary: `Simulated routing dispatch ended with status ${order.status}`,
         })
       }
-      await runs.withTransaction(async tx => {
-        await tx.recordToolExecution({
-          executionId: randomUUID(),
-          runId: run.runId,
-          tool: 'create_work_order',
-          arguments: { grievanceId, action: 'ROUTING', idempotencyKey: routingOrderKey },
-          result: { workOrderId: order.workOrderId, status: order.status, receiptId: null },
-          outcome: 'FAILED',
-          idempotencyKey: dispatchExecKey,
-          at: doneAt,
-        })
-        await tx.appendRunEvent({
-          eventId: randomUUID(),
-          runId: run.runId,
-          step: 'EXECUTION',
-          state: 'FAILED',
-          reason: 'FAILED_ACTION',
-          metadata: { workOrderId: order.workOrderId, status: order.status },
-          at: doneAt,
-        })
-        await tx.updateRun(run.runId, {
+      const fenced = await runs.withTransaction(async tx => {
+        const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'REVIEW',
           policyVersion: activePolicy.policyVersion,
           checkpoint: {
@@ -359,7 +461,29 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
           finishedAt: doneAt,
           updatedAt: doneAt,
         })
+        if (!updated) return false
+        await tx.recordToolExecution({
+          executionId: randomUUID(),
+          runId: run.runId,
+          tool: 'create_work_order',
+          arguments: { grievanceId, action: 'ROUTING', idempotencyKey: routingOrderKey },
+          result: { workOrderId: order.workOrderId, status: order.status, receiptId: null },
+          outcome: 'FAILED',
+          idempotencyKey: dispatchExecKey,
+          at: doneAt,
+        })
+        await tx.appendRunEvent({
+          eventId: deriveStepKey(run.runId, 'event_execution_failed'),
+          runId: run.runId,
+          step: 'EXECUTION',
+          state: 'FAILED',
+          reason: 'FAILED_ACTION',
+          metadata: { workOrderId: order.workOrderId, status: order.status },
+          at: doneAt,
+        })
+        return true
       })
+      if (!fenced) return { status: 'IDLE' }
       return {
         status: 'REVIEW',
         runId: run.runId,
@@ -370,38 +494,8 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
     }
 
     // Completed simulated routing assignment with verified receipt — stop before T07/T08b.
-    await runs.withTransaction(async tx => {
-      await tx.recordToolExecution({
-        executionId: randomUUID(),
-        runId: run.runId,
-        tool: 'create_work_order',
-        arguments: { grievanceId, action: 'ROUTING', idempotencyKey: routingOrderKey },
-        result: {
-          workOrderId: order.workOrderId,
-          status: order.status,
-          receiptId: order.receipt!.receiptId,
-          simulated: true,
-        },
-        outcome: 'SUCCEEDED',
-        idempotencyKey: dispatchExecKey,
-        at: doneAt,
-      })
-      await tx.appendRunEvent({
-        eventId: randomUUID(),
-        runId: run.runId,
-        step: 'EXECUTION',
-        state: 'SUCCEEDED',
-        reason: null,
-        evidenceIds: [order.receipt!.receiptId],
-        metadata: {
-          workOrderId: order.workOrderId,
-          departmentId: activeDepartment.departmentId,
-          policyVersion: activePolicy.policyVersion,
-          simulated: true,
-        },
-        at: doneAt,
-      })
-      await tx.updateRun(run.runId, {
+    const fenced = await runs.withTransaction(async tx => {
+      const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
         state: 'SUCCEEDED',
         policyVersion: activePolicy.policyVersion,
         checkpoint: {
@@ -418,7 +512,40 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
         finishedAt: doneAt,
         updatedAt: doneAt,
       })
+      if (!updated) return false
+      await tx.recordToolExecution({
+        executionId: randomUUID(),
+        runId: run.runId,
+        tool: 'create_work_order',
+        arguments: { grievanceId, action: 'ROUTING', idempotencyKey: routingOrderKey },
+        result: {
+          workOrderId: order.workOrderId,
+          status: order.status,
+          receiptId: order.receipt!.receiptId,
+          simulated: true,
+        },
+        outcome: 'SUCCEEDED',
+        idempotencyKey: dispatchExecKey,
+        at: doneAt,
+      })
+      await tx.appendRunEvent({
+        eventId: deriveStepKey(run.runId, 'event_execution_succeeded'),
+        runId: run.runId,
+        step: 'EXECUTION',
+        state: 'SUCCEEDED',
+        reason: null,
+        evidenceIds: [order.receipt!.receiptId],
+        metadata: {
+          workOrderId: order.workOrderId,
+          departmentId: activeDepartment.departmentId,
+          policyVersion: activePolicy.policyVersion,
+          simulated: true,
+        },
+        at: doneAt,
+      })
+      return true
     })
+    if (!fenced) return { status: 'IDLE' }
 
     return {
       status: 'ASSIGNED',
@@ -434,6 +561,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
   return {
     async processNext(): Promise<AssignmentRunOutcome> {
       const nowIso = now().toISOString()
+      await runs.reapExhaustedRuns(nowIso)
       const claimed = await runs.claimNextRun({
         leaseOwner,
         leaseDurationMs,
@@ -441,8 +569,25 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
       })
       if (!claimed) return { status: 'IDLE' }
 
+      const endSpan = tracing?.startAssignmentRun({
+        requestId: claimed.requestId,
+        runId: claimed.runId,
+        grievanceId: claimed.grievanceId,
+      })
       try {
-        return await processClaimedRun(claimed)
+        const result = await processClaimedRun(claimed)
+        if (result.status === 'IDLE') {
+          endSpan?.({ outcome: 'STALE_LEASE' })
+        } else if (result.status === 'ASSIGNED') {
+          endSpan?.({ outcome: 'ASSIGNED', policyVersion: result.policyVersion })
+        } else if (result.status === 'REVIEW') {
+          endSpan?.({ outcome: 'REVIEW', policyVersion: result.policyVersion, reason: result.reason })
+        } else if (result.status === 'FAILED') {
+          endSpan?.({ outcome: 'FAILED', reason: 'UNKNOWN_POLICY' })
+        } else {
+          endSpan?.({ outcome: 'RETRY', reason: 'FAILED_ACTION' })
+        }
+        return result
       } catch (error) {
         const at = now().toISOString()
         const code =
@@ -450,17 +595,8 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
             ? (error as { code: string }).code
             : 'INTERNAL'
         const exhausted = claimed.attempts >= claimed.maxAttempts
-        await runs.withTransaction(async tx => {
-          await tx.appendRunEvent({
-            eventId: randomUUID(),
-            runId: claimed.runId,
-            step: 'EXECUTION',
-            state: exhausted ? 'FAILED' : 'RETRY',
-            reason: 'FAILED_ACTION',
-            metadata: { errorCode: code, attempt: claimed.attempts },
-            at,
-          })
-          await tx.updateRun(claimed.runId, {
+        const fenced = await runs.withTransaction(async tx => {
+          const updated = await tx.updateRunIfLeased(claimed.runId, leaseOwner, {
             state: exhausted ? 'FAILED' : 'RETRY',
             leaseOwner: null,
             leaseExpiresAt: null,
@@ -469,9 +605,25 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
             ...(exhausted ? { finishedAt: at } : {}),
             updatedAt: at,
           })
+          if (!updated) return false
+          await tx.appendRunEvent({
+            eventId: deriveStepKey(claimed.runId, `event_execution_attempt_${claimed.attempts}`),
+            runId: claimed.runId,
+            step: 'EXECUTION',
+            state: exhausted ? 'FAILED' : 'RETRY',
+            reason: 'FAILED_ACTION',
+            metadata: { errorCode: code, attempt: claimed.attempts },
+            at,
+          })
+          return true
         })
+        if (!fenced) {
+          endSpan?.({ outcome: 'STALE_LEASE' })
+          return { status: 'IDLE' }
+        }
+        endSpan?.({ outcome: exhausted ? 'FAILED' : 'RETRY', reason: 'FAILED_ACTION' })
         return {
-          status: 'RETRY',
+          status: exhausted ? 'FAILED' : 'RETRY',
           runId: claimed.runId,
           grievanceId: claimed.grievanceId ?? '',
           errorCode: code,

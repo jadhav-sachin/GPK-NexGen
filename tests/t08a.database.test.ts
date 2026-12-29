@@ -61,7 +61,7 @@ async function withMigratedDatabase(run: (pool: Pool) => Promise<void>) {
         await client.end()
       }
 
-      const pool = new Pool({ connectionString: url.href, max: 10 })
+      const pool = new Pool({ connectionString: url.href, max: 5 })
       try {
         await run(pool)
       } finally {
@@ -155,6 +155,68 @@ describe.skipIf(!maintenanceUrl)('T08a real PostgreSQL durable runs & competing 
       await expect(pool.query('DELETE FROM public.agent_run_events')).rejects.toMatchObject({ code: '55000' })
       await expect(pool.query('DELETE FROM public.tool_executions')).rejects.toMatchObject({ code: '55000' })
       await expect(pool.query('UPDATE public.agent_run_events SET state = $1', ['FAILED'])).rejects.toMatchObject({ code: '55000' })
+
+      // Cross-citizen reuse of the same raw idempotencyKey UUID succeeds with distinct agent_runs.idempotency_key.
+      const secondCitizen = await profiles.provisionCitizen(randomUUID(), 'en')
+      const secondPrincipal: TrustedPrincipal = {
+        profile: secondCitizen,
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      }
+      const secondCaller = {
+        kind: 'human' as const,
+        principal: secondPrincipal,
+        actor: toHumanActor(secondPrincipal),
+        requestId: randomUUID(),
+      }
+      const conv2 = await intake.startConversation(secondCaller, { language: 'en', idempotencyKey: randomUUID() })
+      const ed2 = await intake.editDraft(secondCaller, conv2.conversationId, {
+        expectedVersion: 1,
+        idempotencyKey: randomUUID(),
+        draft: {
+          description: 'Second citizen same key test',
+          categoryId: routine.categoryId,
+          location: dept!.jurisdictionMapping.split(',')[0]!.trim(),
+          urgency: 'MEDIUM',
+        },
+      })
+      const sub2 = await intake.confirmDraft(secondCaller, conv2.conversationId, {
+        draftVersion: ed2.draftVersion,
+        idempotencyKey: confirmKey,
+      })
+      expect(sub2.runId).not.toBe(first.runId)
+
+      // Exhausted expired lease transitions to FAILED instead of staying stuck RUNNING.
+      await pool.query(
+        `UPDATE public.agent_runs
+         SET state = 'RUNNING', attempts = max_attempts, lease_owner = 'dead-worker',
+             lease_expires_at = now() - interval '1 minute'
+         WHERE run_id = $1`,
+        [sub2.runId],
+      )
+      expect(await w1.processNext()).toEqual({ status: 'IDLE' })
+      const reaped = await runs.getRun(sub2.runId)
+      expect(reaped?.state).toBe('FAILED')
+      expect(reaped?.lastErrorCode).toBe('LEASE_EXHAUSTED')
+
+      // conversations_run_fk rejects invalid run_id values on confirmed conversations.
+      await expect(
+        pool.query(
+          `INSERT INTO public.conversations
+             (conversation_id, citizen_id, language, draft, draft_version, status, grievance_id, run_id)
+           VALUES ($1, $2, 'en', '{}'::jsonb, 1, 'CONFIRMED', $3, $4)`,
+          [randomUUID(), citizenId, first.grievanceId, randomUUID()],
+        ),
+      ).rejects.toMatchObject({ code: '23503' })
+
+      // evidence_ids max-5 CHECK constraint matches contract schema.
+      await expect(
+        pool.query(
+          `INSERT INTO public.agent_run_events
+             (event_id, run_id, sequence, step, state, evidence_ids)
+           VALUES ($1, $2, 99, 'EXECUTION', 'SUCCEEDED', '["1","2","3","4","5","6"]'::jsonb)`,
+          [randomUUID(), first.runId],
+        ),
+      ).rejects.toMatchObject({ code: '23514' })
     })
   }, 60000)
 })

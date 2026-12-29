@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import type {
   AppendRunEventInput,
@@ -60,6 +61,12 @@ type ToolExecutionRow = {
   outcome: ToolOutcome
   idempotency_key: string
   created_at: Date | string
+}
+
+function leaseExhaustedEventId(runId: string): string {
+  const hex = createHash('sha256').update(`${runId}:event_lease_exhausted`).digest('hex')
+  const variantNibble = ((parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variantNibble}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
 function iso(v: Date | string): string {
@@ -181,6 +188,31 @@ export function createPgRunTx(client: PoolClient): RunTx {
       )
       return res.rows[0] ? mapRun(res.rows[0]) : null
     },
+    async updateRunIfLeased(runId: string, expectedLeaseOwner: string, patch: UpdateRunPatch) {
+      const sets: string[] = ['updated_at = $3']
+      const vals: unknown[] = [runId, expectedLeaseOwner, patch.updatedAt]
+      const add = (col: string, value: unknown, cast = '') => {
+        vals.push(value)
+        sets.push(`${col} = $${vals.length}${cast}`)
+      }
+      if (patch.state !== undefined) add('state', patch.state)
+      if (patch.checkpoint !== undefined) add('checkpoint', JSON.stringify(patch.checkpoint), '::jsonb')
+      if (patch.policyVersion !== undefined) add('policy_version', patch.policyVersion)
+      if (patch.leaseOwner !== undefined) add('lease_owner', patch.leaseOwner)
+      if (patch.leaseExpiresAt !== undefined) add('lease_expires_at', patch.leaseExpiresAt)
+      if (patch.nextAttemptAt !== undefined) add('next_attempt_at', patch.nextAttemptAt)
+      if (patch.lastErrorCode !== undefined) add('last_error_code', patch.lastErrorCode)
+      if (patch.finishedAt !== undefined) add('finished_at', patch.finishedAt)
+
+      const res = await client.query<RunRow>(
+        `UPDATE public.agent_runs
+         SET ${sets.join(', ')}
+         WHERE run_id = $1 AND state = 'RUNNING' AND lease_owner = $2
+         RETURNING *`,
+        vals,
+      )
+      return res.rows[0] ? mapRun(res.rows[0]) : null
+    },
     async nextEventSequence(runId: string) {
       const res = await client.query<{ next_seq: number }>(
         'SELECT COALESCE(MAX(sequence), 0) + 1 AS next_seq FROM public.agent_run_events WHERE run_id = $1',
@@ -191,12 +223,18 @@ export function createPgRunTx(client: PoolClient): RunTx {
     async appendRunEvent(input: AppendRunEventInput) {
       // Lock the parent run row so concurrent appends serialize sequence numbering safely.
       await client.query('SELECT run_id FROM public.agent_runs WHERE run_id = $1 FOR UPDATE', [input.runId])
+      const existing = await client.query<RunEventRow>(
+        'SELECT * FROM public.agent_run_events WHERE event_id = $1',
+        [input.eventId],
+      )
+      if (existing.rows[0]) return mapEvent(existing.rows[0])
       const sequence = await this.nextEventSequence(input.runId)
       const res = await client.query<RunEventRow>(
         `INSERT INTO public.agent_run_events (
            event_id, run_id, sequence, step, state, reason, evidence_ids, metadata, created_at
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)
+         ON CONFLICT (event_id) DO NOTHING
          RETURNING *`,
         [
           input.eventId,
@@ -210,7 +248,12 @@ export function createPgRunTx(client: PoolClient): RunTx {
           input.at,
         ],
       )
-      return mapEvent(res.rows[0]!)
+      if (res.rows[0]) return mapEvent(res.rows[0])
+      const replay = await client.query<RunEventRow>(
+        'SELECT * FROM public.agent_run_events WHERE event_id = $1',
+        [input.eventId],
+      )
+      return mapEvent(replay.rows[0]!)
     },
     async recordToolExecution(entry: RecordToolExecutionInput) {
       const inserted = await client.query<ToolExecutionRow>(
@@ -264,7 +307,8 @@ export function createPgRunStore(pool: Pool): RunStore {
         await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
         const picked = await client.query<RunRow>(
           `SELECT * FROM public.agent_runs
-           WHERE attempts < max_attempts
+           WHERE workflow = 'ASSIGNMENT'
+             AND attempts < max_attempts
              AND (
                (state IN ('PENDING', 'RETRY') AND next_attempt_at <= $1)
                OR (state = 'RUNNING' AND lease_expires_at <= $1)
@@ -293,6 +337,53 @@ export function createPgRunStore(pool: Pool): RunStore {
         )
         await client.query('COMMIT')
         return mapRun(updated.rows[0]!)
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    async reapExhaustedRuns(nowIso) {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+        const picked = await client.query<RunRow>(
+          `SELECT * FROM public.agent_runs
+           WHERE workflow = 'ASSIGNMENT'
+             AND state = 'RUNNING'
+             AND attempts >= max_attempts
+             AND lease_expires_at <= $1
+           ORDER BY lease_expires_at ASC
+           LIMIT 20
+           FOR UPDATE SKIP LOCKED`,
+          [nowIso],
+        )
+        const tx = createPgRunTx(client)
+        const reaped: StoredAgentRun[] = []
+        for (const row of picked.rows) {
+          const updated = await tx.updateRun(row.run_id, {
+            state: 'FAILED',
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            lastErrorCode: 'LEASE_EXHAUSTED',
+            finishedAt: nowIso,
+            updatedAt: nowIso,
+          })
+          await tx.appendRunEvent({
+            eventId: leaseExhaustedEventId(row.run_id),
+            runId: row.run_id,
+            step: 'EXECUTION',
+            state: 'FAILED',
+            reason: 'FAILED_ACTION',
+            metadata: { errorCode: 'LEASE_EXHAUSTED', attempts: row.attempts },
+            at: nowIso,
+          })
+          if (updated) reaped.push(updated)
+        }
+        await client.query('COMMIT')
+        return reaped
       } catch (error) {
         await client.query('ROLLBACK')
         throw error

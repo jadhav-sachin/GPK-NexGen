@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type {
   AppendRunEventInput,
   CreateRunRecord,
@@ -10,10 +11,17 @@ import type {
   UpdateRunPatch,
 } from './types.js'
 
+function leaseExhaustedEventId(runId: string): string {
+  const hex = createHash('sha256').update(`${runId}:event_lease_exhausted`).digest('hex')
+  const variantNibble = ((parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variantNibble}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
 export function createInMemoryRunStore(): RunStore {
   let runs = new Map<string, StoredAgentRun>()
   let events: StoredRunEvent[] = []
   let executions: StoredToolExecution[] = []
+  let txQueue: Promise<unknown> = Promise.resolve()
 
   function buildTx(draft: {
     runs: Map<string, StoredAgentRun>
@@ -85,6 +93,13 @@ export function createInMemoryRunStore(): RunStore {
         draft.runs.set(runId, updated)
         return updated
       },
+      async updateRunIfLeased(runId: string, expectedLeaseOwner: string, patch: UpdateRunPatch) {
+        const existing = draft.runs.get(runId)
+        if (!existing || existing.state !== 'RUNNING' || existing.leaseOwner !== expectedLeaseOwner) {
+          return null
+        }
+        return this.updateRun(runId, patch)
+      },
       async nextEventSequence(runId: string) {
         let max = 0
         for (const ev of draft.events) {
@@ -93,6 +108,8 @@ export function createInMemoryRunStore(): RunStore {
         return max + 1
       },
       async appendRunEvent(input: AppendRunEventInput) {
+        const existing = draft.events.find(ev => ev.eventId === input.eventId)
+        if (existing) return existing
         const sequence = await this.nextEventSequence(input.runId)
         const created: StoredRunEvent = {
           eventId: input.eventId,
@@ -129,23 +146,28 @@ export function createInMemoryRunStore(): RunStore {
   }
 
   return {
-    async withTransaction<T>(fn: (tx: RunTx) => Promise<T>): Promise<T> {
-      const draft = {
-        runs: structuredClone(runs),
-        events: structuredClone(events),
-        executions: structuredClone(executions),
-      }
-      const result = await fn(buildTx(draft))
-      runs = draft.runs
-      events = draft.events
-      executions = draft.executions
-      return result
+    withTransaction<T>(fn: (tx: RunTx) => Promise<T>): Promise<T> {
+      const pending = txQueue.then(async () => {
+        const draft = {
+          runs: structuredClone(runs),
+          events: structuredClone(events),
+          executions: structuredClone(executions),
+        }
+        const result = await fn(buildTx(draft))
+        runs = draft.runs
+        events = draft.events
+        executions = draft.executions
+        return result
+      })
+      txQueue = pending.catch(() => {})
+      return pending
     },
 
     async claimNextRun({ leaseOwner, leaseDurationMs, nowIso }) {
       const nowMs = Date.parse(nowIso)
       const candidates = [...runs.values()]
         .filter(run => {
+          if (run.workflow !== 'ASSIGNMENT') return false
           if (run.attempts >= run.maxAttempts && run.state !== 'SUCCEEDED' && run.state !== 'REVIEW') {
             return false
           }
@@ -171,6 +193,52 @@ export function createInMemoryRunStore(): RunStore {
       }
       runs.set(claimed.runId, claimed)
       return structuredClone(claimed)
+    },
+
+    async reapExhaustedRuns(nowIso) {
+      const nowMs = Date.parse(nowIso)
+      const reaped: StoredAgentRun[] = []
+      const pending = txQueue.then(async () => {
+        for (const run of runs.values()) {
+          if (
+            run.workflow === 'ASSIGNMENT' &&
+            run.state === 'RUNNING' &&
+            run.attempts >= run.maxAttempts &&
+            run.leaseExpiresAt &&
+            Date.parse(run.leaseExpiresAt) <= nowMs
+          ) {
+            const failed: StoredAgentRun = {
+              ...run,
+              state: 'FAILED',
+              leaseOwner: null,
+              leaseExpiresAt: null,
+              lastErrorCode: 'LEASE_EXHAUSTED',
+              finishedAt: nowIso,
+              updatedAt: nowIso,
+            }
+            runs.set(run.runId, failed)
+            const evId = leaseExhaustedEventId(run.runId)
+            if (!events.some(ev => ev.eventId === evId)) {
+              const maxSeq = events.reduce((m, ev) => (ev.runId === run.runId && ev.sequence > m ? ev.sequence : m), 0)
+              events.push({
+                eventId: evId,
+                runId: run.runId,
+                sequence: maxSeq + 1,
+                step: 'EXECUTION',
+                state: 'FAILED',
+                reason: 'FAILED_ACTION',
+                evidenceIds: [],
+                metadata: { errorCode: 'LEASE_EXHAUSTED', attempts: run.attempts },
+                createdAt: nowIso,
+              })
+            }
+            reaped.push(structuredClone(failed))
+          }
+        }
+        return reaped
+      })
+      txQueue = pending.catch(() => {})
+      return pending
     },
 
     async getRun(runId) {

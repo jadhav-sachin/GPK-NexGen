@@ -116,6 +116,12 @@ export interface RunTx {
   getRunByIdempotencyKey(idempotencyKey: string): Promise<StoredAgentRun | null>
   insertRun(record: CreateRunRecord): Promise<StoredAgentRun>
   updateRun(runId: string, patch: UpdateRunPatch): Promise<StoredAgentRun | null>
+  /** Fenced update that succeeds only while the caller still holds the active RUNNING lease. */
+  updateRunIfLeased(
+    runId: string,
+    expectedLeaseOwner: string,
+    patch: UpdateRunPatch,
+  ): Promise<StoredAgentRun | null>
   nextEventSequence(runId: string): Promise<number>
   appendRunEvent(event: AppendRunEventInput): Promise<StoredRunEvent>
   recordToolExecution(entry: RecordToolExecutionInput): Promise<StoredToolExecution>
@@ -128,6 +134,8 @@ export interface RunStore {
     readonly leaseDurationMs: number
     readonly nowIso: string
   }): Promise<StoredAgentRun | null>
+  /** Transitions expired-lease RUNNING runs that exhausted maxAttempts to FAILED so they never stay stuck. */
+  reapExhaustedRuns(nowIso: string): Promise<StoredAgentRun[]>
   getRun(runId: string): Promise<StoredAgentRun | null>
   listRunEvents(runId: string): Promise<StoredRunEvent[]>
   listToolExecutions(runId: string): Promise<StoredToolExecution[]>
