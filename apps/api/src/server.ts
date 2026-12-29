@@ -10,6 +10,7 @@ import {
   createHistoryService,
   createPgHistoryStore,
 } from './modules/history/index.js'
+import { createIncidentService, createPgIncidentStore } from './modules/incidents/index.js'
 import { createIntakeService, createPgConversationStore } from './modules/intake/index.js'
 import { createPgPolicyRepository } from './modules/policy/index.js'
 import { createApp } from './app.js'
@@ -52,6 +53,10 @@ function start() {
       : undefined
     const history = createHistoryService({
       store: createPgHistoryStore(database.pool),
+      embedder,
+    })
+    const incidents = createIncidentService({
+      store: createPgIncidentStore(database.pool),
       embedder,
     })
     const runs = createPgRunStore(database.pool)
@@ -104,6 +109,7 @@ function start() {
       grievances,
       intake,
       history,
+      incidents,
       startDrain: () => triggerAssignmentDrain(),
       stopDrain: async () => {
         stopping = true
