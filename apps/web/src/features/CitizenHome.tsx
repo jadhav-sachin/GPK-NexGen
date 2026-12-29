@@ -323,6 +323,16 @@ export function CitizenCasesView({
                 headingLevel={mode === 'list' ? 'h2' : 'h3'}
                 detailsLabel={t('caseDetailsLabel')}
                 detailsContent={`${item.summary ?? t('noSummaryYet')} · ${t(`priority_${item.priority}`)}`}
+                action={
+                  <AppLink
+                    to={`/citizen/grievances/${item.grievanceId}`}
+                    navigate={navigate}
+                    className="section-link"
+                  >
+                    <span>{t('openCaseCta')}</span>
+                    <ArrowRight size={15} aria-hidden />
+                  </AppLink>
+                }
               />
             ))}
           </div>

@@ -319,8 +319,8 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
     async listEvents(grievanceId, cursor, limit) {
       const rows = state.events
         .filter(e => e.grievanceId === grievanceId)
-        .sort((a, b) => (a.at === b.at ? a.eventId.localeCompare(b.eventId) : a.at.localeCompare(b.at)))
-        .filter(e => !cursor || e.at > cursor.at || (e.at === cursor.at && e.eventId > cursor.id))
+        .sort((a, b) => (a.at === b.at ? b.eventId.localeCompare(a.eventId) : b.at.localeCompare(a.at)))
+        .filter(e => !cursor || e.at < cursor.at || (e.at === cursor.at && e.eventId < cursor.id))
       const hasMore = rows.length > limit
       const items: GrievanceEventDto[] = rows.slice(0, limit).map(e => ({
         eventId: e.eventId,
@@ -331,6 +331,30 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
       }))
       const last = items[items.length - 1]
       return { items, nextCursor: hasMore && last ? encodeTimeCursor(last.at, last.eventId) : null }
+    },
+
+    async getLatestRoutingReceipt(grievanceId) {
+      const candidates = [...state.workOrders.values()]
+        .filter(
+          wo =>
+            wo.grievanceId === grievanceId &&
+            wo.action === 'ROUTING' &&
+            (wo.status === 'SENT' || wo.status === 'COMPLETED') &&
+            wo.receipt !== null,
+        )
+        .sort((a, b) => {
+          const cmpAt = b.receipt!.at.localeCompare(a.receipt!.at)
+          return cmpAt !== 0 ? cmpAt : b.workOrderId.localeCompare(a.workOrderId)
+        })
+      const latest = candidates[0]
+      if (!latest?.receipt) return null
+      return {
+        workOrderId: latest.workOrderId,
+        receiptId: latest.receipt.receiptId,
+        outcome: latest.receipt.outcome,
+        at: latest.receipt.at,
+        simulated: true,
+      }
     },
 
     async listResolutions(grievanceId) {

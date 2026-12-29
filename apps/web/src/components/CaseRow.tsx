@@ -12,6 +12,7 @@ export function CaseRow({
   headingLevel = 'h3',
   detailsLabel,
   detailsContent,
+  action,
 }: {
   reference: string
   title: string
@@ -22,6 +23,7 @@ export function CaseRow({
   headingLevel?: 'h2' | 'h3'
   detailsLabel: string
   detailsContent: ReactNode
+  action?: ReactNode
 }) {
   const Heading = headingLevel
   return (
@@ -33,6 +35,7 @@ export function CaseRow({
         </div>
         <Heading className="case-row-title">{title}</Heading>
         {meta && <p className="case-row-meta">{meta}</p>}
+        {action && <div className="case-row-action">{action}</div>}
       </div>
       <details className="case-row-details">
         <summary>

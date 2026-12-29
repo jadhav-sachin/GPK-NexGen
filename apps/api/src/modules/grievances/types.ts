@@ -90,6 +90,14 @@ export type StoredWorkOrder = WorkOrder & {
   readonly idempotencyKey: string
 }
 
+export type StoredRoutingReceipt = {
+  readonly workOrderId: string
+  readonly receiptId: string
+  readonly outcome: string
+  readonly at: string
+  readonly simulated: true
+}
+
 export type StoredResolution = {
   readonly grievanceId: string
   readonly resolutionVersion: number
@@ -307,6 +315,7 @@ export interface GrievanceStore {
   ): Promise<{ items: GrievanceEventDto[]; nextCursor: string | null }>
   listResolutions?(grievanceId: string): Promise<StoredResolution[]>
   listFeedback?(grievanceId: string): Promise<StoredFeedback[]>
+  getLatestRoutingReceipt?(grievanceId: string): Promise<StoredRoutingReceipt | null>
   listReviews(filters: ReviewListFilters): Promise<{ items: ReviewDto[]; nextCursor: string | null }>
   listNotifications(
     citizenId: string,

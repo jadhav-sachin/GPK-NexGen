@@ -875,8 +875,83 @@ describe('T06 HTTP routes & authorization enforcement', () => {
       const detail = grievanceDetail.parse(((await detailRes.json()) as { data: unknown }).data)
       expect(detail.resolutions).toHaveLength(1)
       expect(detail.feedback).toHaveLength(1)
+      expect(detail.routingReceipt).toMatchObject({
+        workOrderId: routingOrder.workOrderId,
+        receiptId: routingOrder.receipt!.receiptId,
+        simulated: true,
+      })
+      expect(detail.receiptId).toBe(resOrder.receipt!.receiptId)
+      expect(detail.routingReceipt?.receiptId).not.toBe(detail.receiptId)
     } finally {
       server.close()
     }
+  })
+
+  it('T09a: returns newest-first timeline with consistent DESC cursor pagination and separates routing vs resolution receipts', async () => {
+    const baseMs = Date.parse('2026-12-28T09:00:00.000Z')
+    let tick = 0
+    const policies = createInMemoryPolicyRepository({
+      categories: [routinePolicyV1, sensitiveOnlyPolicy, identityOnlyPolicy, manualOnlyPolicy],
+      departments: [dept1, dept2],
+    })
+    const store = createInMemoryGrievanceStore(policies)
+    const grievances = createGrievanceService({
+      store,
+      policies,
+      dispatchAdapter: createSimulatedDispatchAdapter(),
+      now: () => new Date(baseMs + tick++ * 1000),
+    })
+    const citizen = makeHuman(profilesList[0]!)
+    const sys = makeSystem('routing')
+
+    const created = await grievances.createGrievance(citizen, {
+      idempotencyKey: randomUUID(),
+      description: 'Water main crack near bus stand',
+      categoryId: routinePolicyV1.categoryId,
+      broadLocation: 'Shivaji Nagar',
+    })
+    const assessed = await grievances.assessAndGate(sys, {
+      grievanceId: created.grievanceId,
+      expectedVersion: created.version,
+      idempotencyKey: randomUUID(),
+      categoryId: routinePolicyV1.categoryId,
+      confidence: 0.96,
+      summary: 'Water main crack',
+    })
+    const routingOrder = await grievances.createWorkOrder(sys, assessed.grievanceId, {
+      action: 'ROUTING',
+      expectedVersion: assessed.version,
+      idempotencyKey: randomUUID(),
+    })
+
+    const detailBeforeResolve = await grievances.getGrievanceDetail(citizen, assessed.grievanceId)
+    expect(detailBeforeResolve.resolutionVersion).toBeNull()
+    expect(detailBeforeResolve.receiptId).toBeUndefined()
+    expect(detailBeforeResolve.routingReceipt).toMatchObject({
+      workOrderId: routingOrder.workOrderId,
+      receiptId: routingOrder.receipt!.receiptId,
+      simulated: true,
+    })
+
+    const inProgress = await grievances.startProgress(makeHuman(profilesList[2]!), assessed.grievanceId, {
+      expectedVersion: assessed.version,
+      idempotencyKey: randomUUID(),
+    })
+    expect(inProgress.status).toBe('IN_PROGRESS')
+
+    // Page 1 returns newest two events (IN_PROGRESS then ASSIGNED)
+    const page1 = await grievances.listTimeline(citizen, assessed.grievanceId, { limit: 2 })
+    expect(page1.items.map(e => e.status)).toEqual(['IN_PROGRESS', 'ASSIGNED'])
+    expect(page1.nextCursor).not.toBeNull()
+
+    // Page 2 returns oldest remaining event (SUBMITTED) with zero overlap
+    const page2 = await grievances.listTimeline(citizen, assessed.grievanceId, {
+      cursor: page1.nextCursor!,
+      limit: 2,
+    })
+    expect(page2.items.map(e => e.status)).toEqual(['SUBMITTED'])
+    expect(page2.nextCursor).toBeNull()
+    const ids = [...page1.items, ...page2.items].map(e => e.eventId)
+    expect(new Set(ids).size).toBe(3)
   })
 })

@@ -27,11 +27,19 @@ export const feedbackRecord = z.strictObject({
   comment: text.nullable(),
   createdAt: timestamp,
 })
+export const routingReceipt = z.strictObject({
+  workOrderId: id,
+  receiptId: id,
+  outcome: text,
+  at: timestamp,
+  simulated: z.literal(true),
+})
 export const grievanceDetail = grievance.extend({
   description: text, location: text.nullable(), assignee: text.nullable(),
   resolutionVersion: version.nullable(), resolution: text.nullable(),
   resolutionEvidence: text.nullable().optional(),
   receiptId: id.nullable().optional(),
+  routingReceipt: routingReceipt.nullable().optional(),
   resolutions: z.array(resolutionRecord).optional(),
   feedback: z.array(feedbackRecord).optional(),
 })
