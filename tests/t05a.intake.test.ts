@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { conversationState, draftReply, errorEnvelope, submission as submissionSchema } from '@nivaran/contracts'
 import { createApp } from '../apps/api/src/app.js'
 import {
+  createFallbackIntakeExtractor,
   createGeminiIntakeExtractor,
   minimizeIdentifiersForProvider,
+  normalizeExtractionConfidence,
   type IntakeExtractor,
 } from '../apps/api/src/ai/intake/index.js'
 import {
@@ -152,6 +154,8 @@ describe('T05a Gemini extractor malformed output & category allowlist', () => {
     expect(result.malformedFallback).toBe(false)
     expect(result.draft.categoryId).toBeNull()
     expect(result.draft.urgency).toBe('HIGH')
+    // Hallucinated category must clear confidence to null so downstream fails closed.
+    expect(result.confidence).toBeNull()
   })
 
   it('minimizes direct identifiers, passes responseJsonSchema + abortSignal + >=1024 tokens, and preserves original description', async () => {
@@ -242,6 +246,123 @@ describe('T05a Gemini extractor malformed output & category allowlist', () => {
     expect(timeoutMock).toHaveBeenCalledTimes(1)
     expect(toRes.malformedFallback).toBe(true)
     expect(toRes.fallbackReason).toBe('timeout')
+    expect(toRes.confidence).toBeNull()
+  })
+
+  it('propagates valid Gemini confidence, rejects out-of-range values, and never invents confidence in fallback', async () => {
+    expect(normalizeExtractionConfidence(0.91)).toBe(0.91)
+    expect(normalizeExtractionConfidence(0)).toBe(0)
+    expect(normalizeExtractionConfidence(1)).toBe(1)
+    for (const invalid of [null, undefined, -0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY, '0.9', true, {}]) {
+      expect(normalizeExtractionConfidence(invalid)).toBeNull()
+    }
+
+    const validMock = vi.fn(async () => ({
+      text: JSON.stringify({
+        reply: 'Please confirm your draft.',
+        description: 'Water leak near garden gate',
+        categoryId: 'CAT-WATER',
+        location: 'Shivaji Nagar',
+        urgency: 'HIGH',
+        confidence: 0.91,
+      }),
+    }))
+    const okExtractor = createGeminiIntakeExtractor(
+      { models: { generateContent: validMock } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const ok = await okExtractor.extract({
+      language: 'en',
+      message: 'Water leak near garden gate in Shivaji Nagar',
+      currentDraft: { description: null, categoryId: null, location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(ok.malformedFallback).toBe(false)
+    expect(ok.confidence).toBe(0.91)
+
+    const outOfRangeMock = vi.fn(async () => ({
+      text: JSON.stringify({
+        reply: 'Please confirm.',
+        description: 'Water leak',
+        categoryId: 'CAT-WATER',
+        location: 'Shivaji Nagar',
+        urgency: 'HIGH',
+        confidence: 1.5,
+      }),
+    }))
+    const badExtractor = createGeminiIntakeExtractor(
+      { models: { generateContent: outOfRangeMock } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const bad = await badExtractor.extract({
+      language: 'en',
+      message: 'Water leak in Shivaji Nagar',
+      currentDraft: { description: null, categoryId: null, location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(outOfRangeMock).toHaveBeenCalledTimes(2)
+    expect(bad.malformedFallback).toBe(true)
+    expect(bad.confidence).toBeNull()
+
+    const fallback = createFallbackIntakeExtractor()
+    const fbRes = await fallback.extract({
+      language: 'en',
+      message: 'Water leak in Shivaji Nagar',
+      currentDraft: { description: null, categoryId: 'CAT-WATER', location: 'Shivaji Nagar', urgency: 'HIGH' },
+      categories: [testCategory],
+    })
+    expect(fbRes.confidence).toBeNull()
+
+    // Multi-turn carry-over: when a follow-up turn omits categoryId (null), keep prior categoryId
+    // but NEVER associate the new turn's confidence with that unconfirmed previous category.
+    const carryOverMock = vi.fn(async () => ({
+      text: JSON.stringify({
+        reply: 'Added location.',
+        description: 'Water leak near park gate',
+        categoryId: null,
+        location: 'Shivaji Nagar',
+        urgency: 'HIGH',
+        confidence: 0.94,
+      }),
+    }))
+    const carryOverExtractor = createGeminiIntakeExtractor(
+      { models: { generateContent: carryOverMock } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const carryOverRes = await carryOverExtractor.extract({
+      language: 'en',
+      message: 'It is near the park gate in Shivaji Nagar',
+      currentDraft: { description: 'Water leak', categoryId: 'CAT-WATER', location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(carryOverRes.malformedFallback).toBe(false)
+    expect(carryOverRes.draft.categoryId).toBe('CAT-WATER')
+    expect(carryOverRes.confidence).toBeNull()
+
+    // When the follow-up turn explicitly re-confirms the valid categoryId, propagate its confidence.
+    const reconfirmMock = vi.fn(async () => ({
+      text: JSON.stringify({
+        reply: 'Confirmed details.',
+        description: 'Water leak near park gate',
+        categoryId: 'CAT-WATER',
+        location: 'Shivaji Nagar',
+        urgency: 'HIGH',
+        confidence: 0.94,
+      }),
+    }))
+    const reconfirmExtractor = createGeminiIntakeExtractor(
+      { models: { generateContent: reconfirmMock } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const reconfirmRes = await reconfirmExtractor.extract({
+      language: 'en',
+      message: 'Yes, water pipe leak near park gate in Shivaji Nagar',
+      currentDraft: { description: 'Water leak', categoryId: 'CAT-WATER', location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(reconfirmRes.malformedFallback).toBe(false)
+    expect(reconfirmRes.draft.categoryId).toBe('CAT-WATER')
+    expect(reconfirmRes.confidence).toBe(0.94)
   })
 })
 

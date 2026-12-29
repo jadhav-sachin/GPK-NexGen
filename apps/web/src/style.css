@@ -3027,6 +3027,10 @@ main.main-auth {
   background: var(--nv-bg);
 }
 
+.intel-step-item .review-reason-chip {
+  align-self: flex-start;
+}
+
 .intel-step-top {
   display: flex;
   align-items: center;

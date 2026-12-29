@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { routes } from '@nivaran/contracts'
 import { requireAuth, requireRole, type AuthService } from '../auth/index.js'
-import { handleDomainError, parseQueryObject, sendDomainError } from '../policy/index.js'
+import { handleDomainError, parseQueryObject, requestIdOf, sendDomainError } from '../policy/index.js'
 import type { HistoryService } from './service.js'
 
 export function createHistoryRouter(
@@ -16,12 +16,15 @@ export function createHistoryRouter(
     const parsed = routes.history.input.safeParse(parseQueryObject(req.query as Record<string, unknown>))
     if (!parsed.success) return sendDomainError(res, 'VALIDATION', 'Invalid history search query')
     try {
-      const result = await history.search({
-        query: parsed.data.query,
-        categoryId: parsed.data.categoryId,
-        cursor: parsed.data.cursor,
-        limit: parsed.data.limit,
-      })
+      const result = await history.search(
+        {
+          query: parsed.data.query,
+          categoryId: parsed.data.categoryId,
+          cursor: parsed.data.cursor,
+          limit: parsed.data.limit,
+        },
+        { requestId: requestIdOf(res) },
+      )
       const data = result.items.map(item => ({
         sourceId: item.sourceId,
         snippet: item.snippet,

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { createFallbackIntakeExtractor, createGeminiIntakeExtractor } from './ai/intake/index.js'
 import { createClients } from './ai/providers/clients.js'
-import { createAssignmentOrchestrator, createPgRunStore } from './ai/workflow/index.js'
+import { createPgRunStore, createWorkflowOrchestrator } from './ai/workflow/index.js'
 import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
@@ -77,7 +77,14 @@ function start() {
       },
     })
     const runs = createPgRunStore(database.pool)
-    const orchestrator = createAssignmentOrchestrator({ runs, grievances, policies, tracing })
+    const orchestrator = createWorkflowOrchestrator({
+      runs,
+      grievances,
+      policies,
+      history,
+      dispatchAdapter,
+      tracing,
+    })
     let draining = false
     let drainAgain = false
     let activeDrain: Promise<void> | null = null
@@ -94,14 +101,30 @@ function start() {
           do {
             drainAgain = false
             const result = await orchestrator.processNext()
-            if (result.status !== 'IDLE') drainAgain = true
+            if (result.status !== 'IDLE') {
+              drainAgain = true
+              if (
+                result.grievanceId &&
+                (result.status === 'RESOLVED' || result.status === 'ASSIGNED' || result.status === 'REVIEW')
+              ) {
+                try {
+                  await incidents.detectCandidatesForGrievance(result.grievanceId, { runId: result.runId })
+                } catch (err) {
+                  const code =
+                    err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(err.code)
+                      ? err.code
+                      : 'UNKNOWN'
+                  console.warn('Incident candidate detection failed', { code })
+                }
+              }
+            }
           } while (drainAgain && !stopping)
         } catch (error) {
           const code =
             error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code)
               ? error.code
               : 'UNKNOWN'
-          console.warn('Assignment orchestrator drain failed', { code })
+          console.warn('Workflow orchestrator drain failed', { code })
         } finally {
           draining = false
           activeDrain = null

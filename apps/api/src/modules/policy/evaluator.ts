@@ -111,6 +111,8 @@ export function evaluatePolicyGate(input: PolicyGateInput): PolicyGateDecision {
   if (
     input.confidence === null ||
     !Number.isFinite(input.confidence) ||
+    input.confidence < 0 ||
+    input.confidence > 1 ||
     input.confidence < threshold
   ) {
     return {

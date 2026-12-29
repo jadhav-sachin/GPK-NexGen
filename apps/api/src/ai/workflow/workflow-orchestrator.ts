@@ -4,10 +4,13 @@ import type { SimulatedDispatchAdapter } from '../../modules/dispatch/index.js'
 import type { GrievanceService, SystemCaller } from '../../modules/grievances/index.js'
 import type { HistoryService } from '../../modules/history/index.js'
 import {
+  DomainError,
   evaluatePolicyGate,
+  isJurisdictionCompatible,
   type PolicyRepository,
   type ReviewReason,
 } from '../../modules/policy/index.js'
+import { normalizeExtractionConfidence } from '../intake/index.js'
 import type { ActiveRunSpan, TraceBoundary } from '../tracing/index.js'
 import { deriveStepKey } from './assignment-orchestrator.js'
 import { createValidatedToolRegistry } from './tool-registry.js'
@@ -235,7 +238,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       // Step 2: Current-Policy & Department/Jurisdiction Lookup
       const lookupArgs = {
         categoryId: grievance.categoryId ?? '',
-        locality: null,
+        locality: grievance.location ?? null,
       }
       const lookupRes = await tools.lookupDepartmentPolicy(lookupArgs)
       runSpan?.recordToolCall({
@@ -267,10 +270,71 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         ? await policies.getDepartmentById(category.responsibleDepartmentId)
         : null
 
+      // Reopened/disputed cases must never be auto-resolved; keep them in human review.
+      if (grievance.status === 'REOPENED') {
+        const activePolicyVersion = category?.policyVersion ?? null
+        runSpan?.recordPolicyGate({
+          targetStatus: 'HUMAN_REVIEW',
+          reason: 'DISPUTE',
+          policyVersion: activePolicyVersion,
+          sensitive: category?.sensitive,
+          identityHiding: category?.identityHiding,
+          autoResolutionAllowed: category?.autoResolutionAllowed,
+          decisionSummary: 'Reopened grievance routed to HUMAN_REVIEW (DISPUTE)',
+        })
+        await grievances.routeFailedActionToReview(makeSystemCaller(run, 'grievances.routeFailedActionToReview'), grievanceId, {
+          expectedVersion: grievance.version,
+          idempotencyKey: deriveStepKey(run.runId, 'reopened_review'),
+          reason: 'DISPUTE',
+          summary: 'Reopened grievance requires human review before further action',
+        })
+        const at = now().toISOString()
+        await runs.withTransaction(async tx => {
+          const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
+            state: 'REVIEW',
+            ...traceIdPatch,
+            policyVersion: activePolicyVersion,
+            checkpoint: { ...run.checkpoint, policyVersion: activePolicyVersion, outcome: 'HUMAN_REVIEW' },
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            lastErrorCode: null,
+            finishedAt: at,
+            updatedAt: at,
+          })
+          if (!updated) return
+          await tx.appendRunEvent({
+            eventId: deriveStepKey(run.runId, 'event_reopened_review'),
+            runId: run.runId,
+            step: 'POLICY',
+            state: 'REVIEW',
+            reason: 'DISPUTE',
+            evidenceIds,
+            metadata: { policyVersion: activePolicyVersion },
+            at,
+          })
+        })
+        return {
+          status: 'REVIEW',
+          runId: run.runId,
+          grievanceId,
+          reason: 'DISPUTE',
+          policyVersion: activePolicyVersion,
+        }
+      }
+
+      // Fail closed when location or responsible department is missing (matching assignment-orchestrator & assessAndGate).
+      const jurisdictionKnown = Boolean(
+        department &&
+          grievance.location &&
+          isJurisdictionCompatible(department, grievance.location),
+      )
+
+      const confidence = normalizeExtractionConfidence(run.checkpoint.confidence)
       const gate = evaluatePolicyGate({
         policy: category,
-        confidence: run.checkpoint.confidence ?? null,
+        confidence,
         conflictingEvidence: run.checkpoint.conflictingEvidence ?? false,
+        jurisdictionKnown,
       })
 
       if (gate.targetStatus === 'HUMAN_REVIEW') {
@@ -290,7 +354,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           await grievances.assessAndGate(reviewCaller, {
             grievanceId,
             categoryId: grievance.categoryId,
-            confidence: run.checkpoint.confidence ?? null,
+            confidence,
             conflictingEvidence: run.checkpoint.conflictingEvidence ?? false,
             expectedVersion: grievance.version,
             idempotencyKey: deriveStepKey(run.runId, 'assess_review'),
@@ -354,7 +418,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         const assessed = await grievances.assessAndGate(assignCaller, {
           grievanceId,
           categoryId: grievance.categoryId,
-          confidence: run.checkpoint.confidence ?? null,
+          confidence,
           conflictingEvidence: false,
           expectedVersion: grievance.version,
           idempotencyKey: deriveStepKey(run.runId, 'assess_eligible'),
@@ -615,7 +679,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         evidenceIds,
       }
     } catch (error) {
-      const errorCode = error instanceof Error ? error.message || error.name || 'WORKFLOW_ERROR' : 'WORKFLOW_ERROR'
+      const errorCode = error instanceof DomainError ? error.code : 'WORKFLOW_ERROR'
       const at = now()
       const atIso = at.toISOString()
       const exhausted = run.attempts >= run.maxAttempts
@@ -625,7 +689,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         attempt: run.attempts,
         maxAttempts: run.maxAttempts,
         nextState,
-        errorCode: 'WORKFLOW_ERROR',
+        errorCode,
         recovered: false,
         decisionSummary: exhausted
           ? `Workflow exhausted ${run.maxAttempts} attempt(s)`
@@ -667,10 +731,12 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
   return {
     async processNext(): Promise<WorkflowRunOutcome> {
       const current = now()
+      const nowIso = current.toISOString()
+      await runs.reapExhaustedRuns(nowIso)
       const claimed = await runs.claimNextRun({
         leaseOwner,
         leaseDurationMs,
-        nowIso: current.toISOString(),
+        nowIso,
       })
       if (!claimed) {
         return { status: 'IDLE' }

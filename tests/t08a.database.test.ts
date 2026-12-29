@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
@@ -24,7 +23,7 @@ import {
   createPgConversationStore,
 } from '../apps/api/src/modules/intake/index.js'
 import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
-import { migrateSources, sourceClient } from '../scripts/import/database.js'
+import { migrateAll, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 
 const maintenanceUrl = process.env.T03_TEST_DATABASE_URL
@@ -46,16 +45,7 @@ async function withMigratedDatabase(run: (pool: Pool) => Promise<void>) {
       const client = sourceClient(url.href)
       await client.connect()
       try {
-        await migrateSources(client)
-        for (const file of [
-          '../supabase/migrations/20261227000200_auth_profiles_and_identity.sql',
-          '../supabase/migrations/20261227000300_grievances_policy_lifecycle.sql',
-          '../supabase/migrations/20261227000400_intake_conversations.sql',
-          '../supabase/migrations/20261229000100_agent_runs.sql',
-        ]) {
-          const sql = await readFile(new URL(file, import.meta.url), 'utf8')
-          await client.query(sql)
-        }
+        await migrateAll(client)
         await importPack(client, fileURLToPath(suppliedDirectory))
       } finally {
         await client.end()
