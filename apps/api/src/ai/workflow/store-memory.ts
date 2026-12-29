@@ -82,6 +82,7 @@ export function createInMemoryRunStore(): RunStore {
           ...existing,
           ...(patch.state !== undefined ? { state: patch.state } : {}),
           ...(patch.checkpoint !== undefined ? { checkpoint: patch.checkpoint } : {}),
+          ...(patch.traceId !== undefined ? { traceId: patch.traceId } : {}),
           ...(patch.policyVersion !== undefined ? { policyVersion: patch.policyVersion } : {}),
           ...(patch.leaseOwner !== undefined ? { leaseOwner: patch.leaseOwner } : {}),
           ...(patch.leaseExpiresAt !== undefined ? { leaseExpiresAt: patch.leaseExpiresAt } : {}),
@@ -244,6 +245,28 @@ export function createInMemoryRunStore(): RunStore {
     async getRun(runId) {
       const found = runs.get(runId)
       return found ? structuredClone(found) : null
+    },
+
+    async listRuns({ cursor, limit }) {
+      const sorted = [...runs.values()].sort(
+        (a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt) || b.runId.localeCompare(a.runId),
+      )
+      const filtered = cursor
+        ? sorted.filter(
+            r =>
+              r.startedAt < cursor.at ||
+              (r.startedAt === cursor.at && r.runId < cursor.id),
+          )
+        : sorted
+      const hasMore = filtered.length > limit
+      const items = filtered.slice(0, limit).map(r => structuredClone(r))
+      const last = items[items.length - 1]
+      return {
+        items,
+        nextCursor: hasMore && last
+          ? Buffer.from(JSON.stringify({ at: last.startedAt, id: last.runId }), 'utf8').toString('base64url')
+          : null,
+      }
     },
 
     async listRunEvents(runId) {

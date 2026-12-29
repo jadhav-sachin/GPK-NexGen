@@ -1,3 +1,4 @@
+import type { TraceBoundary } from '../../ai/tracing/index.js'
 import { DomainError } from '../policy/index.js'
 import { validateEmbeddingVector } from './embeddings.js'
 import {
@@ -129,8 +130,9 @@ export function createHistoryService(deps: {
   readonly store: HistoryStore
   readonly embedder?: EmbeddingProvider | undefined
   readonly minSimilarity?: number
+  readonly tracing?: TraceBoundary | undefined
 }) {
-  const { store, embedder } = deps
+  const { store, embedder, tracing } = deps
   const defaultMinSimilarity = deps.minSimilarity ?? DEFAULT_MIN_SIMILARITY
 
   async function runKeywordFallback(
@@ -204,32 +206,55 @@ export function createHistoryService(deps: {
   }
 
   return {
-    async search(input: HistorySearchInput): Promise<HistorySearchResult> {
+    async search(input: HistorySearchInput, traceContext?: { readonly requestId?: string | null }): Promise<HistorySearchResult> {
       const trimmed = input.query.trim()
       if (!trimmed) {
         throw new DomainError('VALIDATION', 'Search query is required')
       }
+      const endSpan = tracing?.startRetrieval({
+        requestId: traceContext?.requestId ?? null,
+        categoryId: input.categoryId ?? null,
+      })
+      const finish = (result: HistorySearchResult): HistorySearchResult => {
+        endSpan?.({
+          retrievalMode: result.retrievalMode,
+          fallbackReason: result.fallbackReason,
+          evidenceIds: result.items.map(i => i.sourceId),
+          totalMatches: result.items.length,
+          insufficientEvidence: result.insufficientEvidence,
+          model: result.model,
+          dimensions: result.dimensions,
+        })
+        return result
+      }
       const limit = Math.max(1, Math.min(MAX_CANDIDATES, Math.floor(input.limit ?? DEFAULT_TOP_K)))
       const offset = input.cursor ? decodeOffsetCursor(input.cursor) : 0
       if (offset === null) {
+        endSpan?.({
+          retrievalMode: 'NONE',
+          fallbackReason: 'INVALID_CURSOR',
+          evidenceIds: [],
+          totalMatches: 0,
+          insufficientEvidence: true,
+        })
         throw new DomainError('VALIDATION', 'Invalid pagination cursor')
       }
       const minSimilarity = input.minSimilarity ?? defaultMinSimilarity
       const candidateLimit = Math.min(MAX_CANDIDATES, Math.max(limit * CANDIDATE_MULTIPLIER, offset + limit))
 
       if (!embedder) {
-        return runKeywordFallback(
+        return finish(await runKeywordFallback(
           { query: trimmed, categoryId: input.categoryId, candidateLimit, offset, limit },
           'MISSING_EMBEDDINGS',
-        )
+        ))
       }
 
       const activeCount = await store.countEmbeddings(embedder.model, embedder.dimensions)
       if (activeCount === 0) {
-        return runKeywordFallback(
+        return finish(await runKeywordFallback(
           { query: trimmed, categoryId: input.categoryId, candidateLimit, offset, limit },
           'MISSING_EMBEDDINGS',
-        )
+        ))
       }
 
       let queryVector: number[]
@@ -241,10 +266,10 @@ export function createHistoryService(deps: {
           error instanceof EmbeddingError && error.code === 'DIMENSION_MISMATCH'
             ? 'DIMENSION_MISMATCH'
             : 'PROVIDER_UNAVAILABLE'
-        return runKeywordFallback(
+        return finish(await runKeywordFallback(
           { query: trimmed, categoryId: input.categoryId, candidateLimit, offset, limit },
           fallbackReason,
-        )
+        ))
       }
 
       let rows
@@ -261,15 +286,15 @@ export function createHistoryService(deps: {
           error instanceof EmbeddingError && error.code === 'DIMENSION_MISMATCH'
             ? 'DIMENSION_MISMATCH'
             : 'PROVIDER_UNAVAILABLE'
-        return runKeywordFallback(
+        return finish(await runKeywordFallback(
           { query: trimmed, categoryId: input.categoryId, candidateLimit, offset, limit },
           fallbackReason,
-        )
+        ))
       }
 
       const relevant = rows.filter(row => row.similarity >= minSimilarity)
       if (relevant.length === 0) {
-        return {
+        return finish({
           items: [],
           resolvedPrecedents: [],
           unresolvedEvidence: [],
@@ -280,7 +305,7 @@ export function createHistoryService(deps: {
           policyAuthority: false,
           model: embedder.model,
           dimensions: embedder.dimensions,
-        }
+        })
       }
 
       const ranked = sortMatches(
@@ -301,7 +326,7 @@ export function createHistoryService(deps: {
       )
 
       const { items, nextCursor } = paginateMatches(ranked, offset, limit)
-      return {
+      return finish({
         items,
         resolvedPrecedents: items.filter(i => i.evidenceKind === 'RESOLVED_PRECEDENT'),
         unresolvedEvidence: items.filter(i => i.evidenceKind === 'UNRESOLVED_EVIDENCE'),
@@ -312,7 +337,7 @@ export function createHistoryService(deps: {
         policyAuthority: false,
         model: embedder.model,
         dimensions: embedder.dimensions,
-      }
+      })
     },
   }
 }

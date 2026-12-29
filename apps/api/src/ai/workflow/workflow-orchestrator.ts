@@ -8,7 +8,7 @@ import {
   type PolicyRepository,
   type ReviewReason,
 } from '../../modules/policy/index.js'
-import type { TraceBoundary } from '../tracing/index.js'
+import type { ActiveRunSpan, TraceBoundary } from '../tracing/index.js'
 import { deriveStepKey } from './assignment-orchestrator.js'
 import { createValidatedToolRegistry } from './tool-registry.js'
 import type { RunStore, StoredAgentRun } from './types.js'
@@ -100,6 +100,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
     policies,
     history,
     dispatchAdapter,
+    tracing,
     leaseOwner = `worker-${randomUUID().slice(0, 8)}`,
     leaseDurationMs = DEFAULT_LEASE_MS,
     retryDelayMs = DEFAULT_RETRY_DELAY_MS,
@@ -112,12 +113,17 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
     dispatchAdapter,
   })
 
-  async function processClaimedRun(run: StoredAgentRun): Promise<WorkflowRunOutcome> {
+  async function processClaimedRun(
+    run: StoredAgentRun,
+    runSpan?: ActiveRunSpan,
+  ): Promise<WorkflowRunOutcome> {
+    const traceIdPatch = runSpan?.traceId ? { traceId: runSpan.traceId } : {}
     if (!run.grievanceId) {
       const at = now().toISOString()
       await runs.withTransaction(async tx => {
         const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'FAILED',
+          ...traceIdPatch,
           leaseOwner: null,
           leaseExpiresAt: null,
           lastErrorCode: 'MISSING_GRIEVANCE',
@@ -188,6 +194,16 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       }
       const retrievalRes = await tools.searchHistoricalEvidence(retrievalArgs)
       const evidenceIds = retrievalRes.result.evidenceIds
+      runSpan?.recordRetrieval({
+        retrievalMode:
+          retrievalRes.result.retrieval === 'VECTOR' || retrievalRes.result.retrieval === 'KEYWORD'
+            ? retrievalRes.result.retrieval
+            : 'NONE',
+        fallbackReason: retrievalRes.result.fallbackReason,
+        evidenceIds,
+        totalMatches: retrievalRes.result.totalMatches,
+        insufficientEvidence: retrievalRes.result.totalMatches === 0,
+      })
       const retrievalAt = now().toISOString()
       await runs.withTransaction(async tx => {
         await tx.recordToolExecution({
@@ -222,6 +238,14 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         locality: null,
       }
       const lookupRes = await tools.lookupDepartmentPolicy(lookupArgs)
+      runSpan?.recordToolCall({
+        tool: 'lookup_department_policy',
+        outcome: lookupRes.outcome,
+        departmentId: lookupRes.result.departmentId,
+        decisionSummary: lookupRes.result.found
+          ? `Policy lookup resolved ${lookupRes.result.departmentId}`
+          : 'Policy lookup returned no matching category policy',
+      })
       const lookupAt = now().toISOString()
       await runs.withTransaction(async tx => {
         await tx.recordToolExecution({
@@ -253,6 +277,15 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         const reviewCaller = makeSystemCaller(run, 'grievances.assessAndGate')
         const reviewReason = gate.reason ?? 'UNKNOWN_POLICY'
         const activePolicyVersion = category?.policyVersion ?? null
+        runSpan?.recordPolicyGate({
+          targetStatus: 'HUMAN_REVIEW',
+          reason: reviewReason,
+          policyVersion: activePolicyVersion,
+          sensitive: category?.sensitive,
+          identityHiding: category?.identityHiding,
+          autoResolutionAllowed: category?.autoResolutionAllowed,
+          decisionSummary: `Policy gate routed case to HUMAN_REVIEW (${reviewReason})`,
+        })
         if (grievance.status === 'SUBMITTED' || grievance.status === 'ASSESSING') {
           await grievances.assessAndGate(reviewCaller, {
             grievanceId,
@@ -268,6 +301,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         await runs.withTransaction(async tx => {
           const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
             state: 'REVIEW',
+            ...traceIdPatch,
             policyVersion: activePolicyVersion,
             checkpoint: {
               ...run.checkpoint,
@@ -304,6 +338,14 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       const activeCategory = category!
       const activeDepartment = department!
       const activePolicyVersion = activeCategory.policyVersion
+      runSpan?.recordPolicyGate({
+        targetStatus: 'ASSIGNED',
+        policyVersion: activePolicyVersion,
+        sensitive: activeCategory.sensitive,
+        identityHiding: activeCategory.identityHiding,
+        autoResolutionAllowed: activeCategory.autoResolutionAllowed,
+        decisionSummary: `Policy gate approved ${activeCategory.autoResolutionAllowed ? 'routine auto-resolution' : 'assignment'} under ${activeDepartment.departmentId}`,
+      })
 
       // Step 3: Eligible Routine Case -> Assess & Assign (if needed)
       const assignCaller = makeSystemCaller(run, 'grievances.assignGrievance')
@@ -354,6 +396,17 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         makeSystemCaller(run, 'dispatch_mock_work_order'),
         dispatchArgs,
       )
+      runSpan?.recordToolCall({
+        tool: 'dispatch_mock_work_order',
+        outcome: dispatchRes.outcome,
+        workOrderId: dispatchRes.result.workOrderId,
+        receiptId: dispatchRes.result.receiptId,
+        departmentId: activeDepartment.departmentId,
+        errorCode: dispatchRes.result.failureReason,
+        decisionSummary: dispatchRes.outcome === 'SUCCEEDED'
+          ? `Simulated ${dispatchAction} work order completed`
+          : `Simulated ${dispatchAction} work order ended with ${dispatchRes.outcome}`,
+      })
       const dispatchAt = now().toISOString()
       await runs.withTransaction(async tx => {
         await tx.recordToolExecution({
@@ -380,10 +433,18 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           summary: dispatchRes.result.failureReason ?? 'Mock dispatch failed',
           idempotencyKey: deriveStepKey(run.runId, 'failed_dispatch_review'),
         })
+        runSpan?.recordToolCall({
+          tool: 'route_to_human_review',
+          outcome: 'REVIEW',
+          workOrderId: dispatchRes.result.workOrderId,
+          errorCode: 'FAILED_ACTION',
+          decisionSummary: 'Routed failed mock dispatch to HUMAN_REVIEW',
+        })
         const at = now().toISOString()
         await runs.withTransaction(async tx => {
           const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
             state: 'REVIEW',
+            ...traceIdPatch,
             policyVersion: activePolicyVersion,
             checkpoint: {
               ...run.checkpoint,
@@ -439,6 +500,15 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           makeSystemCaller(run, 'resolve_routine_grievance'),
           resolveArgs,
         )
+        runSpan?.recordToolCall({
+          tool: 'resolve_routine_grievance',
+          outcome: resolveRes.outcome,
+          workOrderId: dispatchRes.result.workOrderId,
+          receiptId: dispatchRes.result.receiptId,
+          departmentId: activeDepartment.departmentId,
+          resolutionVersion: resolveRes.result.resolutionVersion,
+          decisionSummary: 'Routine grievance moved to RESOLVED pending confirmation (never auto-closed)',
+        })
         const resolveAt = now().toISOString()
         await runs.withTransaction(async tx => {
           await tx.recordToolExecution({
@@ -453,6 +523,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           })
           const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
             state: 'SUCCEEDED',
+            ...traceIdPatch,
             policyVersion: activePolicyVersion,
             checkpoint: {
               ...run.checkpoint,
@@ -502,6 +573,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       await runs.withTransaction(async tx => {
         const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'SUCCEEDED',
+          ...traceIdPatch,
           policyVersion: activePolicyVersion,
           checkpoint: {
             ...run.checkpoint,
@@ -549,10 +621,21 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       const exhausted = run.attempts >= run.maxAttempts
       const nextState = exhausted ? 'FAILED' : 'RETRY'
       const nextAttemptAt = new Date(at.getTime() + retryDelayMs).toISOString()
+      runSpan?.recordRecovery({
+        attempt: run.attempts,
+        maxAttempts: run.maxAttempts,
+        nextState,
+        errorCode: 'WORKFLOW_ERROR',
+        recovered: false,
+        decisionSummary: exhausted
+          ? `Workflow exhausted ${run.maxAttempts} attempt(s)`
+          : `Workflow scheduled for retry ${run.attempts}/${run.maxAttempts}`,
+      })
 
       await runs.withTransaction(async tx => {
         const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: nextState,
+          ...traceIdPatch,
           leaseOwner: null,
           leaseExpiresAt: null,
           nextAttemptAt: exhausted ? atIso : nextAttemptAt,
@@ -592,7 +675,34 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       if (!claimed) {
         return { status: 'IDLE' }
       }
-      return processClaimedRun(claimed)
+      const runSpan = tracing?.startWorkflowRun({
+        requestId: claimed.requestId,
+        runId: claimed.runId,
+        grievanceId: claimed.grievanceId,
+        workflow: 'FULL_WORKFLOW',
+      })
+      const result = await processClaimedRun(claimed, runSpan)
+      runSpan?.end({
+        outcome: result.status === 'IDLE' ? 'STALE_LEASE' : result.status,
+        policyVersion:
+          result.status === 'RESOLVED' || result.status === 'ASSIGNED' || result.status === 'REVIEW'
+            ? result.policyVersion
+            : null,
+        reason: result.status === 'REVIEW' ? result.reason : null,
+        decisionSummary:
+          result.status === 'RESOLVED'
+            ? `Workflow resolved routine case to RESOLVED (v${result.resolutionVersion})`
+            : result.status === 'ASSIGNED'
+              ? `Workflow assigned case to ${result.departmentId}`
+              : result.status === 'REVIEW'
+                ? `Workflow routed case to HUMAN_REVIEW (${result.reason})`
+                : result.status === 'RETRY'
+                  ? `Workflow scheduled for retry`
+                  : result.status === 'FAILED'
+                    ? `Workflow failed`
+                    : 'Workflow idle',
+      })
+      return result
     },
   }
 }

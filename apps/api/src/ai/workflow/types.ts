@@ -102,6 +102,7 @@ export type RecordToolExecutionInput = {
 export type UpdateRunPatch = {
   readonly state?: RunState
   readonly checkpoint?: AssignmentCheckpoint
+  readonly traceId?: string | null
   readonly policyVersion?: string | null
   readonly leaseOwner?: string | null
   readonly leaseExpiresAt?: string | null
@@ -137,6 +138,10 @@ export interface RunStore {
   /** Transitions expired-lease RUNNING runs that exhausted maxAttempts to FAILED so they never stay stuck. */
   reapExhaustedRuns(nowIso: string): Promise<StoredAgentRun[]>
   getRun(runId: string): Promise<StoredAgentRun | null>
+  listRuns?(filter: {
+    readonly cursor?: { readonly at: string; readonly id: string } | null
+    readonly limit: number
+  }): Promise<{ readonly items: StoredAgentRun[]; readonly nextCursor: string | null }>
   listRunEvents(runId: string): Promise<StoredRunEvent[]>
   listToolExecutions(runId: string): Promise<StoredToolExecution[]>
 }

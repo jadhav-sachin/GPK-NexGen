@@ -9,6 +9,7 @@ import {
   type IntakeExtractor,
 } from '../../ai/intake/index.js'
 import { deriveStepKey, type AssignmentCheckpoint, type RunStore, type RunTx } from '../../ai/workflow/index.js'
+import type { TraceBoundary } from '../../ai/tracing/index.js'
 import type { GrievanceService, HumanCaller } from '../grievances/index.js'
 import { DomainError, hashRequestPayload, type PolicyRepository } from '../policy/index.js'
 import type { ConversationStore } from './store.js'
@@ -43,12 +44,13 @@ export function createIntakeService(deps: {
   grievances: GrievanceService
   extractor: IntakeExtractor
   runs?: RunStore
+  tracing?: TraceBoundary | undefined
   onRunEnqueued?: (runId: string) => void
   resolveRunCheckpoint?: (draft: IntakeDraft) => AssignmentCheckpoint
   onExtractorFallback?: (event: ExtractorFallbackEvent) => void
   now?: () => Date
 }) {
-  const { store, policies, grievances, extractor, runs, onRunEnqueued, resolveRunCheckpoint, onExtractorFallback } = deps
+  const { store, policies, grievances, extractor, runs, tracing, onRunEnqueued, resolveRunCheckpoint, onExtractorFallback } = deps
   const now = deps.now ?? (() => new Date())
 
   async function listAllCategories() {
@@ -177,11 +179,41 @@ export function createIntakeService(deps: {
 
       // Call extractor OUTSIDE any open DB transaction.
       const categories = await listAllCategories()
-      const extracted = await extractor.extract({
+      const endExtractSpan = tracing?.startIntakeExtract({
+        requestId: caller.requestId,
+        conversationId,
         language: precheck.language,
-        message: input.text,
-        currentDraft: precheck.draft,
-        categories,
+        source: input.source,
+      })
+      let extracted
+      try {
+        extracted = await extractor.extract({
+          language: precheck.language,
+          message: input.text,
+          currentDraft: precheck.draft,
+          categories,
+        })
+      } catch (error) {
+        const errorCode =
+          error instanceof DomainError
+            ? error.code
+            : 'EXTRACTOR_ERROR'
+        endExtractSpan?.({
+          outcome: 'FAILED',
+          fallbackReason: errorCode,
+          decisionSummary: `Intake extraction failed (${errorCode})`,
+        })
+        throw error
+      }
+      const extractedMissing = computeMissingFields(extracted.draft)
+      endExtractSpan?.({
+        outcome: extracted.malformedFallback ? 'FALLBACK' : 'SUCCEEDED',
+        missingFieldCount: extractedMissing.length,
+        hasCategorySuggestion: extracted.draft.categoryId !== null,
+        fallbackReason: extracted.fallbackReason ?? null,
+        decisionSummary: extracted.malformedFallback
+          ? `Intake extraction fell back (${extracted.fallbackReason ?? 'malformed_output'}); ${extractedMissing.length} missing field(s)`
+          : `Intake draft extracted; ${extractedMissing.length} missing field(s)`,
       })
       if (extracted.malformedFallback) {
         onExtractorFallback?.({
@@ -319,6 +351,12 @@ export function createIntakeService(deps: {
       const requestHash = hashRequestPayload(input)
 
       let enqueuedRunId: string | null = null
+      let confirmedPolicyVersion: string | null = null
+      const endConfirmSpan = tracing?.startIntakeConfirm({
+        requestId: caller.requestId,
+        conversationId,
+        draftVersion: input.draftVersion,
+      })
       const runConfirm = async (
         tx: Parameters<Parameters<ConversationStore['withTransaction']>[0]>[0],
         grievanceTx?: Parameters<typeof grievances.createGrievanceInTx>[0],
@@ -371,6 +409,7 @@ export function createIntakeService(deps: {
               ? grievanceTx.getCategoryById(current.draft.categoryId)
               : policies.getCategoryById(current.draft.categoryId))
           : null
+        confirmedPolicyVersion = currentPolicy?.policyVersion ?? null
         const checkpoint: AssignmentCheckpoint = resolveRunCheckpoint
           ? resolveRunCheckpoint(current.draft)
           : { confidence: null }
@@ -437,9 +476,28 @@ export function createIntakeService(deps: {
         return dto
       }
 
-      const dto = store.withConfirmTransaction
-        ? await store.withConfirmTransaction(runConfirm)
-        : await store.withTransaction(tx => runConfirm(tx))
+      let dto: SubmissionDto
+      try {
+        dto = store.withConfirmTransaction
+          ? await store.withConfirmTransaction(runConfirm)
+          : await store.withTransaction(tx => runConfirm(tx))
+      } catch (error) {
+        const errorCode = error instanceof DomainError ? error.code : 'CONFIRM_ERROR'
+        endConfirmSpan?.({
+          outcome: 'FAILED',
+          errorCode,
+          decisionSummary: `Draft confirmation failed (${errorCode})`,
+        })
+        throw error
+      }
+
+      endConfirmSpan?.({
+        outcome: 'SUCCEEDED',
+        grievanceId: dto.grievanceId,
+        runId: dto.runId,
+        policyVersion: confirmedPolicyVersion,
+        decisionSummary: 'Citizen confirmed draft version; grievance created and run enqueued',
+      })
 
       // Notify assignment worker only AFTER the database transaction commits.
       if (enqueuedRunId && onRunEnqueued) {

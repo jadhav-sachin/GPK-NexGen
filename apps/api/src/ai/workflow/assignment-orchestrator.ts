@@ -7,7 +7,7 @@ import {
   type PolicyRepository,
   type ReviewReason,
 } from '../../modules/policy/index.js'
-import type { TraceBoundary } from '../tracing/index.js'
+import type { ActiveRunSpan, TraceBoundary } from '../tracing/index.js'
 import type { RunStore, StoredAgentRun } from './types.js'
 
 /**
@@ -102,12 +102,17 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
   } = options
   const now = options.now ?? (() => new Date())
 
-  async function processClaimedRun(run: StoredAgentRun): Promise<AssignmentRunOutcome> {
+  async function processClaimedRun(
+    run: StoredAgentRun,
+    runSpan?: ActiveRunSpan,
+  ): Promise<AssignmentRunOutcome> {
+    const traceIdPatch = runSpan?.traceId ? { traceId: runSpan.traceId } : {}
     if (!run.grievanceId) {
       const at = now().toISOString()
       const fenced = await runs.withTransaction(async tx => {
         const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'FAILED',
+          ...traceIdPatch,
           leaseOwner: null,
           leaseExpiresAt: null,
           lastErrorCode: 'MISSING_GRIEVANCE',
@@ -166,6 +171,15 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
     if (decision.targetStatus === 'HUMAN_REVIEW') {
       const reason = decision.reason ?? 'UNKNOWN_POLICY'
       const policyVersion = policy?.policyVersion ?? current.policyVersion ?? null
+      runSpan?.recordPolicyGate({
+        targetStatus: 'HUMAN_REVIEW',
+        reason,
+        policyVersion,
+        sensitive: policy?.sensitive,
+        identityHiding: policy?.identityHiding,
+        autoResolutionAllowed: policy?.autoResolutionAllowed,
+        decisionSummary: `Policy gate routed case to HUMAN_REVIEW (${reason})`,
+      })
       if (['SUBMITTED', 'ASSESSING', 'REOPENED'].includes(current.status)) {
         await grievances.assessAndGate(policyCaller, {
           grievanceId,
@@ -189,6 +203,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
       const fenced = await runs.withTransaction(async tx => {
         const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'REVIEW',
+          ...traceIdPatch,
           policyVersion,
           checkpoint: {
             ...run.checkpoint,
@@ -423,6 +438,19 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
       return true
     })
     if (!stillLeased) return { status: 'IDLE' }
+    runSpan?.recordPolicyGate({
+      targetStatus: 'ASSIGNED',
+      policyVersion: recordedPolicyVersion,
+      sensitive: activePolicy.sensitive,
+      identityHiding: activePolicy.identityHiding,
+      autoResolutionAllowed: activePolicy.autoResolutionAllowed,
+      decisionSummary: `Policy gate approved assignment to ${recordedDepartmentId}${resumedAssigned ? ' (recovered)' : ''}`,
+    })
+    runSpan?.recordToolCall({
+      tool: 'assess_and_gate',
+      outcome: 'SUCCEEDED',
+      departmentId: recordedDepartmentId,
+    })
 
     // Dispatch exactly one idempotent simulated ROUTING work order (NO transaction held across adapter call).
     const order = await grievances.createWorkOrder(orderCaller, grievanceId, {
@@ -435,6 +463,14 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
 
     // Failed dispatch: NO success receipt, safely route grievance to HUMAN_REVIEW (FAILED_ACTION).
     if (order.status !== 'COMPLETED' || !order.receipt) {
+      runSpan?.recordToolCall({
+        tool: 'create_work_order',
+        outcome: 'FAILED',
+        workOrderId: order.workOrderId,
+        departmentId: activeDepartment.departmentId,
+        errorCode: 'FAILED_ACTION',
+        decisionSummary: `Simulated routing work order ended with status ${order.status}`,
+      })
       const latest = await grievances.getGrievanceForWorkflow(orderCaller, grievanceId)
       if (latest.status !== 'HUMAN_REVIEW' && latest.status !== 'CLOSED') {
         await grievances.routeFailedActionToReview(orderCaller, grievanceId, {
@@ -446,6 +482,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
       const fenced = await runs.withTransaction(async tx => {
         const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
           state: 'REVIEW',
+          ...traceIdPatch,
           policyVersion: activePolicy.policyVersion,
           checkpoint: {
             ...run.checkpoint,
@@ -494,9 +531,18 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
     }
 
     // Completed simulated routing assignment with verified receipt — stop before T07/T08b.
+    runSpan?.recordToolCall({
+      tool: 'create_work_order',
+      outcome: 'SUCCEEDED',
+      workOrderId: order.workOrderId,
+      receiptId: order.receipt.receiptId,
+      departmentId: activeDepartment.departmentId,
+      decisionSummary: `Simulated routing work order completed for ${activeDepartment.departmentId}`,
+    })
     const fenced = await runs.withTransaction(async tx => {
       const updated = await tx.updateRunIfLeased(run.runId, leaseOwner, {
         state: 'SUCCEEDED',
+        ...traceIdPatch,
         policyVersion: activePolicy.policyVersion,
         checkpoint: {
           ...run.checkpoint,
@@ -575,17 +621,34 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
         grievanceId: claimed.grievanceId,
       })
       try {
-        const result = await processClaimedRun(claimed)
+        const result = await processClaimedRun(claimed, endSpan)
         if (result.status === 'IDLE') {
-          endSpan?.({ outcome: 'STALE_LEASE' })
+          endSpan?.({ outcome: 'STALE_LEASE', decisionSummary: 'Run lease lost before commit' })
         } else if (result.status === 'ASSIGNED') {
-          endSpan?.({ outcome: 'ASSIGNED', policyVersion: result.policyVersion })
+          endSpan?.({
+            outcome: 'ASSIGNED',
+            policyVersion: result.policyVersion,
+            decisionSummary: `Assigned grievance to ${result.departmentId} with simulated receipt`,
+          })
         } else if (result.status === 'REVIEW') {
-          endSpan?.({ outcome: 'REVIEW', policyVersion: result.policyVersion, reason: result.reason })
+          endSpan?.({
+            outcome: 'REVIEW',
+            policyVersion: result.policyVersion,
+            reason: result.reason,
+            decisionSummary: `Routed grievance to HUMAN_REVIEW (${result.reason})`,
+          })
         } else if (result.status === 'FAILED') {
-          endSpan?.({ outcome: 'FAILED', reason: 'UNKNOWN_POLICY' })
+          endSpan?.({
+            outcome: 'FAILED',
+            reason: 'UNKNOWN_POLICY',
+            decisionSummary: `Assignment run failed (${result.errorCode})`,
+          })
         } else {
-          endSpan?.({ outcome: 'RETRY', reason: 'FAILED_ACTION' })
+          endSpan?.({
+            outcome: 'RETRY',
+            reason: 'FAILED_ACTION',
+            decisionSummary: `Assignment run scheduled for retry (${result.errorCode})`,
+          })
         }
         return result
       } catch (error) {
@@ -595,9 +658,20 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
             ? (error as { code: string }).code
             : 'INTERNAL'
         const exhausted = claimed.attempts >= claimed.maxAttempts
+        endSpan?.recordRecovery({
+          attempt: claimed.attempts,
+          maxAttempts: claimed.maxAttempts,
+          nextState: exhausted ? 'FAILED' : 'RETRY',
+          errorCode: code,
+          recovered: false,
+          decisionSummary: exhausted
+            ? `Assignment exhausted ${claimed.maxAttempts} attempt(s) (${code})`
+            : `Assignment scheduled for retry ${claimed.attempts}/${claimed.maxAttempts} (${code})`,
+        })
         const fenced = await runs.withTransaction(async tx => {
           const updated = await tx.updateRunIfLeased(claimed.runId, leaseOwner, {
             state: exhausted ? 'FAILED' : 'RETRY',
+            ...(endSpan?.traceId ? { traceId: endSpan.traceId } : {}),
             leaseOwner: null,
             leaseExpiresAt: null,
             lastErrorCode: code,

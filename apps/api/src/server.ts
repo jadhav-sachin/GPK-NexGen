@@ -55,6 +55,7 @@ function start() {
     const history = createHistoryService({
       store: createPgHistoryStore(database.pool),
       embedder,
+      tracing,
     })
     const incidents = createIncidentService({
       store: createPgIncidentStore(database.pool),
@@ -116,6 +117,7 @@ function start() {
           grievances,
           extractor,
           runs,
+          tracing,
           // Confidence is intentionally omitted until extractor/contract carries real model confidence,
           // so live confirmations fail closed to HUMAN_REVIEW (UNCERTAIN) per R04/N03.
           onRunEnqueued: () => triggerAssignmentDrain(),
@@ -131,6 +133,7 @@ function start() {
       history,
       incidents,
       sla,
+      runs,
       startDrain: () => {
         triggerAssignmentDrain()
         slaScheduler.start()
