@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { createFallbackIntakeExtractor, createGeminiIntakeExtractor } from './ai/intake/index.js'
 import { createClients } from './ai/providers/clients.js'
+import { createAssignmentOrchestrator, createPgRunStore } from './ai/workflow/index.js'
 import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
@@ -37,18 +38,62 @@ function start() {
             console.warn('GEMINI_API_KEY not configured; using deterministic development intake fallback extractor.')
             return createFallbackIntakeExtractor()
           })()
+    const runs = createPgRunStore(database.pool)
+    const orchestrator = createAssignmentOrchestrator({ runs, grievances, policies, tracing })
+    let draining = false
+    let drainAgain = false
+    let activeDrain: Promise<void> | null = null
+    let stopping = false
+    const triggerAssignmentDrain = () => {
+      if (stopping) return
+      if (draining) {
+        drainAgain = true
+        return
+      }
+      draining = true
+      activeDrain = (async () => {
+        try {
+          do {
+            drainAgain = false
+            const result = await orchestrator.processNext()
+            if (result.status !== 'IDLE') drainAgain = true
+          } while (drainAgain && !stopping)
+        } catch {
+          console.warn('Assignment orchestrator drain failed')
+        } finally {
+          draining = false
+          activeDrain = null
+        }
+      })()
+    }
+    const drainTimer = setInterval(() => triggerAssignmentDrain(), 10_000)
+    drainTimer.unref()
     const intake = extractor
       ? createIntakeService({
           store: createPgConversationStore(database.pool),
           policies,
           grievances,
           extractor,
+          runs,
+          // Confidence is intentionally omitted until extractor/contract carries real model confidence,
+          // so live confirmations fail closed to HUMAN_REVIEW (UNCERTAIN) per R04/N03.
+          onRunEnqueued: () => triggerAssignmentDrain(),
           onExtractorFallback: ({ requestId, reason }) => {
             console.warn('Intake extractor fallback triggered', { requestId, reason })
           },
         })
       : undefined
-    return { policies, grievances, intake }
+    return {
+      policies,
+      grievances,
+      intake,
+      startDrain: () => triggerAssignmentDrain(),
+      stopDrain: async () => {
+        stopping = true
+        clearInterval(drainTimer)
+        if (activeDrain) await activeDrain
+      },
+    }
   })() : undefined
   const app = createApp({ database, tracing, auth, domain })
   const host = settings.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'
@@ -59,6 +104,7 @@ function start() {
       return
     }
     console.info('API listening on port', settings.PORT)
+    domain?.startDrain()
   })
   function shutdown() {
     const timer = setTimeout(() => {
@@ -67,7 +113,9 @@ function start() {
     }, 10_000)
     timer.unref()
     server.close(() => {
-      void Promise.allSettled([database?.close(), tracing?.shutdown()]).finally(() => clearTimeout(timer))
+      void Promise.resolve(domain?.stopDrain())
+        .finally(() => Promise.allSettled([database?.close(), tracing?.shutdown()]))
+        .finally(() => clearTimeout(timer))
     })
     server.closeAllConnections?.()
   }

@@ -394,6 +394,22 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
         return row ? mapWorkOrder(row) : null
       },
 
+      async getWorkOrderByIdempotencyKey(idempotencyKey) {
+        const res = await client.query<{
+          work_order_id: string
+          grievance_id: string
+          action: StoredWorkOrder['action']
+          status: StoredWorkOrder['status']
+          receipt_id: string | null
+          receipt_outcome: string | null
+          receipt_at: Date | string | null
+          dispatch_channel: string
+          idempotency_key: string
+        }>('SELECT * FROM public.work_orders WHERE idempotency_key = $1 FOR UPDATE', [idempotencyKey])
+        const row = res.rows[0]
+        return row ? mapWorkOrder(row) : null
+      },
+
       async insertWorkOrder(order) {
         const res = await client.query<{
           work_order_id: string
@@ -442,7 +458,7 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
         }>(
           `UPDATE public.work_orders
            SET status = $2, receipt_id = $3, receipt_outcome = $4, receipt_at = $5, updated_at = $6
-           WHERE work_order_id = $1
+           WHERE work_order_id = $1 AND status = 'PENDING'
            RETURNING *`,
           [
             workOrderId,
@@ -453,7 +469,7 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
             at,
           ],
         )
-        return mapWorkOrder(res.rows[0]!)
+        return res.rows[0] ? mapWorkOrder(res.rows[0]) : null
       },
 
       async insertResolution(resolution: StoredResolution) {

@@ -175,3 +175,4 @@ Core narrative: "One conversation turns a messy citizen grievance into a trackab
 - Demonstrate one dispute reopening, actual trace and mock backend state. No fake data or private model reasoning. Use synthetic test accounts; no personally identifying data in public links.
 - 2–5 minute demo video: problem/solution 20s; routine voice-to-tool 70s; sensitive gate 40s; duplicate/SLA 50s; trace, dispute and impact 40s. Adjust to fit actual organizer range.
 - Check clean repo and README/architecture/API, actual deployed interface, public redacted Langfuse link opened signed-out, video access and official portal submission requirements. Confirm exact current rules before final submit. Keep a local demo with same real provider and seeded synthetic data as fallback; label any recorded fallback honestly.
+

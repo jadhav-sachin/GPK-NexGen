@@ -129,6 +129,12 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
         async getWorkOrderById(workOrderId) {
           return draft.workOrders.get(workOrderId) ?? null
         },
+        async getWorkOrderByIdempotencyKey(idempotencyKey) {
+          for (const wo of draft.workOrders.values()) {
+            if (wo.idempotencyKey === idempotencyKey) return wo
+          }
+          return null
+        },
         async insertWorkOrder(order) {
           const row: StoredWorkOrder = {
             workOrderId: order.workOrderId,
@@ -146,6 +152,7 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
         async updateWorkOrderStatus(workOrderId, status, receipt) {
           const existing = draft.workOrders.get(workOrderId)
           if (!existing) throw new Error('Work order missing')
+          if (existing.status !== 'PENDING') return null
           const next: StoredWorkOrder = { ...existing, status, receipt }
           draft.workOrders.set(workOrderId, next)
           return next
