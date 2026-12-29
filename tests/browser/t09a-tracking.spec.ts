@@ -391,7 +391,7 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   await expect(page).toHaveURL(/search=pipeline/)
   await page.getByRole('link', { name: dictionaries.en.openFullCase }).first().click()
   await expect(page).toHaveURL(new RegExp(`/officer/grievances/${GRIEVANCE_ID}\\?.*priority=HIGH`))
-  await expect(page.getByText(dictionaries.en.readOnlyOfficerNotice)).toBeVisible()
+  await expect(page.getByText(dictionaries.en.staffActionsSubtitle)).toBeVisible()
   await expect(page.getByText(dictionaries.en.routingReceiptTitle)).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(sampleGrievance.summary)

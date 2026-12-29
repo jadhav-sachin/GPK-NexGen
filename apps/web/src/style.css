@@ -2620,3 +2620,236 @@ main.main-auth {
     padding: 16px;
   }
 }
+
+
+/* T09c: Notifications, Reviews, Incidents, Alerts, Admin Overview & Staff Actions */
+.staff-mobile-tabs {
+  display: none;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.staff-mobile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--nv-radius);
+  border: 1px solid var(--nv-border);
+  background: var(--nv-panel);
+  color: var(--nv-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.staff-mobile-tab[aria-current="page"] {
+  background: var(--nv-tint);
+  border-color: var(--nv-action);
+  color: var(--nv-action);
+}
+
+@media (max-width: 1024px) {
+  .staff-mobile-tabs {
+    display: flex;
+  }
+}
+
+.notif-list,
+.ops-card-list,
+.member-list,
+.version-history-list,
+.dept-breakdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.notif-card,
+.ops-card,
+.member-card {
+  background: var(--nv-panel);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  padding: clamp(16px, 2.5vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.notif-card.unread {
+  border-inline-start: 4px solid var(--nv-action);
+  background: #fcfaff;
+}
+
+.notif-card-top,
+.ops-card-header,
+.member-card-top,
+.ops-toolbar,
+.dept-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ops-card-refs,
+.ops-meta-row,
+.ops-actions-row,
+.notif-meta,
+.notif-actions,
+.dept-breakdown-right {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.notif-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--nv-muted);
+}
+
+.notif-badge[data-unread="true"] {
+  color: var(--nv-action);
+}
+
+.notif-body,
+.ops-prose {
+  color: var(--nv-ink);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.notif-meta,
+.ops-meta-row {
+  font-size: 0.875rem;
+  color: var(--nv-muted);
+}
+
+.review-reason-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--nv-warn-bg);
+  color: var(--nv-warn);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.ops-subhead {
+  font-size: 0.95rem;
+  margin-top: 4px;
+}
+
+.evidence-box,
+.version-history-item,
+.staff-action-box {
+  background: var(--nv-surface-variant);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.evidence-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 12px;
+}
+
+.evidence-grid dt {
+  font-size: 0.78rem;
+  color: var(--nv-muted);
+  font-weight: 600;
+}
+
+.evidence-grid dd {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--nv-ink);
+}
+
+.version-history-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--nv-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.version-history-block h3 {
+  font-size: 0.95rem;
+}
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.admin-kpi-card {
+  background: var(--nv-panel);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-kpi-label {
+  font-size: 0.875rem;
+  color: var(--nv-muted);
+  font-weight: 600;
+}
+
+.admin-kpi-value {
+  font-size: 2rem;
+  line-height: 1.1;
+  color: var(--nv-ink);
+}
+
+.dept-breakdown-row {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.dept-breakdown-row:last-child {
+  border-bottom: none;
+}
+
+.staff-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.staff-action-box h3 {
+  font-size: 0.95rem;
+}
+
+.ops-toolbar {
+  margin-bottom: 14px;
+}

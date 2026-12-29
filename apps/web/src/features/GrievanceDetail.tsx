@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { id as idSchema, priority as priorityEnum, status as statusEnum, type Grievance, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
+import { Field } from '../components/Field'
 import { LoadingState } from '../components/LoadingState'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
@@ -21,21 +22,25 @@ import { useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
 import { AppLink, useLocationSearch } from '../lib/router'
 
-function officerQueueBackPath(locationSearch: string): string {
+function staffQueueBackPath(role: 'officer' | 'admin', locationSearch: string): string {
   const input = new URLSearchParams(locationSearch)
   const out = new URLSearchParams()
   const statusParam = input.get('status')
   if (statusParam && statusEnum.safeParse(statusParam).success) out.set('status', statusParam)
   const priorityParam = input.get('priority')
   if (priorityParam && priorityEnum.safeParse(priorityParam).success) out.set('priority', priorityParam)
+  const deptParam = input.get('departmentId')?.trim().slice(0, 128)
+  if (role === 'admin' && deptParam) out.set('departmentId', deptParam)
   const searchParam = input.get('search')?.trim().slice(0, 120)
   if (searchParam) out.set('search', searchParam)
   const qs = out.toString()
-  return qs ? `/officer?${qs}` : '/officer'
+  const base = role === 'admin' ? '/admin/grievances' : '/officer'
+  return qs ? `${base}?${qs}` : base
 }
 
 type DetailData = RouteResponse<'grievance'>['data']
 type TimelineEvent = RouteResponse<'timeline'>['data'][number]
+type WorkOrder = RouteResponse<'order'>['data']
 
 function nextKeyForStatus(status: Grievance['status']): LocaleKey {
   switch (status) {
@@ -89,7 +94,7 @@ export function GrievanceDetailView({
   navigate,
 }: {
   grievanceId: string
-  role: 'citizen' | 'officer'
+  role: 'citizen' | 'officer' | 'admin'
   navigate: (to: string, replace?: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -107,11 +112,31 @@ export function GrievanceDetailView({
   const [categories, setCategories] = useState<Map<string, string>>(() => new Map())
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
+  // Citizen feedback state
+  const [feedbackComment, setFeedbackComment] = useState('')
+  const [feedbackBusy, setFeedbackBusy] = useState(false)
+  const [feedbackNotice, setFeedbackNotice] = useState<{ tone: 'info' | 'error'; key: LocaleKey; requestId?: string | undefined } | null>(null)
+
+  // Staff lifecycle actions state
+  const [assignDeptId, setAssignDeptId] = useState('')
+  const [assignDesk, setAssignDesk] = useState('')
+  const [assignReason, setAssignReason] = useState('')
+  const [workOrderKind, setWorkOrderKind] = useState<WorkOrder['action']>('RESOLUTION')
+  const [lastWorkOrder, setLastWorkOrder] = useState<WorkOrder | null>(null)
+  const [resolveText, setResolveText] = useState('')
+  const [resolveEvidence, setResolveEvidence] = useState('')
+  const [resolveWorkOrderId, setResolveWorkOrderId] = useState('')
+  const [closeReason, setCloseReason] = useState('')
+  const [staffBusy, setStaffBusy] = useState<string | null>(null)
+  const [staffNotice, setStaffNotice] = useState<{ tone: 'info' | 'error'; key: LocaleKey; suffix?: string | undefined; requestId?: string | undefined } | null>(null)
+
+  const retryKeysRef = useRef<Map<string, string>>(new Map())
   const detailAbort = useRef<AbortController | null>(null)
   const timelineAbort = useRef<AbortController | null>(null)
-  const backPath = role === 'officer' ? officerQueueBackPath(locationSearch) : '/citizen/grievances'
-  const backLabel = role === 'officer' ? t('backToQueue') : t('backToMyCases')
+  const backPath = role === 'citizen' ? '/citizen/grievances' : staffQueueBackPath(role, locationSearch)
+  const backLabel = role === 'citizen' ? t('backToMyCases') : t('backToQueue')
   const validId = idSchema.safeParse(grievanceId).success
+  const isStaff = role === 'officer' || role === 'admin'
 
   const dateTimeFormatter = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
@@ -172,7 +197,7 @@ export function GrievanceDetailView({
     if (!res.ok) {
       if (res.code === 'UNAUTHENTICATED') {
         clearAuth(true)
-        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname)}`, true)
+        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`, true)
         return
       }
       setTimelineError({ key: errorKeyForCode(res.code), requestId: res.requestId })
@@ -210,7 +235,7 @@ export function GrievanceDetailView({
     if (!res.ok) {
       if (res.code === 'UNAUTHENTICATED') {
         clearAuth(true)
-        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname)}`, true)
+        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`, true)
         return
       }
       setDetail(null)
@@ -219,6 +244,7 @@ export function GrievanceDetailView({
     }
 
     setDetail(res.data.data)
+    setAssignDeptId(prev => prev || res.data.data.departmentId || '')
     void loadTimeline()
   }, [accessToken, validId, grievanceId, clearAuth, navigate, loadTimeline])
 
@@ -241,6 +267,215 @@ export function GrievanceDetailView({
     } catch {
       setCopyState('failed')
     }
+  }
+
+  function stableKey(cacheKey: string): string {
+    const existing = retryKeysRef.current.get(cacheKey)
+    if (existing) return existing
+    const created = crypto.randomUUID()
+    retryKeysRef.current.set(cacheKey, created)
+    return created
+  }
+
+  async function submitFeedback(decision: 'CONFIRM' | 'DISPUTE') {
+    if (!accessToken || !detail || detail.resolutionVersion === null || feedbackBusy) return
+    const comment = feedbackComment.trim()
+    const cacheKey = `fb:${detail.grievanceId}:${detail.resolutionVersion}:${decision}:${comment}`
+    const idempotencyKey = stableKey(cacheKey)
+    setFeedbackBusy(true)
+    setFeedbackNotice(null)
+
+    const res = await callApi({
+      route: 'feedback',
+      params: { id: detail.grievanceId },
+      token: accessToken,
+      input: {
+        resolutionVersion: detail.resolutionVersion,
+        decision,
+        ...(comment ? { comment } : {}),
+        idempotencyKey,
+      },
+    })
+    setFeedbackBusy(false)
+
+    if (!res.ok) {
+      if (res.code === 'UNAUTHENTICATED') {
+        clearAuth(true)
+        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`, true)
+        return
+      }
+      if (res.code === 'CONFLICT') {
+        retryKeysRef.current.delete(cacheKey)
+        setFeedbackNotice({ tone: 'error', key: 'actionConflictReloaded', requestId: res.requestId })
+        void loadDetail()
+        return
+      }
+      setFeedbackNotice({ tone: 'error', key: errorKeyForCode(res.code), requestId: res.requestId })
+      return
+    }
+    retryKeysRef.current.delete(cacheKey)
+    setFeedbackComment('')
+    setFeedbackNotice({
+      tone: 'info',
+      key: decision === 'CONFIRM' ? 'feedbackConfirmedNotice' : 'feedbackDisputedNotice',
+    })
+    void loadDetail()
+  }
+
+  async function handleAssign() {
+    if (!accessToken || !detail || staffBusy) return
+    const dept = assignDeptId.trim()
+    const reason = assignReason.trim()
+    if (!dept || !reason) {
+      setStaffNotice({ tone: 'error', key: 'actionValidationError' })
+      return
+    }
+    const assignee = assignDesk.trim()
+    const cacheKey = `assign:${detail.grievanceId}:${detail.version}:${dept}:${assignee}:${reason}`
+    const idempotencyKey = stableKey(cacheKey)
+    setStaffBusy('assign')
+    setStaffNotice(null)
+
+    const res = await callApi({
+      route: 'assign',
+      params: { id: detail.grievanceId },
+      token: accessToken,
+      input: {
+        departmentId: dept,
+        ...(assignee ? { assignee } : {}),
+        reason,
+        expectedVersion: detail.version,
+        idempotencyKey,
+      },
+    })
+    setStaffBusy(null)
+    if (!res.ok) {
+      if (res.code === 'CONFLICT') {
+        retryKeysRef.current.delete(cacheKey)
+        setStaffNotice({ tone: 'error', key: 'actionConflictReloaded', requestId: res.requestId })
+        void loadDetail()
+        return
+      }
+      setStaffNotice({ tone: 'error', key: errorKeyForCode(res.code), requestId: res.requestId })
+      return
+    }
+    retryKeysRef.current.delete(cacheKey)
+    setAssignReason('')
+    setStaffNotice({ tone: 'info', key: 'actionAssignSaved' })
+    void loadDetail()
+  }
+
+  async function handleWorkOrder() {
+    if (!accessToken || !detail || staffBusy) return
+    const cacheKey = `order:${detail.grievanceId}:${detail.version}:${workOrderKind}`
+    const idempotencyKey = stableKey(cacheKey)
+    setStaffBusy('order')
+    setStaffNotice(null)
+
+    const res = await callApi({
+      route: 'order',
+      params: { id: detail.grievanceId },
+      token: accessToken,
+      input: { action: workOrderKind, expectedVersion: detail.version, idempotencyKey },
+    })
+    setStaffBusy(null)
+    if (!res.ok) {
+      if (res.code === 'CONFLICT') {
+        retryKeysRef.current.delete(cacheKey)
+        setStaffNotice({ tone: 'error', key: 'actionConflictReloaded', requestId: res.requestId })
+        void loadDetail()
+        return
+      }
+      setStaffNotice({ tone: 'error', key: errorKeyForCode(res.code), requestId: res.requestId })
+      return
+    }
+    retryKeysRef.current.delete(cacheKey)
+    setLastWorkOrder(res.data.data)
+    if (res.data.data.action === 'RESOLUTION') {
+      setResolveWorkOrderId(res.data.data.workOrderId)
+    }
+    setStaffNotice({ tone: 'info', key: 'actionWorkOrderCreated', suffix: res.data.data.workOrderId })
+    void loadDetail()
+  }
+
+  async function handleResolve() {
+    if (!accessToken || !detail || staffBusy) return
+    const resolutionText = resolveText.trim()
+    const evidenceText = resolveEvidence.trim()
+    const orderId = resolveWorkOrderId.trim()
+    if (!resolutionText || !evidenceText) {
+      setStaffNotice({ tone: 'error', key: 'actionValidationError' })
+      return
+    }
+    const cacheKey = `resolve:${detail.grievanceId}:${detail.version}:${resolutionText}:${evidenceText}:${orderId}`
+    const idempotencyKey = stableKey(cacheKey)
+    setStaffBusy('resolve')
+    setStaffNotice(null)
+
+    const res = await callApi({
+      route: 'resolve',
+      params: { id: detail.grievanceId },
+      token: accessToken,
+      input: {
+        resolution: resolutionText,
+        evidence: evidenceText,
+        ...(orderId ? { workOrderId: orderId } : {}),
+        expectedVersion: detail.version,
+        idempotencyKey,
+      },
+    })
+    setStaffBusy(null)
+    if (!res.ok) {
+      if (res.code === 'CONFLICT') {
+        retryKeysRef.current.delete(cacheKey)
+        setStaffNotice({ tone: 'error', key: 'actionConflictReloaded', requestId: res.requestId })
+        void loadDetail()
+        return
+      }
+      setStaffNotice({ tone: 'error', key: errorKeyForCode(res.code), requestId: res.requestId })
+      return
+    }
+    retryKeysRef.current.delete(cacheKey)
+    setResolveText('')
+    setResolveEvidence('')
+    setDetail(prev => (prev ? { ...prev, ...res.data.data } : res.data.data))
+    setStaffNotice({ tone: 'info', key: 'actionResolveSaved' })
+    void loadDetail()
+  }
+
+  async function handleClose() {
+    if (!accessToken || !detail || staffBusy) return
+    const reason = closeReason.trim()
+    if (!reason) {
+      setStaffNotice({ tone: 'error', key: 'actionValidationError' })
+      return
+    }
+    const cacheKey = `close:${detail.grievanceId}:${detail.version}:${reason}`
+    const idempotencyKey = stableKey(cacheKey)
+    setStaffBusy('close')
+    setStaffNotice(null)
+
+    const res = await callApi({
+      route: 'close',
+      params: { id: detail.grievanceId },
+      token: accessToken,
+      input: { reason, expectedVersion: detail.version, idempotencyKey },
+    })
+    setStaffBusy(null)
+    if (!res.ok) {
+      if (res.code === 'CONFLICT') {
+        retryKeysRef.current.delete(cacheKey)
+        setStaffNotice({ tone: 'error', key: 'actionConflictReloaded', requestId: res.requestId })
+        void loadDetail()
+        return
+      }
+      setStaffNotice({ tone: 'error', key: errorKeyForCode(res.code), requestId: res.requestId })
+      return
+    }
+    retryKeysRef.current.delete(cacheKey)
+    setCloseReason('')
+    setStaffNotice({ tone: 'info', key: 'actionCloseSaved' })
+    void loadDetail()
   }
 
   const backLink = (
@@ -334,10 +569,10 @@ export function GrievanceDetailView({
         </div>
       </header>
 
-      {role === 'officer' && (
+      {isStaff && (
         <div className="detail-readonly-banner" role="note">
           <Info size={16} aria-hidden />
-          <span>{t('readOnlyOfficerNotice')}</span>
+          <span>{t('staffActionsSubtitle')}</span>
         </div>
       )}
 
@@ -370,7 +605,7 @@ export function GrievanceDetailView({
                   {detail.dueAt ? dateTimeFormatter.format(new Date(detail.dueAt)) : t('noDeadlineLabel')}
                 </dd>
               </div>
-              {role === 'officer' && detail.assignee && (
+              {isStaff && detail.assignee && (
                 <div>
                   <dt>{t('assigneeLabel')}</dt>
                   <dd>{detail.assignee}</dd>
@@ -464,6 +699,243 @@ export function GrievanceDetailView({
                   <p>{detail.resolutionEvidence}</p>
                 </div>
               )}
+
+              {detail.resolutions && detail.resolutions.length > 0 && (
+                <div className="version-history-block">
+                  <h3>{t('resolutionHistoryTitle')}</h3>
+                  <ul className="version-history-list">
+                    {detail.resolutions.map(resItem => (
+                      <li key={resItem.resolutionVersion} className="version-history-item">
+                        <div className="ops-card-refs">
+                          <strong className="tabular">v{resItem.resolutionVersion}</strong>
+                          <span className="detail-priority-chip">{t(`resolutionActor_${resItem.actorKind}`)}</span>
+                          <time className="case-row-meta tabular" dateTime={resItem.createdAt}>
+                            {dateTimeFormatter.format(new Date(resItem.createdAt))}
+                          </time>
+                        </div>
+                        <p>{resItem.resolution}</p>
+                        <p className="detail-sim-note">{t('resolutionEvidenceLabel')}: {resItem.evidence}</p>
+                        <p className="detail-sim-note tabular">
+                          {t('policyVersionLabel')}: {resItem.policyVersion.slice(0, 12)}
+                          {resItem.receiptId ? ` · ${t('simulatedReceiptLabel')}: ${resItem.receiptId}` : ''}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {detail.feedback && detail.feedback.length > 0 && (
+                <div className="version-history-block">
+                  <h3>{t('feedbackHistoryTitle')}</h3>
+                  <ul className="version-history-list">
+                    {detail.feedback.map(fb => (
+                      <li key={fb.feedbackId} className="version-history-item">
+                        <div className="ops-card-refs">
+                          <StatusLabel
+                            label={t(`feedbackDecision_${fb.decision}`)}
+                            tone={fb.decision === 'CONFIRM' ? 'success' : 'danger'}
+                          />
+                          <span className="case-row-meta tabular">v{fb.resolutionVersion}</span>
+                          <time className="case-row-meta tabular" dateTime={fb.createdAt}>
+                            {dateTimeFormatter.format(new Date(fb.createdAt))}
+                          </time>
+                        </div>
+                        {fb.comment && <p>{fb.comment}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
+          {role === 'citizen' && feedbackNotice && (
+            <StatePanel
+              tone={feedbackNotice.tone}
+              message={t(feedbackNotice.key)}
+              requestId={feedbackNotice.requestId}
+              referenceLabel={t('reference')}
+            />
+          )}
+
+          {role === 'citizen' &&
+            detail.resolutionVersion !== null &&
+            (detail.status === 'RESOLVED' || detail.status === 'CLOSED') && (() => {
+              const currentVersion = detail.resolutionVersion
+              const confirmedCurrent = Boolean(
+                detail.feedback?.some(fb => fb.resolutionVersion === currentVersion && fb.decision === 'CONFIRM'),
+              )
+              const disputedCurrent = Boolean(
+                detail.feedback?.some(fb => fb.resolutionVersion === currentVersion && fb.decision === 'DISPUTE'),
+              )
+              return (
+                <section className="detail-card" aria-labelledby="feedback-heading">
+                  <h2 id="feedback-heading">{t('feedbackSectionTitle')}</h2>
+                  <p className="detail-sim-note">
+                    {t('feedbackCurrentVersionNote', { version: currentVersion })}
+                  </p>
+                  {confirmedCurrent && !disputedCurrent && (
+                    <StatePanel tone="info" message={t('feedbackAlreadyConfirmed')} />
+                  )}
+                  {disputedCurrent && (
+                    <StatePanel tone="info" message={t('feedbackAlreadyDisputed')} />
+                  )}
+                  <Field htmlFor="citizen-feedback-comment" label={t('feedbackCommentLabel')}>
+                    <textarea
+                      id="citizen-feedback-comment"
+                      rows={2}
+                      placeholder={t('feedbackCommentPlaceholder')}
+                      value={feedbackComment}
+                      onChange={e => setFeedbackComment(e.target.value)}
+                    />
+                  </Field>
+                  <div className="ops-actions-row">
+                    {detail.status === 'RESOLVED' && !confirmedCurrent && (
+                      <ActionButton disabled={feedbackBusy} onClick={() => void submitFeedback('CONFIRM')}>
+                        <CheckCircle2 size={15} aria-hidden />
+                        <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackConfirmCta')}</span>
+                      </ActionButton>
+                    )}
+                    {!disputedCurrent && (
+                      <ActionButton
+                        variant="secondary"
+                        disabled={feedbackBusy}
+                        onClick={() => void submitFeedback('DISPUTE')}
+                      >
+                        <CircleAlert size={15} aria-hidden />
+                        <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackDisputeCta')}</span>
+                      </ActionButton>
+                    )}
+                  </div>
+                </section>
+              )
+            })()}
+
+          {isStaff && (
+            <section className="detail-card" aria-labelledby="staff-actions-heading">
+              <h2 id="staff-actions-heading">{t('staffActionsTitle')}</h2>
+              <p className="detail-sim-note">{t('actionCloseNotice')}</p>
+              {staffNotice && (
+                <StatePanel
+                  tone={staffNotice.tone}
+                  message={staffNotice.suffix ? `${t(staffNotice.key)} · ${staffNotice.suffix}` : t(staffNotice.key)}
+                  requestId={staffNotice.requestId}
+                  referenceLabel={t('reference')}
+                />
+              )}
+
+              <div className="staff-action-grid">
+                <div className="staff-action-box">
+                  <h3>{t('actionAssignTitle')}</h3>
+                  <Field htmlFor="staff-assign-dept" label={t('departmentFilterLabel')}>
+                    <select
+                      id="staff-assign-dept"
+                      value={assignDeptId}
+                      onChange={e => setAssignDeptId(e.target.value)}
+                    >
+                      <option value="">{t('selectCategory')}</option>
+                      {[...departments.entries()].map(([id, name]) => (
+                        <option key={id} value={id}>{name}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field htmlFor="staff-assign-desk" label={t('actionAssigneeLabel')}>
+                    <input
+                      id="staff-assign-desk"
+                      type="text"
+                      value={assignDesk}
+                      onChange={e => setAssignDesk(e.target.value)}
+                    />
+                  </Field>
+                  <Field htmlFor="staff-assign-reason" label={t('actionReasonLabel')}>
+                    <input
+                      id="staff-assign-reason"
+                      type="text"
+                      value={assignReason}
+                      onChange={e => setAssignReason(e.target.value)}
+                    />
+                  </Field>
+                  <ActionButton variant="secondary" disabled={Boolean(staffBusy)} onClick={() => void handleAssign()}>
+                    {staffBusy === 'assign' ? t('actionSubmitting') : t('actionAssignCta')}
+                  </ActionButton>
+                </div>
+
+                <div className="staff-action-box">
+                  <h3>{t('actionWorkOrderTitle')}</h3>
+                  <Field htmlFor="staff-order-kind" label={t('actionWorkOrderKindLabel')}>
+                    <select
+                      id="staff-order-kind"
+                      value={workOrderKind}
+                      onChange={e => setWorkOrderKind(e.target.value as WorkOrder['action'])}
+                    >
+                      <option value="ROUTING">{t('workOrder_ROUTING')}</option>
+                      <option value="RESOLUTION">{t('workOrder_RESOLUTION')}</option>
+                      <option value="ESCALATION">{t('workOrder_ESCALATION')}</option>
+                    </select>
+                  </Field>
+                  {lastWorkOrder && (
+                    <p className="detail-sim-note tabular">
+                      {lastWorkOrder.workOrderId} · {lastWorkOrder.status}
+                    </p>
+                  )}
+                  <ActionButton variant="secondary" disabled={Boolean(staffBusy)} onClick={() => void handleWorkOrder()}>
+                    {staffBusy === 'order' ? t('actionSubmitting') : t('actionWorkOrderCta')}
+                  </ActionButton>
+                </div>
+
+                <div className="staff-action-box">
+                  <h3>{t('actionResolveTitle')}</h3>
+                  <Field htmlFor="staff-resolve-text" label={t('actionResolutionTextLabel')}>
+                    <textarea
+                      id="staff-resolve-text"
+                      rows={2}
+                      value={resolveText}
+                      onChange={e => setResolveText(e.target.value)}
+                    />
+                  </Field>
+                  <Field htmlFor="staff-resolve-evidence" label={t('actionResolutionEvidenceLabel')}>
+                    <input
+                      id="staff-resolve-evidence"
+                      type="text"
+                      value={resolveEvidence}
+                      onChange={e => setResolveEvidence(e.target.value)}
+                    />
+                  </Field>
+                  <Field htmlFor="staff-resolve-order" label={t('actionWorkOrderIdLabel')}>
+                    <input
+                      id="staff-resolve-order"
+                      type="text"
+                      value={resolveWorkOrderId}
+                      onChange={e => setResolveWorkOrderId(e.target.value)}
+                    />
+                  </Field>
+                  <ActionButton disabled={Boolean(staffBusy) || detail.status === 'CLOSED'} onClick={() => void handleResolve()}>
+                    {staffBusy === 'resolve' ? t('actionSubmitting') : t('actionResolveCta')}
+                  </ActionButton>
+                </div>
+
+                <div className="staff-action-box">
+                  <h3>{t('actionCloseTitle')}</h3>
+                  {detail.status === 'CLOSED' ? (
+                    <p className="detail-sim-note">{t('actionAlreadyClosedNote')}</p>
+                  ) : (
+                    <>
+                      <Field htmlFor="staff-close-reason" label={t('actionCloseReasonLabel')}>
+                        <textarea
+                          id="staff-close-reason"
+                          rows={2}
+                          value={closeReason}
+                          onChange={e => setCloseReason(e.target.value)}
+                        />
+                      </Field>
+                      <ActionButton variant="secondary" disabled={Boolean(staffBusy)} onClick={() => void handleClose()}>
+                        {staffBusy === 'close' ? t('actionSubmitting') : t('actionCloseCta')}
+                      </ActionButton>
+                    </>
+                  )}
+                </div>
+              </div>
             </section>
           )}
 
