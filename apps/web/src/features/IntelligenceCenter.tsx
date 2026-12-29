@@ -17,7 +17,8 @@ type RunSummary = RouteResponse<'run'>['data']
 type RunEventsPayload = RouteResponse<'runEvents'>['data']
 type TabKey = 'runs' | 'audit'
 
-const APPROVED_TRACE_URL_RE = /^https:\/\/cloud\.langfuse\.com\/trace\/[0-9a-f]{32}$/
+const APPROVED_TRACE_URL_RE =
+  /^https:\/\/cloud\.langfuse\.com\/(?:trace\/[0-9a-f]{32}|project\/[A-Za-z0-9_-]{8,64}\/traces\/[0-9a-f]{32})$/
 
 function readApprovedPublicTraceUrl(): string | null {
   const candidate = import.meta.env.VITE_PUBLIC_TRACE_URL

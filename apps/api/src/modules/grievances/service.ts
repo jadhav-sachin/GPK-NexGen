@@ -677,7 +677,12 @@ export function createGrievanceService(deps: {
         }
         await recordAudit(tx, caller, {
           targetId: grievanceId,
-          action: reviewReason === 'FAILED_ACTION' ? 'grievance.failed_action_review' : 'grievance.policy_change_review',
+          action:
+            reviewReason === 'FAILED_ACTION'
+              ? 'grievance.failed_action_review'
+              : reviewReason === 'DISPUTE'
+                ? 'grievance.dispute_review'
+                : 'grievance.policy_change_review',
           policyVersion: updated.policyVersion,
           reason: reviewReason,
           decisionSummary: input.summary,

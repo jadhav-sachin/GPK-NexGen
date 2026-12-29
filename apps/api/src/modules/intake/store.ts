@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import type { Language } from '@nivaran/contracts'
-import type { IntakeDraft } from '../../ai/intake/index.js'
+import { normalizeExtractionConfidence, type IntakeDraft } from '../../ai/intake/index.js'
 import { createPgRunTx, type RunTx } from '../../ai/workflow/index.js'
 import { createPgGrievanceTx, type GrievanceTx } from '../grievances/index.js'
 
@@ -10,6 +10,7 @@ export type ConversationRecord = {
   readonly language: Language
   readonly draft: IntakeDraft
   readonly draftVersion: number
+  readonly extractionConfidence?: number | null
   readonly status: 'OPEN' | 'CONFIRMED'
   readonly grievanceId: string | null
   readonly runId: string | null
@@ -45,6 +46,7 @@ export interface ConversationTx {
     expectedVersion: number,
     draft: IntakeDraft,
     updatedAt: string,
+    extractionConfidence?: number | null,
   ): Promise<ConversationRecord | null>
   markConfirmedVersioned(
     conversationId: string,
@@ -96,7 +98,7 @@ export function createInMemoryConversationStore(): ConversationStore {
             nextConv.set(record.conversationId, record)
             return record
           },
-          async updateDraftVersioned(conversationId, expectedVersion, draft, updatedAt) {
+          async updateDraftVersioned(conversationId, expectedVersion, draft, updatedAt, extractionConfidence = null) {
             const existing = nextConv.get(conversationId)
             if (!existing || existing.draftVersion !== expectedVersion || existing.status !== 'OPEN') {
               return null
@@ -105,6 +107,7 @@ export function createInMemoryConversationStore(): ConversationStore {
               ...existing,
               draft,
               draftVersion: existing.draftVersion + 1,
+              extractionConfidence: normalizeExtractionConfidence(extractionConfidence),
               updatedAt,
             }
             nextConv.set(conversationId, updated)
@@ -156,6 +159,7 @@ type ConversationRow = {
   language: Language
   draft: IntakeDraft
   draft_version: number
+  extraction_confidence?: number | null
   status: 'OPEN' | 'CONFIRMED'
   grievance_id: string | null
   run_id: string | null
@@ -174,6 +178,7 @@ function mapConversation(row: ConversationRow): ConversationRecord {
     language: row.language,
     draft: row.draft,
     draftVersion: row.draft_version,
+    extractionConfidence: normalizeExtractionConfidence(row.extraction_confidence),
     status: row.status,
     grievanceId: row.grievance_id,
     runId: row.run_id,
@@ -237,9 +242,9 @@ export function createPgConversationStore(pool: Pool): ConversationStore {
       async insertConversation(record) {
         const res = await client.query<ConversationRow>(
           `INSERT INTO public.conversations (
-             conversation_id, citizen_id, language, draft, draft_version, status, created_at, updated_at
+             conversation_id, citizen_id, language, draft, draft_version, extraction_confidence, status, created_at, updated_at
            )
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
            RETURNING *`,
           [
             record.conversationId,
@@ -247,6 +252,7 @@ export function createPgConversationStore(pool: Pool): ConversationStore {
             record.language,
             JSON.stringify(record.draft),
             record.draftVersion,
+            normalizeExtractionConfidence(record.extractionConfidence),
             record.status,
             record.createdAt,
             record.updatedAt,
@@ -254,13 +260,19 @@ export function createPgConversationStore(pool: Pool): ConversationStore {
         )
         return mapConversation(res.rows[0]!)
       },
-      async updateDraftVersioned(conversationId, expectedVersion, draft, updatedAt) {
+      async updateDraftVersioned(conversationId, expectedVersion, draft, updatedAt, extractionConfidence = null) {
         const res = await client.query<ConversationRow>(
           `UPDATE public.conversations
-           SET draft = $3::jsonb, draft_version = draft_version + 1, updated_at = $4
+           SET draft = $3::jsonb, draft_version = draft_version + 1, extraction_confidence = $5, updated_at = $4
            WHERE conversation_id = $1 AND draft_version = $2 AND status = 'OPEN'
            RETURNING *`,
-          [conversationId, expectedVersion, JSON.stringify(draft), updatedAt],
+          [
+            conversationId,
+            expectedVersion,
+            JSON.stringify(draft),
+            updatedAt,
+            normalizeExtractionConfidence(extractionConfidence),
+          ],
         )
         const row = res.rows[0]
         return row ? mapConversation(row) : null

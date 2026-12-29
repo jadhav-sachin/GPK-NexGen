@@ -4,6 +4,7 @@ import {
   EMPTY_DRAFT,
   computeMissingFields,
   localizedDraftReply,
+  normalizeExtractionConfidence,
   type ExtractFallbackReason,
   type IntakeDraft,
   type IntakeExtractor,
@@ -88,6 +89,7 @@ export function createIntakeService(deps: {
           language: input.language,
           draft: { ...EMPTY_DRAFT },
           draftVersion: 1,
+          extractionConfidence: null,
           status: 'OPEN',
           grievanceId: null,
           runId: null,
@@ -243,7 +245,16 @@ export function createIntakeService(deps: {
         }
 
         const at = now().toISOString()
-        const updated = await tx.updateDraftVersioned(conversationId, current.draftVersion, extracted.draft, at)
+        const validatedConfidence = extracted.malformedFallback
+          ? null
+          : normalizeExtractionConfidence(extracted.confidence)
+        const updated = await tx.updateDraftVersioned(
+          conversationId,
+          current.draftVersion,
+          extracted.draft,
+          at,
+          validatedConfidence,
+        )
         if (!updated) throw new DomainError('CONFLICT', 'Concurrent draft update')
 
         await tx.insertMessage({
@@ -320,7 +331,14 @@ export function createIntakeService(deps: {
         }
 
         const at = now().toISOString()
-        const updated = await tx.updateDraftVersioned(conversationId, current.draftVersion, sanitizedDraft, at)
+        // Manual citizen draft edits clear AI extraction confidence so edited drafts fail closed to HUMAN_REVIEW.
+        const updated = await tx.updateDraftVersioned(
+          conversationId,
+          current.draftVersion,
+          sanitizedDraft,
+          at,
+          null,
+        )
         if (!updated) throw new DomainError('CONFLICT', 'Concurrent draft update')
 
         const missing = computeMissingFields(updated.draft)
@@ -412,7 +430,7 @@ export function createIntakeService(deps: {
         confirmedPolicyVersion = currentPolicy?.policyVersion ?? null
         const checkpoint: AssignmentCheckpoint = resolveRunCheckpoint
           ? resolveRunCheckpoint(current.draft)
-          : { confidence: null }
+          : { confidence: normalizeExtractionConfidence(current.extractionConfidence) }
 
         const persistRun = async (rtx: RunTx) => {
           await rtx.insertRun({

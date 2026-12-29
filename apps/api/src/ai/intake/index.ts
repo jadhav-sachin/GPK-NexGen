@@ -7,6 +7,7 @@ export {
   createGeminiIntakeExtractor,
   localizedDraftReply,
   minimizeIdentifiersForProvider,
+  normalizeExtractionConfidence,
   type ExtractFallbackReason,
   type ExtractInput,
   type ExtractResult,

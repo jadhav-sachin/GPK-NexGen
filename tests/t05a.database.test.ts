@@ -110,6 +110,30 @@ describe.skipIf(!maintenanceUrl)('T05a real PostgreSQL intake & confirm delegati
       ).rejects.toMatchObject({ code: 'CONFLICT' })
       const finalCount = await pool.query<{ count: string }>('SELECT count(*) AS count FROM public.grievances')
       expect(Number(finalCount.rows[0]!.count)).toBe(1)
+
+      // Verify pending extraction_confidence migration: CHECK constraint, store hydration, and editDraft clear.
+      const convStore = createPgConversationStore(pool)
+      const before = await convStore.getConversation(conv2.conversationId)
+      expect(before?.extractionConfidence).toBeNull()
+      await expect(
+        pool.query('UPDATE public.conversations SET extraction_confidence = 1.5 WHERE conversation_id = $1', [conv2.conversationId]),
+      ).rejects.toMatchObject({ code: '23514' })
+      await expect(
+        pool.query('UPDATE public.conversations SET extraction_confidence = -0.1 WHERE conversation_id = $1', [conv2.conversationId]),
+      ).rejects.toMatchObject({ code: '23514' })
+      await expect(
+        pool.query(`UPDATE public.conversations SET extraction_confidence = 'NaN'::double precision WHERE conversation_id = $1`, [conv2.conversationId]),
+      ).rejects.toMatchObject({ code: '23514' })
+      await pool.query('UPDATE public.conversations SET extraction_confidence = 0.91 WHERE conversation_id = $1', [conv2.conversationId])
+      const withConf = await convStore.getConversation(conv2.conversationId)
+      expect(withConf?.extractionConfidence).toBe(0.91)
+      await intake.editDraft(caller, conv2.conversationId, {
+        expectedVersion: withConf!.draftVersion,
+        idempotencyKey: randomUUID(),
+        draft: withConf!.draft,
+      })
+      const afterEdit = await convStore.getConversation(conv2.conversationId)
+      expect(afterEdit?.extractionConfidence).toBeNull()
     })
   }, 60000)
 })

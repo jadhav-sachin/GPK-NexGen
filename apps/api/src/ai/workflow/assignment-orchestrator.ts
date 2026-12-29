@@ -7,6 +7,7 @@ import {
   type PolicyRepository,
   type ReviewReason,
 } from '../../modules/policy/index.js'
+import { normalizeExtractionConfidence } from '../intake/index.js'
 import type { ActiveRunSpan, TraceBoundary } from '../tracing/index.js'
 import type { RunStore, StoredAgentRun } from './types.js'
 
@@ -148,10 +149,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
         isJurisdictionCompatible(department, current.location),
     )
 
-    const confidence =
-      typeof run.checkpoint.confidence === 'number' || run.checkpoint.confidence === null
-        ? run.checkpoint.confidence
-        : null
+    const confidence = normalizeExtractionConfidence(run.checkpoint.confidence)
     const conflictingEvidence = Boolean(run.checkpoint.conflictingEvidence)
 
     const decision = evaluatePolicyGate({
