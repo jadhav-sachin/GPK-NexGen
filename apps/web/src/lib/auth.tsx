@@ -39,6 +39,12 @@ export function sanitizeReturnTo(
     if (resolved.pathname === allowedPrefix || resolved.pathname.startsWith(`${allowedPrefix}/`)) {
       return `${resolved.pathname}${resolved.search}${resolved.hash}`
     }
+    if (
+      (role === 'officer' || role === 'admin') &&
+      (resolved.pathname === '/intelligence' || resolved.pathname.startsWith('/intelligence/'))
+    ) {
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`
+    }
     return fallback
   } catch {
     return fallback

@@ -2853,3 +2853,244 @@ main.main-auth {
 .ops-toolbar {
   margin-bottom: 14px;
 }
+
+/* T12u Core Agent Intelligence & Audit History */
+.intel-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block: 16px;
+}
+
+.intel-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  background: var(--nv-surface-variant);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+}
+
+.intel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nv-muted);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.intel-tab[data-active='true'] {
+  background: var(--nv-panel);
+  color: var(--nv-ink);
+  border-color: var(--nv-border);
+  box-shadow: 0 1px 2px rgba(27, 18, 50, 0.06);
+}
+
+.intel-tab:focus-visible {
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}
+
+.intel-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.intel-run-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.intel-run-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.intel-run-row {
+  width: 100%;
+  text-align: left;
+  background: var(--nv-panel);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--nv-ink);
+}
+
+.intel-run-row[data-selected='true'] {
+  border-color: var(--nv-action);
+  background: var(--nv-tint);
+}
+
+.intel-run-row:focus-visible {
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}
+
+.intel-run-row-top,
+.intel-run-row-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intel-run-row-meta {
+  font-size: 0.8125rem;
+  color: var(--nv-muted);
+}
+
+.intel-detail-panel {
+  background: var(--nv-panel);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  padding: clamp(16px, 3vw, 22px);
+}
+
+.intel-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.intel-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.intel-detail-header h2 {
+  font-size: 1.15rem;
+  margin-bottom: 4px;
+}
+
+.intel-detail-header .case-ref {
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.intel-trace-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--nv-surface-variant);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+}
+
+.intel-trace-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.intel-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.intel-step-item {
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--nv-bg);
+}
+
+.intel-step-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intel-step-seq {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--nv-tint);
+  color: var(--nv-action);
+  font-weight: 700;
+  font-size: 0.8125rem;
+}
+
+.intel-step-time {
+  font-size: 0.8125rem;
+  color: var(--nv-muted);
+}
+
+.intel-evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+
+.intel-evidence-label {
+  color: var(--nv-muted);
+  font-weight: 600;
+}
+
+.intel-evidence-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.intel-evidence-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--nv-surface-variant);
+  border: 1px solid var(--nv-border);
+  color: var(--nv-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.intel-audit-head {
+  margin-bottom: 12px;
+}
+
+.intel-hint {
+  color: var(--nv-muted);
+}
+
+@media (max-width: 920px) {
+  .intel-split {
+    grid-template-columns: 1fr;
+  }
+}

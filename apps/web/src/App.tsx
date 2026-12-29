@@ -19,6 +19,7 @@ import { CitizenIntakeView } from './features/CitizenIntake'
 import { CitizenNotificationsView } from './features/CitizenNotifications'
 import { GrievanceDetailView } from './features/GrievanceDetail'
 import { IncidentsCenterView } from './features/IncidentsCenter'
+import { IntelligenceCenterView } from './features/IntelligenceCenter'
 import { OfficerQueueView } from './features/OfficerQueue'
 import { ReviewsCenterView } from './features/ReviewsCenter'
 
@@ -85,6 +86,7 @@ function Shell() {
       (path === '/officer' || path === '/officer/reviews' || path === '/officer/incidents' || path === '/officer/alerts'),
   )
   const isAdminRoute = path === '/admin' || path.startsWith('/admin/')
+  const isIntelligenceRoute = path === '/intelligence'
   const isAdminRailView = Boolean(
     session?.profile.role === 'admin' &&
       (path === '/admin' ||
@@ -93,8 +95,12 @@ function Shell() {
         path === '/admin/incidents' ||
         path === '/admin/alerts'),
   )
-  const isStaffRailView = isOfficerRailView || isAdminRailView
-  const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute
+  const isIntelligenceRailView = Boolean(
+    isIntelligenceRoute &&
+      (session?.profile.role === 'officer' || session?.profile.role === 'admin'),
+  )
+  const isStaffRailView = isOfficerRailView || isAdminRailView || isIntelligenceRailView
+  const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute || isIntelligenceRoute
   const isPublicLanding = path === '/'
   const isAuthRoute =
     path === '/sign-in' ||
@@ -160,6 +166,10 @@ function Shell() {
         }
         return <FallbackView kind="notFound" navigate={navigate} />
       }
+      if (isIntelligenceRoute) {
+        if (role !== 'officer' && role !== 'admin') return <FallbackView kind="forbidden" navigate={navigate} />
+        return <IntelligenceCenterView role={role} navigate={navigate} onSignOut={handleSignOut} />
+      }
     }
 
     return <FallbackView kind="notFound" navigate={navigate} />
@@ -200,6 +210,7 @@ function Shell() {
               <AppLink to="/officer/reviews" navigate={navigate}>{t('staffReviewsNav')}</AppLink>
               <AppLink to="/officer/incidents" navigate={navigate}>{t('staffIncidentsNav')}</AppLink>
               <AppLink to="/officer/alerts" navigate={navigate}>{t('staffAlertsNav')}</AppLink>
+              <AppLink to="/intelligence" navigate={navigate}>{t('staffIntelligenceNav')}</AppLink>
             </nav>
           )}
 
@@ -210,6 +221,7 @@ function Shell() {
               <AppLink to="/admin/reviews" navigate={navigate}>{t('staffReviewsNav')}</AppLink>
               <AppLink to="/admin/incidents" navigate={navigate}>{t('staffIncidentsNav')}</AppLink>
               <AppLink to="/admin/alerts" navigate={navigate}>{t('staffAlertsNav')}</AppLink>
+              <AppLink to="/intelligence" navigate={navigate}>{t('staffIntelligenceNav')}</AppLink>
             </nav>
           )}
 

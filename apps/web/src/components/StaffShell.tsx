@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  Activity,
   BellRing,
   Building2,
   ClipboardCheck,
@@ -13,7 +14,7 @@ import { BrandMark } from './BrandMark'
 import { LocaleMenu } from './LocaleMenu'
 import { AppLink } from '../lib/router'
 
-export type StaffSection = 'overview' | 'queue' | 'reviews' | 'incidents' | 'alerts'
+export type StaffSection = 'overview' | 'queue' | 'reviews' | 'incidents' | 'alerts' | 'intelligence'
 
 export function StaffShell({
   role,
@@ -47,12 +48,14 @@ export function StaffShell({
           { id: 'reviews' as const, to: '/admin/reviews', label: t('staffReviewsNav'), icon: ClipboardCheck },
           { id: 'incidents' as const, to: '/admin/incidents', label: t('staffIncidentsNav'), icon: GitMerge },
           { id: 'alerts' as const, to: '/admin/alerts', label: t('staffAlertsNav'), icon: BellRing },
+          { id: 'intelligence' as const, to: '/intelligence', label: t('staffIntelligenceNav'), icon: Activity },
         ]
       : [
           { id: 'queue' as const, to: '/officer', label: t('officerQueueNav'), icon: ListChecks },
           { id: 'reviews' as const, to: '/officer/reviews', label: t('staffReviewsNav'), icon: ClipboardCheck },
           { id: 'incidents' as const, to: '/officer/incidents', label: t('staffIncidentsNav'), icon: GitMerge },
           { id: 'alerts' as const, to: '/officer/alerts', label: t('staffAlertsNav'), icon: BellRing },
+          { id: 'intelligence' as const, to: '/intelligence', label: t('staffIntelligenceNav'), icon: Activity },
         ]
 
   return (
