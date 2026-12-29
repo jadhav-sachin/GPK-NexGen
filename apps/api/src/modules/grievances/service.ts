@@ -90,6 +90,7 @@ function toGrievanceDto(g: StoredGrievance): GrievanceDto {
 function toGrievanceDetailDto(
   g: StoredGrievance,
   extras?: {
+    routingReceipt?: GrievanceDetailDto['routingReceipt']
     resolutions?: GrievanceDetailDto['resolutions']
     feedback?: GrievanceDetailDto['feedback']
   },
@@ -103,6 +104,7 @@ function toGrievanceDetailDto(
     resolution: g.resolutionText,
     ...(g.resolutionEvidence !== undefined ? { resolutionEvidence: g.resolutionEvidence } : {}),
     ...(g.receiptId !== undefined ? { receiptId: g.receiptId } : {}),
+    ...(extras?.routingReceipt !== undefined ? { routingReceipt: extras.routingReceipt } : {}),
     ...(extras?.resolutions !== undefined ? { resolutions: extras.resolutions } : {}),
     ...(extras?.feedback !== undefined ? { feedback: extras.feedback } : {}),
   })
@@ -1520,11 +1522,13 @@ export function createGrievanceService(deps: {
         identityHiding: base.identityHiding,
       })
       const full = identityAllowed ? await store.getGrievance(grievanceId, true) : base
-      const [resolutions, feedbackRows] = await Promise.all([
+      const [routingReceiptRow, resolutions, feedbackRows] = await Promise.all([
+        store.getLatestRoutingReceipt ? store.getLatestRoutingReceipt(grievanceId) : Promise.resolve(undefined),
         store.listResolutions ? store.listResolutions(grievanceId) : Promise.resolve(undefined),
         store.listFeedback ? store.listFeedback(grievanceId) : Promise.resolve(undefined),
       ])
       return toGrievanceDetailDto(full ?? base, {
+        ...(routingReceiptRow !== undefined ? { routingReceipt: routingReceiptRow } : {}),
         ...(resolutions !== undefined
           ? {
               resolutions: resolutions.map(r => ({

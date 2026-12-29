@@ -818,7 +818,7 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
       let cursorSql = ''
       if (cursor) {
         params.push(cursor.at, cursor.id)
-        cursorSql = 'AND (created_at > $2::timestamptz OR (created_at = $2::timestamptz AND event_id > $3::uuid))'
+        cursorSql = 'AND (created_at < $2::timestamptz OR (created_at = $2::timestamptz AND event_id < $3::uuid))'
       }
       params.push(limit + 1)
       const res = await pool.query<{
@@ -831,7 +831,7 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
         `SELECT event_id, grievance_id, previous_status, status, created_at
          FROM public.grievance_events
          WHERE grievance_id = $1 ${cursorSql}
-         ORDER BY created_at ASC, event_id ASC
+         ORDER BY created_at DESC, event_id DESC
          LIMIT $${params.length}`,
         params,
       )
@@ -845,6 +845,36 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
       }))
       const last = items[items.length - 1]
       return { items, nextCursor: hasMore && last ? encodeTimeCursor(last.at, last.eventId) : null }
+    },
+
+    async getLatestRoutingReceipt(grievanceId) {
+      const res = await pool.query<{
+        work_order_id: string
+        receipt_id: string
+        receipt_outcome: string
+        receipt_at: Date | string
+      }>(
+        `SELECT work_order_id, receipt_id, receipt_outcome, receipt_at
+         FROM public.work_orders
+         WHERE grievance_id = $1
+           AND action = 'ROUTING'
+           AND status IN ('SENT', 'COMPLETED')
+           AND receipt_id IS NOT NULL
+           AND receipt_outcome IS NOT NULL
+           AND receipt_at IS NOT NULL
+         ORDER BY receipt_at DESC, created_at DESC, work_order_id DESC
+         LIMIT 1`,
+        [grievanceId],
+      )
+      const row = res.rows[0]
+      if (!row) return null
+      return {
+        workOrderId: row.work_order_id,
+        receiptId: row.receipt_id,
+        outcome: row.receipt_outcome,
+        at: iso(row.receipt_at),
+        simulated: true,
+      }
     },
 
     async listResolutions(grievanceId) {

@@ -494,7 +494,14 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
             </div>
           </dl>
           <div className="receipt-actions">
-            <AppLink to="/citizen/grievances" navigate={navigate} className="btn-link">
+            <AppLink
+              to={`/citizen/grievances/${submission.grievanceId}`}
+              navigate={navigate}
+              className="btn-link"
+            >
+              {t('trackCaseCta')}
+            </AppLink>
+            <AppLink to="/citizen/grievances" navigate={navigate} className="btn-link secondary">
               {t('viewMyCases')}
             </AppLink>
             <ActionButton

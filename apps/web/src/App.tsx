@@ -13,6 +13,19 @@ import {
 } from './features/AuthPages'
 import { CitizenCasesView } from './features/CitizenHome'
 import { CitizenIntakeView } from './features/CitizenIntake'
+import { GrievanceDetailView } from './features/GrievanceDetail'
+import { OfficerQueueView } from './features/OfficerQueue'
+
+function matchGrievanceDetailId(path: string, prefix: '/citizen/grievances/' | '/officer/grievances/'): string | null {
+  if (!path.startsWith(prefix)) return null
+  const rest = path.slice(prefix.length)
+  if (!rest || rest.includes('/')) return null
+  try {
+    return decodeURIComponent(rest)
+  } catch {
+    return rest
+  }
+}
 
 function FallbackView({
   kind,
@@ -48,8 +61,12 @@ function Shell() {
   const { session, ready, signOut } = useAuth()
   const [path, navigate] = usePathname()
 
-  const isCitizenRoute = path === '/citizen' || path === '/citizen/new' || path === '/citizen/grievances'
+  const citizenDetailId = matchGrievanceDetailId(path, '/citizen/grievances/')
+  const officerDetailId = matchGrievanceDetailId(path, '/officer/grievances/')
+  const isCitizenRoute =
+    path === '/citizen' || path === '/citizen/new' || path === '/citizen/grievances' || Boolean(citizenDetailId)
   const isOfficerRoute = path === '/officer' || path.startsWith('/officer/')
+  const isOfficerQueueView = Boolean(session?.profile.role === 'officer' && path === '/officer')
   const isAdminRoute = path === '/admin' || path.startsWith('/admin/')
   const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute
   const isPublicLanding = path === '/'
@@ -83,11 +100,18 @@ function Shell() {
         if (role !== 'citizen') return <FallbackView kind="forbidden" navigate={navigate} />
         if (path === '/citizen') return <CitizenCasesView mode="home" navigate={navigate} />
         if (path === '/citizen/grievances') return <CitizenCasesView mode="list" navigate={navigate} />
+        if (citizenDetailId) {
+          return <GrievanceDetailView grievanceId={citizenDetailId} role="citizen" navigate={navigate} />
+        }
         if (path === '/citizen/new') return <CitizenIntakeView navigate={navigate} />
       }
       if (isOfficerRoute) {
         if (role !== 'officer') return <FallbackView kind="forbidden" navigate={navigate} />
-        return <FallbackView kind="staff" navigate={navigate} />
+        if (path === '/officer') return <OfficerQueueView navigate={navigate} onSignOut={handleSignOut} />
+        if (officerDetailId) {
+          return <GrievanceDetailView grievanceId={officerDetailId} role="officer" navigate={navigate} />
+        }
+        return <FallbackView kind="notFound" navigate={navigate} />
       }
       if (isAdminRoute) {
         if (role !== 'admin') return <FallbackView kind="forbidden" navigate={navigate} />
@@ -99,6 +123,15 @@ function Shell() {
   }
 
   const showCitizenNav = Boolean(session?.profile.role === 'citizen' && isCitizenRoute)
+  const isOfficerDetail = Boolean(session?.profile.role === 'officer' && officerDetailId)
+
+  if (isOfficerQueueView && ready && session) {
+    return (
+      <div className="officer-page-root">
+        <main>{renderMain()}</main>
+      </div>
+    )
+  }
 
   return (
     <div className={showCitizenNav ? 'has-bottom-nav' : undefined}>
@@ -112,7 +145,13 @@ function Shell() {
             <nav className="desktop-nav" aria-label={t('navMain')}>
               <AppLink to="/citizen" navigate={navigate} current={path === '/citizen'}>{t('navHome')}</AppLink>
               <AppLink to="/citizen/new" navigate={navigate} current={path === '/citizen/new'}>{t('navNew')}</AppLink>
-              <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances'}>{t('navTrack')}</AppLink>
+              <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances' || Boolean(citizenDetailId)}>{t('navTrack')}</AppLink>
+            </nav>
+          )}
+
+          {isOfficerDetail && (
+            <nav className="desktop-nav" aria-label={t('officerNavLabel')}>
+              <AppLink to="/officer" navigate={navigate}>{t('officerQueueNav')}</AppLink>
             </nav>
           )}
 
@@ -163,7 +202,7 @@ function Shell() {
             <PlusCircle size={18} aria-hidden />
             <span>{t('navNew')}</span>
           </AppLink>
-          <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances'}>
+          <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances' || Boolean(citizenDetailId)}>
             <ListChecks size={18} aria-hidden />
             <span>{t('navTrack')}</span>
           </AppLink>
