@@ -5,6 +5,7 @@ import type { TraceBoundary } from './ai/tracing/index.js'
 import { createAuthRouter, type AuthService } from './modules/auth/index.js'
 import { createGrievancesRouter, type GrievanceService } from './modules/grievances/index.js'
 import { createHistoryRouter, type HistoryService } from './modules/history/index.js'
+import { createIncidentsRouter, type IncidentService } from './modules/incidents/index.js'
 import { createIntakeRouter, type IntakeService } from './modules/intake/index.js'
 import { createNotificationsRouter } from './modules/notifications/index.js'
 import { createPolicyRouter, type PolicyRepository } from './modules/policy/index.js'
@@ -19,6 +20,7 @@ type Options = {
     grievances: GrievanceService
     intake?: IntakeService | undefined
     history?: HistoryService | undefined
+    incidents?: IncidentService | undefined
   } | undefined
 }
 
@@ -70,6 +72,9 @@ export function createApp({ database, tracing, auth, domain }: Options = {}) {
       app.use(createNotificationsRouter(auth, domain.grievances))
       if (domain.history) {
         app.use(createHistoryRouter(auth, domain.history))
+      }
+      if (domain.incidents) {
+        app.use(createIncidentsRouter(auth, domain.incidents))
       }
       if (domain.intake) {
         app.use(createIntakeRouter(auth, domain.intake))
