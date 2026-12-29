@@ -13,6 +13,7 @@ import {
 import { createIncidentService, createPgIncidentStore } from './modules/incidents/index.js'
 import { createIntakeService, createPgConversationStore } from './modules/intake/index.js'
 import { createPgPolicyRepository } from './modules/policy/index.js'
+import { createPgSlaStore, createSlaScheduler, createSlaService } from './modules/sla/index.js'
 import { createApp } from './app.js'
 import { createTracing } from './ai/tracing/index.js'
 import { loadSettings } from './config/env.js'
@@ -58,6 +59,17 @@ function start() {
     const incidents = createIncidentService({
       store: createPgIncidentStore(database.pool),
       embedder,
+    })
+    const sla = createSlaService({
+      store: createPgSlaStore(database.pool),
+      policies,
+      dispatchAdapter,
+    })
+    const slaScheduler = createSlaScheduler({
+      scanFn: () => sla.scanOnce(),
+      onError: () => {
+        console.warn('SLA monitor scan failed')
+      },
     })
     const runs = createPgRunStore(database.pool)
     const orchestrator = createAssignmentOrchestrator({ runs, grievances, policies, tracing })
@@ -110,11 +122,15 @@ function start() {
       intake,
       history,
       incidents,
-      startDrain: () => triggerAssignmentDrain(),
+      sla,
+      startDrain: () => {
+        triggerAssignmentDrain()
+        slaScheduler.start()
+      },
       stopDrain: async () => {
         stopping = true
         clearInterval(drainTimer)
-        if (activeDrain) await activeDrain
+        await Promise.allSettled([activeDrain, slaScheduler.stop()])
       },
     }
   })() : undefined
