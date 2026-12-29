@@ -6,6 +6,14 @@ import { join } from 'node:path'
 import process from 'node:process'
 
 const manifestPath = '.github/main-excluded-paths.txt'
+const mainOnlyDeploymentPaths = [
+  'vercel.json',
+  'render.yaml',
+  'render.yml',
+  'netlify.toml',
+  'fly.toml',
+  '.vercelignore',
+]
 
 function parseArgs(argv) {
   const options = {
@@ -27,9 +35,10 @@ function parseArgs(argv) {
     } else if (arg === '--help' || arg === '-h') {
       console.log(
         'Usage: npm run release -- [--dry-run] [--from <ref>] [--to <branch>] [--message <msg>]\n' +
-          'Merges <from> (default: integration) into <to> (default: main) in an isolated temporary\n' +
-          'worktree, removes excluded integration-only paths, validates release policy, and commits\n' +
-          'locally without pushing.',
+          'Creates a clean snapshot-based 2-parent release merge commit from <from> (default: integration)\n' +
+          'onto <to> (default: main) in an isolated temporary worktree. Uses <from> as the source of truth\n' +
+          'for application code, preserves legitimate <to>-only deployment config, removes excluded\n' +
+          'integration-only paths, validates release policy, and commits locally without pushing.',
       )
       process.exit(0)
     } else {
@@ -95,6 +104,65 @@ function isExcluded(filePath, excluded) {
   )
 }
 
+function getBlobSha(root, ref, filePath) {
+  const res = gitRaw(['rev-parse', '--verify', '--quiet', `${ref}:${filePath}`], root)
+  return res.status === 0 ? res.stdout.trim() : null
+}
+
+function getMergeBase(root, refA, refB) {
+  const res = gitRaw(['merge-base', refA, refB], root)
+  return res.status === 0 ? res.stdout.trim() : null
+}
+
+function selectPreservedMainConfig(root, toSha, fromSha, mergeBase, excluded) {
+  const preserve = []
+  const conflicts = []
+  for (const file of mainOnlyDeploymentPaths) {
+    if (isExcluded(file, excluded)) continue
+    const toBlob = getBlobSha(root, toSha, file)
+    if (!toBlob) continue
+    const fromBlob = getBlobSha(root, fromSha, file)
+    if (!fromBlob) {
+      preserve.push({ file, reason: `present only on target branch` })
+      continue
+    }
+    if (toBlob === fromBlob) continue
+    const baseBlob = mergeBase ? getBlobSha(root, mergeBase, file) : null
+    if (baseBlob && fromBlob === baseBlob) {
+      preserve.push({ file, reason: `modified only on target branch since ${mergeBase.slice(0, 7)}` })
+    } else if (baseBlob && toBlob === baseBlob) {
+      // Only the source branch changed this deployment file since merge-base; keep source version.
+      continue
+    } else {
+      conflicts.push(file)
+    }
+  }
+  return { preserve, conflicts }
+}
+
+function verifySnapshotDiff(worktree, fromSha, excluded, preservedSet) {
+  const raw = gitRaw(['diff', '--cached', '--name-status', '-z', fromSha], worktree)
+  if (raw.status !== 0) {
+    throw new Error(`Failed to verify snapshot diff against ${fromSha.slice(0, 7)}: ${(raw.stderr || raw.stdout).trim()}`)
+  }
+  const tokens = raw.stdout ? raw.stdout.split('\0').filter(Boolean) : []
+  const unexpected = []
+  for (let i = 0; i < tokens.length; i += 2) {
+    const status = tokens[i]
+    const file = tokens[i + 1]
+    if (!file) continue
+    if (status === 'D' && isExcluded(file, excluded)) continue
+    if (preservedSet.has(file)) continue
+    unexpected.push(`${status}\t${file}`)
+  }
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Snapshot verification failed; unexpected difference(s) from source tree:\n` +
+        unexpected.map(line => `  - ${line}`).join('\n'),
+    )
+  }
+}
+
 function ensureRefExists(root, ref, label) {
   const check = gitRaw(['rev-parse', '--verify', '--quiet', ref], root)
   if (check.status !== 0) {
@@ -126,6 +194,23 @@ function main() {
     return
   }
 
+  const mergeBase = getMergeBase(root, toSha, fromSha)
+  const initialExcluded = loadExcludedUnion(root, [toSha, fromSha], root)
+  const { preserve: preservedConfigs, conflicts: configConflicts } = selectPreservedMainConfig(
+    root,
+    toSha,
+    fromSha,
+    mergeBase,
+    initialExcluded,
+  )
+  if (configConflicts.length > 0) {
+    throw new Error(
+      `Release aborted due to conflicting deployment configuration file(s) changed on both ${options.from} and ${options.to}:\n` +
+        configConflicts.map(file => `  - ${file}`).join('\n') +
+        `\nReconcile these deployment config files before retrying.`,
+    )
+  }
+
   const worktreeBase = mkdtempSync(join(tmpdir(), 'nivaran-release-'))
   const worktree = join(worktreeBase, 'repo')
   let worktreeAdded = false
@@ -134,47 +219,34 @@ function main() {
     git(['worktree', 'add', '--detach', worktree, toSha], root)
     worktreeAdded = true
 
-    // Perform the merge without committing so excluded paths are removed and verified first.
-    const mergeResult = gitRaw(['merge', '--no-commit', '--no-ff', fromSha], worktree)
+    // Build a clean snapshot of `fromSha` in the isolated worktree so prior squash commits
+    // on `toSha` cannot cause recurring merge conflicts, then record a 2-parent merge commit
+    // (`-p toSha -p fromSha`) to preserve full target history and advance the merge-base.
+    git(['read-tree', '--reset', '-u', fromSha], worktree)
+
+    // Restore legitimate target-only deployment configuration files.
+    const preservedPaths = preservedConfigs.map(entry => entry.file)
+    if (preservedPaths.length > 0) {
+      git(['checkout', toSha, '--', ...preservedPaths], worktree)
+    }
+
     const excluded = loadExcludedUnion(root, [toSha, fromSha], worktree)
 
-    const unmergedRaw = gitRaw(['diff', '--name-only', '--diff-filter=U', '-z'], worktree)
-    const unmerged = unmergedRaw.stdout ? unmergedRaw.stdout.split('\0').filter(Boolean) : []
-    const realConflicts = unmerged.filter(file => !isExcluded(file, excluded))
-    const excludedConflicts = unmerged.filter(file => isExcluded(file, excluded))
-
-    if (realConflicts.length > 0) {
-      gitRaw(['merge', '--abort'], worktree)
-      throw new Error(
-        `Release aborted due to non-excluded merge conflict(s):\n` +
-          realConflicts.map(file => `  - ${file}`).join('\n') +
-          `\nResolve these conflicts between ${options.from} and ${options.to} before retrying.`,
-      )
+    // Strip all excluded integration-only paths from the release snapshot (never from `from`).
+    const trackedInSnapshot = git(['ls-files'], worktree).split(/\r?\n/).filter(Boolean)
+    const strippedPaths = trackedInSnapshot.filter(file => isExcluded(file, excluded)).sort()
+    if (strippedPaths.length > 0) {
+      git(['rm', '-rf', '--ignore-unmatch', '--', ...strippedPaths], worktree)
     }
 
-    if (mergeResult.status !== 0 && excludedConflicts.length === 0) {
-      gitRaw(['merge', '--abort'], worktree)
-      const detail = (mergeResult.stderr || mergeResult.stdout).trim()
-      throw new Error(`Merge failed unexpectedly:\n${detail}`)
-    }
+    // Verify the staged snapshot matches `fromSha` everywhere except excluded paths and
+    // explicitly preserved target-only deployment config.
+    verifySnapshotDiff(worktree, fromSha, excluded, new Set(preservedPaths))
 
-    if (excludedConflicts.length > 0) {
-      git(['rm', '-f', '--ignore-unmatch', '--', ...excludedConflicts], worktree)
-    }
-
-    // Remove any excluded files already present or newly introduced by the merge.
-    const trackedAfterMerge = git(['ls-files'], worktree).split(/\r?\n/).filter(Boolean)
-    const excludedTracked = trackedAfterMerge.filter(file => isExcluded(file, excluded))
-    if (excludedTracked.length > 0) {
-      git(['rm', '-rf', '--ignore-unmatch', '--', ...excludedTracked], worktree)
-    }
-
-    const strippedPaths = [...new Set([...excludedConflicts, ...excludedTracked])].sort()
-
-    // Validate release policy inside the isolated merged worktree before committing anything.
+    // Validate release policy inside the isolated snapshot worktree before committing anything.
     const policyScript = join(worktree, 'scripts', 'release', 'check-policy.mjs')
     if (!existsSync(policyScript)) {
-      throw new Error('Missing scripts/release/check-policy.mjs in the merged release tree.')
+      throw new Error('Missing scripts/release/check-policy.mjs in the release snapshot tree.')
     }
     const policy = spawnSync(process.execPath, [policyScript], {
       cwd: worktree,
@@ -182,17 +254,23 @@ function main() {
       stdio: 'inherit',
     })
     if (policy.status !== 0) {
-      gitRaw(['merge', '--abort'], worktree)
-      throw new Error('Release aborted because check-policy.mjs failed on the merged tree.')
+      throw new Error('Release aborted because check-policy.mjs failed on the release snapshot tree.')
     }
 
     const commits = git(['log', '--oneline', `${toSha}..${fromSha}`], root)
-    const changedStat = git(['diff', '--cached', '--stat'], worktree)
+    const changedStat = git(['diff', '--cached', '--stat', toSha], worktree)
+    const treeSha = git(['write-tree'], worktree)
+    const toTreeSha = git(['rev-parse', `${toSha}^{tree}`], root)
 
     if (options.dryRun) {
-      gitRaw(['merge', '--abort'], worktree)
-      console.log(`\n[dry-run] Would merge ${aheadCount} commit(s) from ${options.from} into ${options.to}:`)
+      console.log(
+        `\n[dry-run] Would snapshot-merge ${aheadCount} commit(s) from ${options.from} (${fromSha.slice(0, 7)}) into ${options.to} (${toSha.slice(0, 7)}):`,
+      )
       console.log(commits.split(/\r?\n/).map(line => `  ${line}`).join('\n'))
+      if (preservedConfigs.length > 0) {
+        console.log(`\n[dry-run] Preserved ${preservedConfigs.length} target deployment config file(s):`)
+        for (const entry of preservedConfigs) console.log(`  - ${entry.file} (${entry.reason})`)
+      }
       if (strippedPaths.length > 0) {
         console.log(`\n[dry-run] Automatically excluded ${strippedPaths.length} integration-only path(s):`)
         for (const file of strippedPaths) console.log(`  - ${file}`)
@@ -201,13 +279,20 @@ function main() {
       }
       if (changedStat) {
         console.log(`\n[dry-run] Resulting ${options.to} diff stat:\n${changedStat}`)
+      } else if (treeSha === toTreeSha) {
+        console.log(`\n[dry-run] No file changes after exclusions; would record a 2-parent merge commit to advance merge-base.`)
       }
-      console.log(`\n[dry-run] Completed cleanly. ${options.to} and ${options.from} were NOT modified.`)
+      console.log(
+        `\n[dry-run] Completed cleanly (2-parent merge commit would link parents ${toSha.slice(0, 7)} and ${fromSha.slice(0, 7)}). ${options.to} and ${options.from} were NOT modified.`,
+      )
       return
     }
 
-    git(['commit', '-m', options.message], worktree)
-    const releaseSha = git(['rev-parse', 'HEAD'], worktree)
+    // Create a normal 2-parent merge commit preserving target history and advancing merge-base.
+    const releaseSha = git(
+      ['commit-tree', treeSha, '-p', toSha, '-p', fromSha, '-m', options.message],
+      root,
+    )
 
     // Guard against concurrent movement of the target branch before updating it.
     const currentToSha = ensureRefExists(root, toBranchRef, 'target branch')
@@ -224,13 +309,21 @@ function main() {
       git(['update-ref', toBranchRef, releaseSha, toSha], root)
     }
 
-    console.log(`\nRelease committed locally on ${options.to}: ${releaseSha} (from ${aheadCount} commit(s) on ${options.from}).`)
+    console.log(
+      `\nRelease snapshot committed locally on ${options.to}: ${releaseSha} (parents: ${toSha.slice(0, 7)}, ${fromSha.slice(0, 7)}; from ${aheadCount} commit(s) on ${options.from}).`,
+    )
+    if (preservedConfigs.length > 0) {
+      console.log(`Preserved ${preservedConfigs.length} target deployment config file(s):`)
+      for (const entry of preservedConfigs) console.log(`  - ${entry.file} (${entry.reason})`)
+    }
     if (strippedPaths.length > 0) {
       console.log(`Automatically excluded ${strippedPaths.length} integration-only path(s):`)
       for (const file of strippedPaths) console.log(`  - ${file}`)
     }
     if (changedStat) {
       console.log(`\nDiff stat applied to ${options.to}:\n${changedStat}`)
+    } else if (treeSha === toTreeSha) {
+      console.log('\nNo file changes after exclusions; recorded 2-parent merge commit to advance merge-base.')
     }
     console.log('\nNext steps (NOT pushed automatically):')
     console.log(`  1. Review: git show --stat ${releaseSha.slice(0, 7)}`)
