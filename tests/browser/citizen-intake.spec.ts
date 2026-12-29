@@ -20,16 +20,14 @@ test('unauthenticated protected routes redirect to sign-in with returnTo and rec
   await page.route(routes.recover.path, async route => {
     await route.fulfill({
       status: 200,
-      json: routes.recover.response.parse({
-        data: { accepted: true, expiresInSeconds: 300, resendAfterSeconds: 60 },
-      }),
+      json: routes.recover.response.parse({ data: { accepted: true } }),
     })
   })
   await page.getByRole('link', { name: dictionaries.en.forgotLink }).click()
   await expect(page).toHaveURL(/\/forgot-password$/)
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
-  await page.getByRole('button', { name: dictionaries.en.sendRecoveryOtp }).click()
-  await expect(page.getByText(dictionaries.en.recoverSent)).toBeVisible()
+  await page.getByRole('button', { name: dictionaries.en.forgotTitle }).click()
+  await expect(page.getByRole('status')).toHaveText(dictionaries.en.recoverSent)
 })
 
 test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, role guard and sign-out', async ({ page }) => {
@@ -40,27 +38,11 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   let confirmCalls = 0
   let currentDraftVersion = 1
 
-  await page.route(routes.signUpSendOtp.path, async route => {
-    await route.fulfill({
-      status: 200,
-      json: routes.signUpSendOtp.response.parse({
-        data: { accepted: true, expiresInSeconds: 300, resendAfterSeconds: 60 },
-      }),
-    })
-  })
-  await page.route(routes.signUpVerifyOtp.path, async route => {
-    await route.fulfill({
-      status: 200,
-      json: routes.signUpVerifyOtp.response.parse({
-        data: { verificationToken: 'v'.repeat(32), expiresInSeconds: 600 },
-      }),
-    })
-  })
-  await page.route(routes.signUpComplete.path, async route => {
+  await page.route(routes.signUp.path, async route => {
     await route.fulfill({
       status: 201,
-      json: routes.signUpComplete.response.parse({
-        data: { session, accessToken: token, refreshToken: 'refresh-1' },
+      json: routes.signUp.response.parse({
+        data: { confirmationRequired: false, session, accessToken: token, refreshToken: 'refresh-1' },
       }),
     })
   })
@@ -219,17 +201,10 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
     })
   })
 
-  // Sign up via Email OTP (no Preferred language field)
+  // Sign up directly with Email + Password + Confirm password (no Preferred language field, no OTP)
   await page.goto('/sign-up')
   await expect(page.locator('#signup-lang')).toHaveCount(0)
-  await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
-  await page.getByRole('button', { name: dictionaries.en.sendOtp }).click()
-  await expect(page.locator('#signup-otp-0')).toBeFocused()
-  for (let i = 0; i < 6; i++) {
-    await page.locator(`#signup-otp-${i}`).fill(String(i + 1))
-  }
-  await page.getByRole('button', { name: dictionaries.en.verifyOtp }).click()
-  await expect(page.getByText(dictionaries.en.emailVerifiedLabel, { exact: false })).toBeVisible()
+  await page.locator('#signup-email').fill('citizen@example.org')
   await page.locator('#signup-password').fill('SafePassword123!')
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
@@ -1015,7 +990,7 @@ test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scro
   expect(confirmKeys[1]).toBe(confirmKeys[2])
 })
 
-test('Auth upgrade: Email OTP paste/change-email/cooldown/mismatch, staff login-only portal, OTP recovery, and 7-width responsiveness', async ({ page }, info) => {
+test('Auth upgrade: direct signup confirm-password mismatch, staff login-only portal, staff recovery link, and 7-width responsiveness', async ({ page }, info) => {
   const officerId = '55555555-5555-4555-8555-555555555555'
   const citizenSession = {
     profile: { userId: CITIZEN_ID, role: 'citizen' as const, departmentId: null },
@@ -1025,62 +1000,21 @@ test('Auth upgrade: Email OTP paste/change-email/cooldown/mismatch, staff login-
     profile: { userId: officerId, role: 'officer' as const, departmentId: 'DEPT-01' },
     expiresAt: futureExpiresAt(),
   }
-
-  let verifyAttempts = 0
   let sentPortal: string | undefined
 
-  await page.route(routes.signUpSendOtp.path, async route => {
-    await route.fulfill({
-      status: 200,
-      json: routes.signUpSendOtp.response.parse({
-        data: { accepted: true, expiresInSeconds: 300, resendAfterSeconds: 60 },
-      }),
-    })
-  })
-  await page.route(routes.signUpVerifyOtp.path, async route => {
-    verifyAttempts++
-    if (verifyAttempts === 1) {
-      await route.fulfill({
-        status: 401,
-        json: errorEnvelope.parse({
-          error: { code: 'UNAUTHENTICATED', message: 'Invalid code', requestId: randomUUID() },
-        }),
-      })
-      return
-    }
-    await route.fulfill({
-      status: 200,
-      json: routes.signUpVerifyOtp.response.parse({
-        data: { verificationToken: 's'.repeat(32), expiresInSeconds: 600 },
-      }),
-    })
-  })
-  await page.route(routes.signUpComplete.path, async route => {
+  await page.route(routes.signUp.path, async route => {
     await route.fulfill({
       status: 201,
-      json: routes.signUpComplete.response.parse({
-        data: { session: citizenSession, accessToken: 'citizen-tok', refreshToken: 'r-1' },
+      json: routes.signUp.response.parse({
+        data: { confirmationRequired: false, session: citizenSession, accessToken: 'citizen-tok', refreshToken: 'r-1' },
       }),
     })
   })
   await page.route(routes.recover.path, async route => {
     await route.fulfill({
       status: 200,
-      json: routes.recover.response.parse({
-        data: { accepted: true, expiresInSeconds: 300, resendAfterSeconds: 60 },
-      }),
+      json: routes.recover.response.parse({ data: { accepted: true } }),
     })
-  })
-  await page.route(routes.recoverVerifyOtp.path, async route => {
-    await route.fulfill({
-      status: 200,
-      json: routes.recoverVerifyOtp.response.parse({
-        data: { verificationToken: 'r'.repeat(32), expiresInSeconds: 600 },
-      }),
-    })
-  })
-  await page.route(routes.resetPassword.path, async route => {
-    await route.fulfill({ status: 204 })
   })
   await page.route(routes.signIn.path, async route => {
     const body = route.request().postDataJSON() as { email: string; portal?: string }
@@ -1111,18 +1045,9 @@ test('Auth upgrade: Email OTP paste/change-email/cooldown/mismatch, staff login-
     await route.fulfill({ status: 200, json: routes.categories.response.parse({ data: [], meta: { nextCursor: null } }) })
   })
 
-  // 1) Citizen OTP registration: change email, paste, invalid code error, resend disabled, mismatch error
+  // 1) Citizen direct signup: no preferred language, confirm-password mismatch, 7 widths, Axe
   await page.goto('/sign-up')
   await expect(page.locator('#signup-lang')).toHaveCount(0)
-  await page.locator('#signup-email').fill('first@example.org')
-  await page.getByRole('button', { name: dictionaries.en.sendOtp }).click()
-  await expect(page.getByRole('button', { name: /Resend in/ })).toBeDisabled()
-  await page.getByRole('button', { name: dictionaries.en.changeEmail }).click()
-  await expect(page.locator('#signup-email')).toBeFocused()
-  await page.locator('#signup-email').fill('citizen@example.org')
-  await page.getByRole('button', { name: dictionaries.en.sendOtp }).click()
-
-  // Responsive check across all 7 widths on the 6-digit OTP step
   for (const width of [320, 375, 390, 768, 1024, 1366, 1440]) {
     await page.setViewportSize({ width, height: width === 1366 ? 768 : 900 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -1130,27 +1055,16 @@ test('Auth upgrade: Email OTP paste/change-email/cooldown/mismatch, staff login-
       expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true)
     }
   }
-  await page.screenshot({ path: info.outputPath('signup-otp-1366.png'), fullPage: true })
+  await page.screenshot({ path: info.outputPath('signup-direct-1366.png'), fullPage: true })
   await page.setViewportSize({ width: 320, height: 800 })
-  await page.screenshot({ path: info.outputPath('signup-otp-320.png'), fullPage: true })
+  await page.screenshot({ path: info.outputPath('signup-direct-320.png'), fullPage: true })
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
 
-  // Paste 6-digit code
-  await page.locator('#signup-otp-0').evaluate(el => {
-    const dt = new DataTransfer()
-    dt.setData('text', '654321')
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-  })
-  await expect(page.locator('#signup-otp-5')).toHaveValue('1')
-  await page.getByRole('button', { name: dictionaries.en.verifyOtp }).click()
-  await expect(page.getByRole('alert')).toContainText(dictionaries.en.errOtpInvalid)
-  await page.getByRole('button', { name: dictionaries.en.verifyOtp }).click()
-
-  // Password confirm mismatch inline error, then create account
+  await page.locator('#signup-email').fill('citizen@example.org')
   await page.locator('#signup-password').fill('SafePassword123!')
   await page.locator('#signup-confirm-password').fill('Different123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
-  await expect(page.getByRole('alert')).toContainText(dictionaries.en.passwordMismatch)
+  await expect(page.getByRole('alert')).toHaveText(dictionaries.en.passwordMismatch)
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
   await expect(page).toHaveURL(/\/citizen$/)
@@ -1169,31 +1083,22 @@ test('Auth upgrade: Email OTP paste/change-email/cooldown/mismatch, staff login-
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('staff-signin-1366.png'), fullPage: true })
 
-  // Citizen rejected on staff portal
   await page.locator('#staff-email').fill('citizen@example.org')
   await page.locator('#staff-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
   expect(sentPortal).toBe('staff')
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.errStaffOnly)
 
-  // Staff forgot password OTP flow returns to /staff/sign-in
+  // Staff forgot password returns to /staff/sign-in
   await page.getByRole('link', { name: dictionaries.en.forgotLink }).click()
   await expect(page).toHaveURL(/\/forgot-password\?mode=staff$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.staffRecoverTitle)
   await page.locator('#forgot-email').fill('officer@example.org')
-  await page.getByRole('button', { name: dictionaries.en.sendRecoveryOtp }).click()
-  for (let i = 0; i < 6; i++) {
-    await page.locator(`#recover-otp-${i}`).fill(String(i + 1))
-  }
-  await page.getByRole('button', { name: dictionaries.en.verifyOtp }).click()
-  await page.locator('#forgot-new-password').fill('NewStaffPass123!')
-  await page.locator('#forgot-confirm-password').fill('NewStaffPass123!')
-  await page.getByRole('button', { name: dictionaries.en.updatePassword }).click()
-  await expect(page.getByText(dictionaries.en.resetSuccess)).toBeVisible()
-  await page.getByRole('link', { name: dictionaries.en.returnToLogin }).click()
+  await page.getByRole('button', { name: dictionaries.en.forgotTitle }).click()
+  await expect(page.getByRole('status')).toHaveText(dictionaries.en.recoverSent)
+  await page.getByRole('link', { name: dictionaries.en.backToStaffLogin }).click()
   await expect(page).toHaveURL(/\/staff\/sign-in$/)
 
-  // Officer sign-in succeeds and redirects to /officer
   await page.locator('#staff-email').fill('officer@example.org')
   await page.locator('#staff-password').fill('NewStaffPass123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
