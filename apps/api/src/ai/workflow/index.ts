@@ -5,6 +5,17 @@ export {
   type AssignmentOrchestratorOptions,
   type AssignmentRunOutcome,
 } from './assignment-orchestrator.js'
+export {
+  createValidatedToolRegistry,
+  type ToolExecutionResult,
+  type ToolRegistryDeps,
+  type ValidatedToolRegistry,
+} from './tool-registry.js'
+export {
+  createWorkflowOrchestrator,
+  type WorkflowOrchestratorOptions,
+  type WorkflowRunOutcome,
+} from './workflow-orchestrator.js'
 export { createInMemoryRunStore } from './store-memory.js'
 export { createPgRunStore, createPgRunTx } from './store-pg.js'
 export type {
