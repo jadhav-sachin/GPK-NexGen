@@ -11,13 +11,7 @@ import type { LocaleKey } from './locale'
 
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | {
-      ok: false
-      code: ErrorCode | 'NETWORK'
-      requestId?: string | undefined
-      status?: number
-      retryAfterSeconds?: number | undefined
-    }
+  | { ok: false; code: ErrorCode | 'NETWORK'; requestId?: string | undefined; status?: number }
 
 type HealthResult =
   | { ok: true; data: HealthResponse['data'] }
@@ -131,7 +125,6 @@ export async function callApi<N extends RouteName>(options: CallOptions<N>): Pro
         code: failure.data.error.code,
         requestId: failure.data.error.requestId,
         status: response.status,
-        retryAfterSeconds: failure.data.error.details?.retryAfterSeconds,
       }
     }
 

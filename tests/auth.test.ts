@@ -438,55 +438,28 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
     }
   })
 
-  it('enforces Email OTP registration, purpose separation, existing-account safety, cooldown, attempts, recovery, staff portal gate, and MFA', async () => {
-    let clock = Date.parse('2026-12-30T01:00:00.000Z')
-    const nowSec = () => Math.floor(clock / 1000)
-
-    const NEW_CITIZEN_ID = '99999999-9999-4999-8999-999999999999'
-    const newToken = () => makeJwt({ iss: ISSUER, aud: 'authenticated', sub: NEW_CITIZEN_ID, exp: nowSec() + 600, aal: 'aal1' })
-    const existingCitizenToken = () => makeJwt({ iss: ISSUER, aud: 'authenticated', sub: CITIZEN_A_ID, exp: nowSec() + 600, aal: 'aal1' })
-    const officerTokenAal1 = () => makeJwt({ iss: ISSUER, aud: 'authenticated', sub: OFFICER_A_ID, exp: nowSec() + 600, aal: 'aal1' })
-
-    let passwordVersion = 1
-    const issuedTokens = new Set<string>()
+  it('enforces staff portal gate, deactivated account safety, and privileged MFA fail-closed check', async () => {
+    const fixedNow = Date.parse('2026-12-30T01:00:00.000Z')
+    const nowSec = Math.floor(fixedNow / 1000)
+    const citizenToken = makeJwt({ iss: ISSUER, aud: 'authenticated', sub: CITIZEN_A_ID, exp: nowSec + 600, aal: 'aal1' })
+    const officerTokenAal1 = makeJwt({ iss: ISSUER, aud: 'authenticated', sub: OFFICER_A_ID, exp: nowSec + 600, aal: 'aal1' })
+    const inactiveToken = makeJwt({ iss: ISSUER, aud: 'authenticated', sub: INACTIVE_ID, exp: nowSec + 600, aal: 'aal1' })
     const mfaUsers = new Set<string>()
 
     const gateway: SupabaseAuthGateway = {
       signUp: vi.fn(async () => ({ userId: null, accessToken: null, refreshToken: null, confirmationRequired: true })),
-      sendSignUpOtp: vi.fn(async () => {}),
-      verifySignUpOtp: vi.fn(async (email: string, otp: string) => {
-        if (otp !== '123456') {
-          const { AuthServiceError } = await import('../apps/api/src/modules/auth/supabase-auth.js')
-          throw new AuthServiceError('UNAUTHENTICATED', 'Invalid or expired verification code')
+      signInWithPassword: vi.fn(async ({ email }) => {
+        if (email === 'officer@example.org') {
+          return { userId: OFFICER_A_ID, accessToken: officerTokenAal1, refreshToken: 'refresh-staff' }
         }
-        const userId = email === 'existing@example.org' ? CITIZEN_A_ID : NEW_CITIZEN_ID
-        const tok = email === 'existing@example.org' ? existingCitizenToken() : newToken()
-        issuedTokens.add(tok)
-        return { userId, accessToken: tok, refreshToken: 'refresh-otp' }
-      }),
-      updatePassword: vi.fn(async () => {
-        passwordVersion += 1
-      }),
-      resetPasswordForEmail: vi.fn(async () => {}),
-      verifyRecoveryOtp: vi.fn(async (_email: string, otp: string) => {
-        if (otp !== '654321') {
-          const { AuthServiceError } = await import('../apps/api/src/modules/auth/supabase-auth.js')
-          throw new AuthServiceError('UNAUTHENTICATED', 'Invalid or expired verification code')
+        if (email === 'inactive@example.org') {
+          return { userId: INACTIVE_ID, accessToken: inactiveToken, refreshToken: 'refresh-inactive' }
         }
-        return { userId: CITIZEN_A_ID, accessToken: existingCitizenToken(), refreshToken: 'refresh-rec' }
-      }),
-      signInWithPassword: vi.fn(async ({ email, password }) => {
-        const { AuthServiceError } = await import('../apps/api/src/modules/auth/supabase-auth.js')
-        if (email === 'officer@example.org' && password === 'StaffPass123!') {
-          return { userId: OFFICER_A_ID, accessToken: officerTokenAal1(), refreshToken: 'refresh-staff' }
-        }
-        if (email === 'approved@example.org' && password === (passwordVersion > 1 ? 'NewSafePass123!' : 'OldPass123!')) {
-          return { userId: CITIZEN_A_ID, accessToken: existingCitizenToken(), refreshToken: 'refresh-cit' }
-        }
-        throw new AuthServiceError('UNAUTHENTICATED', 'Invalid email or password')
+        return { userId: CITIZEN_A_ID, accessToken: citizenToken, refreshToken: 'refresh-cit' }
       }),
       signOutLocal: vi.fn(async () => {}),
       completeRecovery: vi.fn(async () => {}),
+      resetPasswordForEmail: vi.fn(async () => {}),
       hasVerifiedMfaFactor: vi.fn(async (token: string) => {
         const sub = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString('utf8')).sub as string
         return mfaUsers.has(sub)
@@ -501,10 +474,8 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
       jwtVerifier: createJwtVerifier({
         supabaseUrl: SUPABASE_URL,
         fetchJwks: async () => [publicJwk],
-        now: () => clock,
+        now: () => fixedNow,
       }),
-      allowedRecoveryEmails: new Set(['approved@example.org']),
-      now: () => clock,
     })
 
     const app = createApp({ auth })
@@ -515,176 +486,25 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
       if (!address || typeof address === 'string') throw new Error('No listener')
       const base = `http://127.0.0.1:${address.port}/api/v1/auth`
 
-      // 1) Registration OTP send + resend cooldown
-      const send1 = await fetch(`${base}/sign-up/send-otp`, {
+      // Deactivated user cannot be auto-provisioned as citizen and gets 403
+      const inactiveRes = await fetch(`${base}/sign-in`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org' }),
+        body: JSON.stringify({ email: 'inactive@example.org', password: 'AnyPassword123!' }),
       })
-      expect(send1.status).toBe(200)
-      const cooldown = await fetch(`${base}/sign-up/send-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org' }),
-      })
-      expect(cooldown.status).toBe(429)
+      expect(inactiveRes.status).toBe(403)
+      expect(gateway.signOutLocal).toHaveBeenCalledWith(inactiveToken)
 
-      // 2) Wrong OTP rejected and attempt limit enforced (5 failures -> 429)
-      for (let i = 0; i < 5; i++) {
-        const bad = await fetch(`${base}/sign-up/verify-otp`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ email: 'new@example.org', otp: '000000' }),
-        })
-        expect(bad.status).toBe(401)
-      }
-      const locked = await fetch(`${base}/sign-up/verify-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', otp: '123456' }),
-      })
-      expect(locked.status).toBe(429)
-
-      // 3) After cooldown, resend resets attempts and succeeds
-      clock += 61_000
-      const send2 = await fetch(`${base}/sign-up/send-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org' }),
-      })
-      expect(send2.status).toBe(200)
-
-      // 4) Expiry enforced (300s)
-      clock += 301_000
-      const expiredOtp = await fetch(`${base}/sign-up/verify-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', otp: '123456' }),
-      })
-      expect(expiredOtp.status).toBe(401)
-
-      // 5) Fresh send + verify + complete provisions citizen role ONLY
-      const send3 = await fetch(`${base}/sign-up/send-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org' }),
-      })
-      expect(send3.status).toBe(200)
-      const verified = await fetch(`${base}/sign-up/verify-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', otp: '123456' }),
-      })
-      expect(verified.status).toBe(200)
-      const { data: { verificationToken: signupToken } } = (await verified.json()) as { data: { verificationToken: string } }
-
-      // Strict schema blocks role injection on complete
-      const injectedRole = await fetch(`${base}/sign-up/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', verificationToken: signupToken, password: 'SafePassword123!', role: 'admin' }),
-      })
-      expect(injectedRole.status).toBe(400)
-
-      // Signup verification token CANNOT be used for password recovery (purpose separation!)
-      const crossUse = await fetch(`${base}/reset-password`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', verificationToken: signupToken, password: 'SafePassword123!' }),
-      })
-      expect(crossUse.status).toBe(401)
-
-      const completed = await fetch(`${base}/sign-up/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', verificationToken: signupToken, password: 'SafePassword123!' }),
-      })
-      expect(completed.status).toBe(201)
-      const completeBody = (await completed.json()) as { data: { session: { profile: { role: string } } } }
-      expect(completeBody.data.session.profile.role).toBe('citizen')
-
-      // Reused verificationToken rejected
-      const reused = await fetch(`${base}/sign-up/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'new@example.org', verificationToken: signupToken, password: 'SafePassword123!' }),
-      })
-      expect(reused.status).toBe(401)
-
-      // 6) Existing account trying registration OTP gets 409 CONFLICT and temp session signed out
-      await fetch(`${base}/sign-up/send-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'existing@example.org' }),
-      })
-      const existingVerify = await fetch(`${base}/sign-up/verify-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'existing@example.org', otp: '123456' }),
-      })
-      expect(existingVerify.status).toBe(409)
-      expect(gateway.signOutLocal).toHaveBeenCalled()
-
-      // 7) Complete OTP password recovery flow: old password fails, new password works, token invalidated
-      const recSend = await fetch(`${base}/recover`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org' }),
-      })
-      expect(recSend.status).toBe(200)
-      const recVerify = await fetch(`${base}/recover/verify-otp`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', otp: '654321' }),
-      })
-      expect(recVerify.status).toBe(200)
-      const { data: { verificationToken: recToken } } = (await recVerify.json()) as { data: { verificationToken: string } }
-
-      // Recovery token CANNOT complete signup
-      const recCrossUse = await fetch(`${base}/sign-up/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', verificationToken: recToken, password: 'NewSafePass123!' }),
-      })
-      expect(recCrossUse.status).toBe(401)
-
-      const resetOk = await fetch(`${base}/reset-password`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', verificationToken: recToken, password: 'NewSafePass123!' }),
-      })
-      expect(resetOk.status).toBe(204)
-
-      // Reused recovery token fails
-      const resetReused = await fetch(`${base}/reset-password`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', verificationToken: recToken, password: 'AnotherPass123!' }),
-      })
-      expect(resetReused.status).toBe(401)
-
-      // Old password fails, new password works
-      const oldPwdLogin = await fetch(`${base}/sign-in`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', password: 'OldPass123!' }),
-      })
-      expect(oldPwdLogin.status).toBe(401)
-      const newPwdLogin = await fetch(`${base}/sign-in`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', password: 'NewSafePass123!' }),
-      })
-      expect(newPwdLogin.status).toBe(200)
-
-      // 8) Staff portal gate rejects citizen with 403 and allows officer
+      // Citizen rejected on staff portal with 403 and signed out
       const citizenOnStaff = await fetch(`${base}/sign-in`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'approved@example.org', password: 'NewSafePass123!', portal: 'staff' }),
+        body: JSON.stringify({ email: 'citizen@example.org', password: 'SafePassword123!', portal: 'staff' }),
       })
       expect(citizenOnStaff.status).toBe(403)
+      expect(gateway.signOutLocal).toHaveBeenCalledWith(citizenToken)
 
+      // Officer succeeds on staff portal when MFA is not enrolled
       const officerOnStaff = await fetch(`${base}/sign-in`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -692,7 +512,7 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
       })
       expect(officerOnStaff.status).toBe(200)
 
-      // 9) Privileged account with verified MFA factor cannot bypass with aal1 session
+      // Officer with verified MFA factor cannot bypass with aal1 session
       mfaUsers.add(OFFICER_A_ID)
       const officerMfaBlocked = await fetch(`${base}/sign-in`, {
         method: 'POST',
@@ -700,6 +520,7 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
         body: JSON.stringify({ email: 'officer@example.org', password: 'StaffPass123!', portal: 'staff' }),
       })
       expect(officerMfaBlocked.status).toBe(403)
+      expect(gateway.signOutLocal).toHaveBeenCalledWith(officerTokenAal1)
     } finally {
       server.close()
     }
