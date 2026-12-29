@@ -69,16 +69,18 @@ describe.skipIf(!maintenanceUrl)('T10 real PostgreSQL/pgvector integration', () 
       const g1Id = randomUUID()
       const g2Id = randomUUID()
       const g3Id = randomUUID()
+      // Insert initial duplicate pair first (chronological arrival: g1 Dec 20, g2 Dec 21 -> 24h <= 7d duplicate window).
+      // g3 (Dec 29) is inserted afterwards to match tests/t10.incidents.test.ts; when all three exist upfront,
+      // symmetric +/-90d scanning intentionally proposes both DUPLICATE_CLUSTER (g1+g2) and RECURRING_INCIDENT (g2+g3).
       await pool.query(
         `INSERT INTO public.grievances (
            grievance_id, reference, citizen_id, category_id, department_id,
            broad_location, description, priority, status, submitted_at, updated_at
          )
          VALUES
-           ($1, 'GRV-T10-01', $4, $5, $6, 'Nanded, Market Square', 'Water pipeline leaking near market square', 'HIGH', 'ASSIGNED', '2026-12-20T10:00:00Z', '2026-12-20T10:00:00Z'),
-           ($2, 'GRV-T10-02', $4, $5, $6, 'nanded market square', 'Water pipeline leak flooding market square', 'HIGH', 'ASSIGNED', '2026-12-21T10:00:00Z', '2026-12-21T10:00:00Z'),
-           ($3, 'GRV-T10-03', $4, $5, $6, 'Nanded, Market Square', 'Water pipeline leak returned near market square', 'HIGH', 'ASSIGNED', '2026-12-29T10:00:00Z', '2026-12-29T10:00:00Z')`,
-        [g1Id, g2Id, g3Id, citizenId, cat.category_id, cat.responsible_department_id],
+           ($1, 'GRV-T10-01', $3, $4, $5, 'Nanded, Market Square', 'Water pipeline leaking near market square', 'HIGH', 'ASSIGNED', '2026-12-20T10:00:00Z', '2026-12-20T10:00:00Z'),
+           ($2, 'GRV-T10-02', $3, $4, $5, 'nanded market square', 'Water pipeline leak flooding market square', 'HIGH', 'ASSIGNED', '2026-12-21T10:00:00Z', '2026-12-21T10:00:00Z')`,
+        [g1Id, g2Id, citizenId, cat.category_id, cat.responsible_department_id],
       )
 
       // RLS must be enabled on all T10 tables
@@ -118,6 +120,17 @@ describe.skipIf(!maintenanceUrl)('T10 real PostgreSQL/pgvector integration', () 
       const dupInc = dup.proposedIncidents[0]!
       expect(dupInc.kind).toBe('DUPLICATE_CLUSTER')
       expect(dupInc.members.every(m => m.evidence?.retrievalMode === 'VECTOR')).toBe(true)
+
+      // Later report (8d after g2, 9d after g1 -> outside 7d duplicate window, within 90d recurrence window)
+      await pool.query(
+        `INSERT INTO public.grievances (
+           grievance_id, reference, citizen_id, category_id, department_id,
+           broad_location, description, priority, status, submitted_at, updated_at
+         )
+         VALUES
+           ($1, 'GRV-T10-03', $2, $3, $4, 'Nanded, Market Square', 'Water pipeline leak returned near market square', 'HIGH', 'ASSIGNED', '2026-12-29T10:00:00Z', '2026-12-29T10:00:00Z')`,
+        [g3Id, citizenId, cat.category_id, cat.responsible_department_id],
+      )
 
       const rec = await service.detectCandidatesForGrievance(g3Id)
       expect(rec.proposedIncidents).toHaveLength(1)

@@ -645,6 +645,39 @@ describe('T10 incident service, authorization, preservation & HTTP API', () => {
     expect(audits.some(a => a.actor === 'officer' && a.action === 'incident.member.confirm' && a.outcome === 'SUCCEEDED')).toBe(true)
   })
 
+  it('classifies both duplicate and recurring proposals symmetrically when earlier and later peers exist upfront', async () => {
+    const env = setupEnvironment()
+    const g1 = makeOperationalGrievance({
+      categoryId: 'C001',
+      departmentId: 'D001',
+      broadLocation: 'Nanded, Market Square',
+      description: 'Water pipeline leaking near market square',
+      submittedAt: '2026-12-20T10:00:00.000Z',
+    })
+    const g2 = makeOperationalGrievance({
+      categoryId: 'C001',
+      departmentId: 'D001',
+      broadLocation: 'nanded market square',
+      description: 'Water pipeline leak flooding market square',
+      submittedAt: '2026-12-21T10:00:00.000Z',
+    })
+    const g3 = makeOperationalGrievance({
+      categoryId: 'C001',
+      departmentId: 'D001',
+      broadLocation: 'Nanded, Market Square',
+      description: 'Water pipeline leak returned near market square',
+      submittedAt: '2026-12-29T10:00:00.000Z',
+    })
+    for (const g of [g1, g2, g3]) env.incidentStore.putGrievance(g)
+
+    const proposal = await env.incidents.detectCandidatesForGrievance(g2.grievanceId)
+    expect(proposal.proposedIncidents).toHaveLength(2)
+    const dup = proposal.proposedIncidents.find(i => i.kind === 'DUPLICATE_CLUSTER')
+    const rec = proposal.proposedIncidents.find(i => i.kind === 'RECURRING_INCIDENT')
+    expect(dup?.members.map(m => m.grievanceId).sort()).toEqual([g1.grievanceId, g2.grievanceId].sort())
+    expect(rec?.members.map(m => m.grievanceId).sort()).toEqual([g2.grievanceId, g3.grievanceId].sort())
+  })
+
   it('enforces HTTP auth, role, department isolation, central unassigned review, and zero identity leakage', async () => {
     const env = setupEnvironment()
 
