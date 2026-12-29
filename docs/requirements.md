@@ -1,6 +1,6 @@
 # Product Requirements — Agentic Civic Intelligence & Grievance Redressal
 
-Status: v1.2 implementation baseline for **Nivaran OS**. [Feasibility evidence](feasibility/README.md) informs foundation decisions. Product acceptance remains pending.
+Status: v1.2 implementation baseline for **Nivaran OS**. Feasibility evidence (`docs/feasibility/README.md` on the `integration` branch) informs foundation decisions. Product acceptance remains pending.
 
 ## 1. Mission and scope
 Transform a reactive grievance portal into an inclusive, proactive, policy-governed agentic redressal platform. Demonstrate real backend execution, not a chatbot with simulated responses. Use a district-level synthetic demonstration; never claim actual government integration or verified real-world resolution.

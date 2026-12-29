@@ -3,20 +3,16 @@
 Nivaran OS complete competition product — engineering baseline; product name is finalized as Nivaran OS. Inclusive multilingual grievance intake, policy-governed agentic actions, historical evidence, incident fusion, SLA early warning and officer operations. All supplied records and department actions are synthetic; no real government integration.
 
 ## Status
-Implemented through T06 plus post-T06 hardening (`d790e0d`) and the T02u v1.4 UI refresh (`e7ea781`, covering S01–S05, unified auth, and S24/S25 shared tokens/components) on the `integration` branch. Remaining screens (S06–S23), independent reviews, CI PostgreSQL 17 evidence, live Gemini/Supabase/microphone checks, and fluent Hindi/Marathi review remain pending; see [implementation](docs/implementation.md) for canonical progress and the separate `DEPLOY` gate. The [feasibility reports](docs/feasibility/README.md) cover isolated provider checks. Sachin reports pre-event development and AI tools are permitted. Verify later organizer changes and redistribution permission separately.
+Implemented through T06 plus post-T06 hardening (`d790e0d`) and the T02u v1.4 UI refresh (`e7ea781`, covering S01–S05, unified auth, and S24/S25 shared tokens/components) on the `integration` branch. Remaining screens (S06–S23), independent reviews, CI PostgreSQL 17 evidence, live Gemini/Supabase/microphone checks, and fluent Hindi/Marathi review remain pending; see `docs/implementation.md` and `docs/feasibility/README.md` on the `integration` branch for canonical progress, feasibility notes, and the separate `DEPLOY` gate. Sachin reports pre-event development and AI tools are permitted. Verify later organizer changes and redistribution permission separately.
 
 ## Repository guide
 - [Requirements](docs/requirements.md): official scope, two tiers, acceptance criteria.
 - [Architecture](docs/architecture.md): technical design, data, APIs, AI and safety.
-- [UI/UX](docs/ui-ux.md): screens and interactions.
-- [Implementation](docs/implementation.md): task dependencies, tests and verified progress.
-- [AGENTS.md](AGENTS.md): portable contributor/coding-agent instructions.
-- [Execution playbook](docs/execution-playbook.md): exact agent prompts and branching/merge procedure.
-- [Lead runbook](docs/lead-runbook.md): human action checklist, accounts, checkpoints and time plan.
-- [Quality gates](docs/quality-gates.md): requirement-to-evidence matrix, test and release protocol.
 - [Source audit](docs/source-audit.md): verified headers/checksums, requirement crosswalk, policy correction and gaps.
 
-Preserve Git history and the six original inputs under docs/sources/ and data/source/. The [source manifest](docs/source-audit.md) identifies the supplied pack. Check permission before public redistribution.
+Internal engineering documents (`AGENTS.md`, `docs/implementation.md`, `docs/execution-playbook.md`, `docs/lead-runbook.md`, `docs/quality-gates.md`, `docs/ui-ux.md`, `docs/design-system.md`, `docs/screen-specifications.md`, `docs/user-flows.md`, `docs/design/`, `docs/design-review/`, `docs/feasibility/`, and `docs/sources/`) are retained on the `integration` branch and excluded from `main`.
+
+Preserve Git history and the three imported CSVs under `data/source/` (plus original reference docs in `docs/sources/` on `integration`). The [source manifest](docs/source-audit.md) identifies the supplied pack. Check permission before public redistribution.
 
 ## Run locally
 Use Node.js 24.18.0 and npm 11.16.0 from the repository root. The lockfile covers all three workspaces. No credentials, migrations or seed data are needed for the shell.

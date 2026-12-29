@@ -396,3 +396,29 @@ Open only that directory in that agent. Another agent uses another worktree/bran
 
 ## 9. Event add-on/change prompt (only after organizer provides actual requirement)
 > Read new exact requirement provided by lead, current docs and verified release SHA. Map it to mandatory/optional, related requirement IDs, affected module, route, policy and contract; propose smallest compatible extension with owner, acceptance tests, migration/rollback considerations, risk, dependencies and schedule. Do not change code/contracts before lead approves. Preserve current release and all safety requirements, then implement in assigned isolated branch using existing APIs/services/design and locale patterns. Run targeted and full regression, report evidence. Hide unverified additions; never claim source requirement not provided.
+
+## 10. Release branch procedure (`integration` -> `main`)
+`main` holds only application code, essential documentation (`README.md`, `docs/architecture.md`, `docs/requirements.md`, `docs/source-audit.md`), datasets (`data/source/`), tests, migrations, tooling, and deployment configuration (`vercel.json`). Internal documents, lead runbook, agent prompts, design references, feasibility logs, and raw organizer archives (`docs/sources/`) stay on `integration` and are listed in `.github/main-excluded-paths.txt`.
+
+### Automated enforcement
+- `.github/workflows/ci.yml` runs the `release-policy` job on every PR targeting `main` and every push to `main` (skipped on `integration`).
+- `scripts/release/check-policy.mjs` fails if any path listed in `.github/main-excluded-paths.txt` is tracked, if `vercel.json` is missing or invalid, or if any kept doc contains a broken local relative markdown link.
+- Keep GitHub branch protection enabled on `main` requiring `release-policy` and `verify` status checks, pull requests, and no force-pushes.
+
+### Preparing a release
+Never merge `integration` directly into `main`, and never merge `main` back into `integration` (that would delete internal docs from `integration`). Cherry-pick any `main`-only config or hotfix commits back to `integration`.
+
+```sh
+git fetch origin
+git switch integration
+git pull --ff-only origin integration
+git switch -c release/<version>
+node scripts/release/prepare-release.mjs --dry-run
+node scripts/release/prepare-release.mjs
+git diff --cached --stat
+git commit -m "chore(release): prepare <version> release"
+npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e
+git push -u origin release/<version>
+```
+
+Open a PR from `release/<version>` into `main`. Merge only after `release-policy` and `verify` pass; Vercel and Render automatically deploy from `main`. Because every `release/<version>` branch descends from `integration` and removes the same excluded paths, future release merges advance the shared merge base cleanly without force pushes or reintroducing excluded files.

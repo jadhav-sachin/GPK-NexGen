@@ -1,6 +1,6 @@
 # Architecture — v1.2 implementation baseline
 
-Canonical scope: [requirements.md](requirements.md). All R/E/N IDs refer to that document. No Tier 3. Product name: **Nivaran OS**. See [feasibility evidence](feasibility/README.md) for the provider baseline. T02 owns application dependency pins and contracts.
+Canonical scope: [requirements.md](requirements.md). All R/E/N IDs refer to that document. No Tier 3. Product name: **Nivaran OS**. See `docs/feasibility/README.md` (on the `integration` branch) for the provider baseline. T02 owns application dependency pins and contracts.
 
 ## Stack and boundaries
 Node.js 24 LTS, npm workspaces, TypeScript strict, React/Vite, React Router, TanStack Query, Tailwind/shadcn, react-i18next/i18next with static locale dictionaries, Motion (only useful transitions), Recharts, Leaflet/OSM; Express API; Supabase PostgreSQL/Auth and pgvector; Google Gen AI SDK (Gemini generation and embeddings); Zod; Langfuse; Vitest/Playwright. Pin tested versions in lockfile. Use one web app and one modular API, not microservices. Deploy static web (Vercel candidate) and long-running Node API/worker (Render paid persistent service candidate; DEPLOY requires lead approval before hosting or expense); prefer same-origin proxy, otherwise explicit CORS allowlist. No extra queue infrastructure initially. The T02 lockfile includes the libraries used by the foundation. Other UI libraries remain candidates for their assigned tasks.
@@ -170,7 +170,7 @@ Record any new accepted decision with date, owner, alternatives, evidence, affec
 
 ### T01 provider choices for foundation · 2026-12-27
 
-Owner S with M2/M3/M4. [Probe reports](feasibility/README.md) record tested versions and failure history. Node v24.18.0, npm 11.16.0 and disposable pg 8.23.1 were observed. T01 used HTTP for Google, Langfuse and Supabase Auth. See the T02 pins above for application SDKs.
+Owner S with M2/M3/M4. Probe reports (`docs/feasibility/README.md` on the `integration` branch) record tested versions and failure history. Node v24.18.0, npm 11.16.0 and disposable pg 8.23.1 were observed. T01 used HTTP for Google, Langfuse and Supabase Auth. See the T02 pins above for application SDKs.
 
 | Capability | Selected approach and limits |
 |---|---|
