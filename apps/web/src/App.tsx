@@ -9,6 +9,7 @@ import { PublicLanding } from './features/PublicLanding'
 import {
   ForgotPasswordPage,
   ResetPasswordPage,
+  StaffSignInPage,
   UnifiedAuthPage,
 } from './features/AuthPages'
 import { CitizenCasesView } from './features/CitizenHome'
@@ -71,7 +72,11 @@ function Shell() {
   const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute
   const isPublicLanding = path === '/'
   const isAuthRoute =
-    path === '/sign-in' || path === '/sign-up' || path === '/forgot-password' || path === '/reset-password'
+    path === '/sign-in' ||
+    path === '/sign-up' ||
+    path === '/staff/sign-in' ||
+    path === '/forgot-password' ||
+    path === '/reset-password'
 
   useEffect(() => {
     if (!ready) return
@@ -90,6 +95,7 @@ function Shell() {
     if (isPublicLanding) return <PublicLanding navigate={navigate} />
     if (path === '/sign-in') return <UnifiedAuthPage mode="signIn" navigate={navigate} />
     if (path === '/sign-up') return <UnifiedAuthPage mode="signUp" navigate={navigate} />
+    if (path === '/staff/sign-in') return <StaffSignInPage navigate={navigate} />
     if (path === '/forgot-password') return <ForgotPasswordPage navigate={navigate} />
     if (path === '/reset-password') return <ResetPasswordPage navigate={navigate} />
 
@@ -184,7 +190,7 @@ function Shell() {
         </div>
       </header>
 
-      <main className="wrap">{renderMain()}</main>
+      <main className={isAuthRoute ? 'wrap main-auth' : 'wrap'}>{renderMain()}</main>
 
       {!isAuthRoute && (
         <footer className="wrap site-footer">
