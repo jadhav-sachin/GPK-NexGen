@@ -10,7 +10,9 @@ import { createIntakeRouter, type IntakeService } from './modules/intake/index.j
 import { createNotificationsRouter } from './modules/notifications/index.js'
 import { createPolicyRouter, type PolicyRepository } from './modules/policy/index.js'
 import { createReviewsRouter } from './modules/reviews/index.js'
+import { createRunsRouter } from './modules/runs/index.js'
 import { createSlaRouter, type SlaService } from './modules/sla/index.js'
+import type { RunStore } from './ai/workflow/index.js'
 
 type Options = {
   database?: { check(): Promise<void> } | undefined
@@ -23,6 +25,7 @@ type Options = {
     history?: HistoryService | undefined
     incidents?: IncidentService | undefined
     sla?: SlaService | undefined
+    runs?: RunStore | undefined
   } | undefined
 }
 
@@ -80,6 +83,9 @@ export function createApp({ database, tracing, auth, domain }: Options = {}) {
       }
       if (domain.sla) {
         app.use(createSlaRouter(auth, domain.sla))
+      }
+      if (domain.runs) {
+        app.use(createRunsRouter(auth, domain.runs, domain.grievances))
       }
       if (domain.intake) {
         app.use(createIntakeRouter(auth, domain.intake))

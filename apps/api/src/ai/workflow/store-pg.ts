@@ -175,6 +175,7 @@ export function createPgRunTx(client: PoolClient): RunTx {
       }
       if (patch.state !== undefined) add('state', patch.state)
       if (patch.checkpoint !== undefined) add('checkpoint', JSON.stringify(patch.checkpoint), '::jsonb')
+      if (patch.traceId !== undefined) add('trace_id', patch.traceId)
       if (patch.policyVersion !== undefined) add('policy_version', patch.policyVersion)
       if (patch.leaseOwner !== undefined) add('lease_owner', patch.leaseOwner)
       if (patch.leaseExpiresAt !== undefined) add('lease_expires_at', patch.leaseExpiresAt)
@@ -197,6 +198,7 @@ export function createPgRunTx(client: PoolClient): RunTx {
       }
       if (patch.state !== undefined) add('state', patch.state)
       if (patch.checkpoint !== undefined) add('checkpoint', JSON.stringify(patch.checkpoint), '::jsonb')
+      if (patch.traceId !== undefined) add('trace_id', patch.traceId)
       if (patch.policyVersion !== undefined) add('policy_version', patch.policyVersion)
       if (patch.leaseOwner !== undefined) add('lease_owner', patch.leaseOwner)
       if (patch.leaseExpiresAt !== undefined) add('lease_expires_at', patch.leaseExpiresAt)
@@ -398,6 +400,33 @@ export function createPgRunStore(pool: Pool): RunStore {
         [runId],
       )
       return res.rows[0] ? mapRun(res.rows[0]) : null
+    },
+
+    async listRuns({ cursor, limit }) {
+      const params: unknown[] = []
+      let whereSql = ''
+      if (cursor) {
+        params.push(cursor.at, cursor.id)
+        whereSql = 'WHERE (started_at, run_id) < ($1::timestamptz, $2::uuid)'
+      }
+      params.push(limit + 1)
+      const res = await pool.query<RunRow>(
+        `SELECT * FROM public.agent_runs
+         ${whereSql}
+         ORDER BY started_at DESC, run_id DESC
+         LIMIT $${params.length}`,
+        params,
+      )
+      const hasMore = res.rows.length > limit
+      const slice = hasMore ? res.rows.slice(0, limit) : res.rows
+      const items = slice.map(mapRun)
+      const last = items[items.length - 1]
+      return {
+        items,
+        nextCursor: hasMore && last
+          ? Buffer.from(JSON.stringify({ at: last.startedAt, id: last.runId }), 'utf8').toString('base64url')
+          : null,
+      }
     },
 
     async listRunEvents(runId) {
