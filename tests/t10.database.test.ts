@@ -60,9 +60,9 @@ describe.skipIf(!maintenanceUrl)('T10 real PostgreSQL/pgvector integration', () 
       const citizenId = randomUUID()
       const officerId = randomUUID()
       await pool.query(
-        `INSERT INTO public.profiles (user_id, role, department_id, active, preferred_language)
-         VALUES ($1, 'citizen', NULL, true, 'en'),
-                ($2, 'officer', $3, true, 'en')`,
+        `INSERT INTO public.profiles (user_id, role, department_id, active, preferred_language, provisioned_by)
+         VALUES ($1, 'citizen', NULL, true, 'en', 'citizen_signup'),
+                ($2, 'officer', $3, true, 'en', 'approved_seed')`,
         [citizenId, officerId, cat.responsible_department_id],
       )
 

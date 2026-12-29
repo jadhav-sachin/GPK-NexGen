@@ -5,6 +5,7 @@ import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
 import { importPack } from '../apps/api/src/modules/data/import.js'
 import {
+  buildHistoricalDocumentText,
   createHistoryService,
   createPgHistoryStore,
   indexHistoricalEmbeddings,
@@ -74,23 +75,34 @@ describe.skipIf(!maintenanceUrl)('T07 real PostgreSQL/pgvector integration', () 
         ),
       ).rejects.toThrow()
 
-      // Embed first 3 rows deterministically at 768 dims and verify repeat skip + cosine retrieval
+      // Embed deterministically at 768 dims: unique unit vector for sampleId, orthogonal vector for all others.
+      const firstDocText = buildHistoricalDocumentText(records[0]!)
+      let embedCalls = 0
       const provider: EmbeddingProvider = {
         model: 'gemini-embedding-001',
         dimensions: 768,
         async embedTexts(texts) {
-          return texts.map((_, idx) => {
+          embedCalls += texts.length
+          return texts.map(text => {
             const v = new Array<number>(768).fill(0)
-            v[idx % 3] = 1
+            v[text === firstDocText || text === 'match first doc' ? 0 : 1] = 1
             return v
           })
         },
       }
+      // Incremental limit skips already-indexed rows and processes the next unindexed batch.
       const first = await indexHistoricalEmbeddings({ store, provider, options: { limit: 3, batchSize: 2 } })
-      expect(first.indexed).toBe(3)
-      const repeat = await indexHistoricalEmbeddings({ store, provider, options: { limit: 3, batchSize: 2 } })
-      expect(repeat.candidates).toBe(0)
-      expect(repeat.skippedUnchanged).toBe(3)
+      expect(first).toMatchObject({ totalRecords: 800, candidates: 3, skippedUnchanged: 0, indexed: 3, failed: 0 })
+      const secondBatch = await indexHistoricalEmbeddings({ store, provider, options: { limit: 3, batchSize: 2 } })
+      expect(secondBatch).toMatchObject({ totalRecords: 800, candidates: 3, skippedUnchanged: 3, indexed: 3, failed: 0 })
+
+      // Finish the remaining corpus, then verify a repeat run skips all 800 unchanged rows with zero provider calls.
+      const remaining = await indexHistoricalEmbeddings({ store, provider, options: { batchSize: 100 } })
+      expect(remaining).toMatchObject({ totalRecords: 800, candidates: 794, skippedUnchanged: 6, indexed: 794, failed: 0 })
+      embedCalls = 0
+      const repeat = await indexHistoricalEmbeddings({ store, provider, options: { batchSize: 100 } })
+      expect(repeat).toMatchObject({ totalRecords: 800, candidates: 0, skippedUnchanged: 800, indexed: 0, failed: 0 })
+      expect(embedCalls).toBe(0)
 
       const service = createHistoryService({ store, embedder: provider, minSimilarity: 0.5 })
       const hit = await service.search({ query: 'match first doc', limit: 3 })
@@ -105,5 +117,5 @@ describe.skipIf(!maintenanceUrl)('T07 real PostgreSQL/pgvector integration', () 
       )
       expect(rls.rows[0]?.rowsecurity).toBe(true)
     })
-  })
+  }, 60000)
 })
