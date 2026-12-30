@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "Frontend/dist",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://nivaran-os-api.onrender.com/api/:path*"
+    },
+    {
+      "source": "/((?!api/|api$|assets/|assets$|.*\\.[^/]+$).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

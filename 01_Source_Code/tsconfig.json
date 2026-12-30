@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "Other_Files/contracts"
+    },
+    {
+      "path": "Backend"
+    },
+    {
+      "path": "Frontend"
+    }
+  ]
+}

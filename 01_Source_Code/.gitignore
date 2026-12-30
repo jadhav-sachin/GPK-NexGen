@@ -1,0 +1,47 @@
+AUDIT.md 
+START-HERE.md
+previous-to-v1.3.diff
+
+# Private configuration and local credentials
+.env
+.env.*
+.env-*
+.env~
+*.env
+!.env.example
+.local/
+docs/design/references/
+*.pem
+*.crt
+*.key
+*.p12
+*.pfx
+
+# npm workspaces, Vite and TypeScript
+node_modules/
+dist/
+.vite/
+.vite-temp/
+*.tsbuildinfo
+.eslintcache
+*.log
+npm-debug.log*
+
+# Vitest and Playwright output and saved sessions
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.auth/
+playwright/.cache/
+
+# Local provider state (keep migrations and configuration in Git)
+supabase/.temp/
+supabase/.branches/
+.vercel/
+
+# Local editor and OS files
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
