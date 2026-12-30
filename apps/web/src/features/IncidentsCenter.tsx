@@ -256,6 +256,53 @@ export function IncidentsCenterView({
                   <span className="tabular">v{inc.version}</span>
                 </div>
 
+                {inc.collectiveFeedback && (() => {
+                  const cf = inc.collectiveFeedback
+                  const totalResp = Math.max(1, cf.respondingCitizens)
+                  const resolvedPct = (cf.completelyResolvedCount / totalResp) * 100
+                  const partialPct = (cf.partiallyResolvedCount / totalResp) * 100
+                  const unresolvedPct = (cf.unresolvedCount / totalResp) * 100
+                  const levelTone =
+                    cf.reviewLevel === 'SENIOR_INTERVENTION'
+                      ? 'danger'
+                      : cf.reviewLevel === 'HIGH_PRIORITY_REVIEW' || cf.reviewLevel === 'INCIDENT_REASSESSMENT'
+                        ? 'warn'
+                        : cf.serviceQualityAlert
+                          ? 'warn'
+                          : 'info'
+                  return (
+                    <section className="cf-panel" aria-label={t('cfTitle')}>
+                      <div className="cf-head">
+                        <strong>{t('cfTitle')}</strong>
+                        <div className="cf-badges">
+                          <StatusLabel
+                            label={t(`cfLevel_${cf.reviewLevel}` as LocaleKey)}
+                            tone={levelTone}
+                          />
+                          {cf.serviceQualityAlert && (
+                            <StatusLabel label={t('cfServiceQualityAlert')} tone="warn" />
+                          )}
+                        </div>
+                      </div>
+                      <div className="cf-bar" aria-hidden="true">
+                        <span className="cf-bar-ok" style={{ width: `${resolvedPct}%` }} />
+                        <span className="cf-bar-partial" style={{ width: `${partialPct}%` }} />
+                        <span className="cf-bar-fail" style={{ width: `${unresolvedPct}%` }} />
+                      </div>
+                      <dl className="cf-stats">
+                        <div><dt>{t('cfRespondents')}</dt><dd className="tabular">{cf.respondingCitizens}/{cf.eligibleCitizens}</dd></div>
+                        <div><dt>{t('cfResolved')}</dt><dd className="tabular">{cf.completelyResolvedCount}</dd></div>
+                        <div><dt>{t('cfPartial')}</dt><dd className="tabular">{cf.partiallyResolvedCount}</dd></div>
+                        <div><dt>{t('cfUnresolved')}</dt><dd className="tabular">{cf.unresolvedCount}</dd></div>
+                        <div><dt>{t('cfFailureRate')}</dt><dd className="tabular">{cf.failureRatePct}%</dd></div>
+                        <div><dt>{t('cfAvgRating')}</dt><dd className="tabular">{cf.averageRating !== null ? `${cf.averageRating}/5` : t('notAvailableShort')}</dd></div>
+                      </dl>
+                      <p className="cf-summary">{cf.summary}</p>
+                      <p className="cf-action"><strong>{t('cfRecommendedAction')}:</strong> {cf.recommendedAction}</p>
+                    </section>
+                  )
+                })()}
+
                 <h2 className="ops-subhead">
                   {t('incidentMembersLabel', { count: inc.members.length })}
                 </h2>

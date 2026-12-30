@@ -30,6 +30,11 @@ import {
   type PolicyRepository,
   type ReviewReason,
 } from '../policy/index.js'
+import {
+  MAX_REFERENCE_ATTEMPTS,
+  generateGrievanceReference,
+  isReferenceUniqueViolation,
+} from './reference.js'
 import { isLegalTransition } from './transitions.js'
 import type {
   AuditEventDto,
@@ -189,16 +194,13 @@ function notificationKeyForStatus(status: GrievanceStatus): NotificationKey | nu
   }
 }
 
-function makeReference(): string {
-  const short = randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()
-  return `GRV-${short}`
-}
-
 export function createGrievanceService(deps: {
   store: GrievanceStore
   policies: PolicyRepository
   dispatchAdapter: SimulatedDispatchAdapter
   now?: () => Date
+  districtTimeZone?: string
+  referenceSuffixGenerator?: () => string
   hasOpenRequiredTasks?: (grievanceId: string) => Promise<boolean>
   onDisputeReopened?: (input: {
     grievanceId: string
@@ -209,6 +211,8 @@ export function createGrievanceService(deps: {
 }) {
   const { store, policies, dispatchAdapter } = deps
   const now = deps.now ?? (() => new Date())
+  const districtTimeZone = deps.districtTimeZone
+  const referenceSuffixGenerator = deps.referenceSuffixGenerator
 
   async function recordAudit(
     tx: GrievanceTx,
@@ -377,26 +381,52 @@ export function createGrievanceService(deps: {
     const submittedAt = now().toISOString()
     const snapshot = policy ? toPolicySnapshot(policy) : null
     const dueAt = policy ? computeDueAt(submittedAt, policy.slaDays) : null
-    const created = await tx.insertGrievance({
-      grievanceId: randomUUID(),
-      reference: makeReference(),
-      citizenId,
-      categoryId: policy ? policy.categoryId : null,
-      departmentId: policy && department ? department.departmentId : null,
-      assignee: policy ? policy.defaultAssignee : null,
-      broadLocation: input.broadLocation ?? null,
-      description: input.description,
-      summary: input.summary ?? null,
-      priority: input.priority ?? policy?.defaultPriority ?? 'MEDIUM',
-      policyVersion: policy ? policy.policyVersion : null,
-      policySnapshot: snapshot,
-      sensitive: policy ? policy.sensitive : false,
-      identityHiding: policy ? policy.identityHiding : false,
-      status: 'SUBMITTED',
-      dueAt,
-      submittedAt,
-      identity: input.identity,
-    })
+    const sensitive = policy ? policy.sensitive : false
+    const identityHiding = policy ? policy.identityHiding : false
+    const resolvedDepartmentId = policy && department ? department.departmentId : null
+    const grievanceId = randomUUID()
+    let created: StoredGrievance | undefined
+    for (let attempt = 0; attempt < MAX_REFERENCE_ATTEMPTS; attempt++) {
+      const reference = generateGrievanceReference({
+        departmentId: resolvedDepartmentId,
+        sensitive,
+        identityHiding,
+        submittedAt,
+        timeZone: districtTimeZone,
+        suffixGenerator: referenceSuffixGenerator,
+      })
+      try {
+        created = await tx.insertGrievance({
+          grievanceId,
+          reference,
+          citizenId,
+          categoryId: policy ? policy.categoryId : null,
+          departmentId: resolvedDepartmentId,
+          assignee: policy ? policy.defaultAssignee : null,
+          broadLocation: input.broadLocation ?? null,
+          description: input.description,
+          summary: input.summary ?? null,
+          priority: input.priority ?? policy?.defaultPriority ?? 'MEDIUM',
+          policyVersion: policy ? policy.policyVersion : null,
+          policySnapshot: snapshot,
+          sensitive,
+          identityHiding,
+          status: 'SUBMITTED',
+          dueAt,
+          submittedAt,
+          identity: input.identity,
+        })
+        break
+      } catch (error) {
+        if (isReferenceUniqueViolation(error) && attempt < MAX_REFERENCE_ATTEMPTS - 1) {
+          continue
+        }
+        throw error
+      }
+    }
+    if (!created) {
+      throw new DomainError('CONFLICT', 'Unable to allocate unique grievance reference')
+    }
 
     await emitTransitionEffects(tx, caller, {
       grievance: created,
@@ -482,11 +512,18 @@ export function createGrievanceService(deps: {
               : null
         const dueAt = existing.dueAt ?? (policy ? computeDueAt(existing.submittedAt, policy.slaDays) : null)
 
+        const preservedSummary =
+          existing.summary && !isInternalPolicySummary(existing.summary)
+            ? existing.summary
+            : input.summary && !isInternalPolicySummary(input.summary)
+              ? input.summary
+              : deriveSummaryFromDescription(existing.description)
+
         const updated = await tx.updateGrievanceVersioned(existing.grievanceId, existing.version, {
           categoryId: policy ? policy.categoryId : null,
           departmentId: nextDeptId,
           assignee: policy ? policy.defaultAssignee : null,
-          summary: input.summary,
+          summary: preservedSummary,
           sentiment: input.sentiment ?? null,
           confidence: input.confidence,
           priority: input.priority ?? policy?.defaultPriority ?? existing.priority,
@@ -1216,12 +1253,49 @@ export function createGrievanceService(deps: {
       input: {
         resolutionVersion: number
         decision: FeedbackDecision
+        outcome?: 'COMPLETELY_RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED' | undefined
+        rating?: number | null | undefined
+        dissatisfactionReason?:
+          | 'PROBLEM_STILL_EXISTS'
+          | 'WORK_INCOMPLETE'
+          | 'RECURRED'
+          | 'WRONG_LOCATION'
+          | 'INCORRECT_INFO'
+          | 'EVIDENCE_MISMATCH'
+          | 'OTHER'
+          | null
+          | undefined
+        dissatisfactionNote?: string | null | undefined
         comment?: string | undefined
         idempotencyKey: string
       },
     ): Promise<GrievanceDto> {
       if (caller.kind !== 'human' || caller.principal.profile.role !== 'citizen') {
         throw new DomainError('FORBIDDEN', 'Only the grievance owner may submit resolution feedback')
+      }
+      // Enforce Phase 02 structured outcome + dissatisfaction rules when outcome is supplied.
+      if (input.outcome) {
+        if (input.outcome === 'COMPLETELY_RESOLVED' && input.decision !== 'CONFIRM') {
+          throw new DomainError('VALIDATION', 'COMPLETELY_RESOLVED outcome must confirm resolution')
+        }
+        if (
+          (input.outcome === 'PARTIALLY_RESOLVED' || input.outcome === 'NOT_RESOLVED') &&
+          input.decision !== 'DISPUTE'
+        ) {
+          throw new DomainError('VALIDATION', 'Partial or unresolved outcome must initiate a dispute')
+        }
+        if (
+          (input.outcome === 'PARTIALLY_RESOLVED' || input.outcome === 'NOT_RESOLVED') &&
+          !input.dissatisfactionReason
+        ) {
+          throw new DomainError('VALIDATION', 'Dissatisfaction reason is required for partial or unresolved feedback')
+        }
+        if (
+          input.dissatisfactionReason === 'OTHER' &&
+          !(input.dissatisfactionNote?.trim() || input.comment?.trim())
+        ) {
+          throw new DomainError('VALIDATION', 'A brief explanation is required when selecting Other')
+        }
       }
       const citizenId = caller.principal.profile.userId
       let disputeReopened = false
@@ -1277,6 +1351,10 @@ export function createGrievanceService(deps: {
           citizenId,
           resolutionVersion: input.resolutionVersion,
           decision: input.decision,
+          outcome: input.outcome ?? null,
+          rating: input.rating ?? null,
+          dissatisfactionReason: input.dissatisfactionReason ?? null,
+          dissatisfactionNote: input.dissatisfactionNote?.trim() || null,
           comment: input.comment ?? null,
           idempotencyKey: input.idempotencyKey,
           at,
@@ -1318,10 +1396,13 @@ export function createGrievanceService(deps: {
             at,
           })
         } else {
-          if (existing.reopenedAt !== null) {
+          // Legacy X07 callers without a structured Phase 02 outcome preserve the single-reopen contract.
+          // Structured Phase 02 feedback outcomes (PARTIALLY_RESOLVED / NOT_RESOLVED) allow controlled
+          // per-resolution-version reopening with no arbitrary lifetime cap (duplicate disputes for the
+          // same resolutionVersion remain blocked by hasFeedbackDecision above).
+          if (!input.outcome && existing.reopenedAt !== null) {
             throw new DomainError('CONFLICT', 'Dispute can reopen a grievance at most once')
           }
-          // DISPUTE from RESOLVED or CLOSED atomically reopens while preserving original dueAt & prior resolutions.
           const reopened = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
             status: 'REOPENED',
             reopenedAt: at,
@@ -1331,11 +1412,21 @@ export function createGrievanceService(deps: {
           finalGrievance = reopened
           disputeReopened = true
 
+          const disputeReasonText =
+            input.dissatisfactionReason
+              ? [
+                  input.dissatisfactionReason,
+                  input.dissatisfactionNote?.trim() || input.comment?.trim() || '',
+                ]
+                  .filter(Boolean)
+                  .join(': ')
+              : (input.comment ?? 'Citizen disputed resolution')
+
           await emitTransitionEffects(tx, caller, {
             grievance: reopened,
             previousStatus: existing.status,
             nextStatus: 'REOPENED',
-            reason: input.comment ?? 'Citizen disputed resolution',
+            reason: disputeReasonText,
             resolutionVersion: input.resolutionVersion,
             at,
           })
@@ -1371,9 +1462,17 @@ export function createGrievanceService(deps: {
       })
 
       if (disputeReopened && deps.onDisputeReopened) {
+        const escalationReason = input.dissatisfactionReason
+          ? [
+              input.dissatisfactionReason,
+              input.dissatisfactionNote?.trim() || input.comment?.trim() || '',
+            ]
+              .filter(Boolean)
+              .join(': ')
+          : (input.comment ?? 'Citizen disputed resolution')
         await deps.onDisputeReopened({
           grievanceId,
-          reason: input.comment ?? 'Citizen disputed resolution',
+          reason: escalationReason,
           requestId: caller.requestId,
           actorId: citizenId,
         })
@@ -1621,6 +1720,10 @@ export function createGrievanceService(deps: {
                 feedbackId: f.feedbackId,
                 resolutionVersion: f.resolutionVersion,
                 decision: f.decision,
+                ...(f.outcome !== undefined ? { outcome: f.outcome } : {}),
+                ...(f.rating !== undefined ? { rating: f.rating } : {}),
+                ...(f.dissatisfactionReason !== undefined ? { dissatisfactionReason: f.dissatisfactionReason } : {}),
+                ...(f.dissatisfactionNote !== undefined ? { dissatisfactionNote: f.dissatisfactionNote } : {}),
                 comment: f.comment,
                 createdAt: f.createdAt,
               })),

@@ -174,7 +174,7 @@ test.describe('Admin /admin/policy visual, locale (EN/HI/MR), and accessibility 
     // Desktop viewport
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/admin/policy')
-    await expect(page.getByRole('heading', { name: 'Live policy & security controls' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Policies & security controls' })).toBeVisible()
     await expect(page.getByText('V1').first()).toBeVisible()
 
     // Activate V2 & evaluate C001
@@ -185,7 +185,7 @@ test.describe('Admin /admin/policy visual, locale (EN/HI/MR), and accessibility 
 
     // Switch to Hindi & Marathi via locale menu
     await page.locator('select').first().selectOption('hi')
-    await expect(page.getByRole('heading', { name: 'लाइव नीति एवं सुरक्षा नियंत्रण' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'नीतियाँ एवं सुरक्षा नियंत्रण' })).toBeVisible()
     await page.locator('select').first().selectOption('mr')
     await expect(page.getByRole('heading', { name: 'थेट धोरण आणि सुरक्षा नियंत्रणे' })).toBeVisible()
     await page.locator('select').first().selectOption('en')
@@ -196,7 +196,7 @@ test.describe('Admin /admin/policy visual, locale (EN/HI/MR), and accessibility 
 
     // Mobile viewport check (no horizontal overflow)
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.getByRole('heading', { name: 'Live policy & security controls' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Policies & security controls' })).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
     expect(overflow).toBe(false)
   })

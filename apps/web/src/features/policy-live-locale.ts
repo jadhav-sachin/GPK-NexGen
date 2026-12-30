@@ -1,8 +1,8 @@
 export type PolicyLiveLocaleKey = keyof typeof en
 
 const en = {
-  navLabel: 'Live Policy',
-  title: 'Live policy & security controls',
+  navLabel: 'Policies',
+  title: 'Policies & security controls',
   subtitle: 'Validate, preview, and activate policy snapshots live without restarting. Review sanitized denied-action and prompt-injection logs.',
   deptBadge: 'District Policy Admin',
   activeHeading: 'Active policy snapshot',
@@ -66,8 +66,8 @@ const en = {
 }
 
 const hi: Record<PolicyLiveLocaleKey, string> = {
-  navLabel: 'लाइव नीति',
-  title: 'लाइव नीति एवं सुरक्षा नियंत्रण',
+  navLabel: 'नीतियाँ',
+  title: 'नीतियाँ एवं सुरक्षा नियंत्रण',
   subtitle: 'रीस्टार्ट किए बिना नीति स्नैपशॉट सत्यापित, पूर्वावलोकन और सक्रिय करें। सुरक्षित अस्वीकृत-कार्रवाई और प्रॉम्प्ट-इंजेक्शन लॉग देखें।',
   deptBadge: 'जिला नीति व्यवस्थापक',
   activeHeading: 'सक्रिय नीति स्नैपशॉट',

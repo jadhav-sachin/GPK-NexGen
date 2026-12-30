@@ -224,14 +224,14 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/admin')
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Operations overview' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'District Overview' })).toBeVisible()
     await expect(page.getByText('300', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('14', { exact: true })).toBeVisible()
-    await expect(page.locator('.staff-workload-list').getByText('Public Works')).toBeVisible()
+    await expect(page.locator('.staff-panel .data-table').getByText('Public Works')).toBeVisible()
 
     // Open mobile StaffShell menu and verify all 7 admin routes are reachable
     await page.getByRole('button', { name: 'Open navigation menu' }).click()
     await expect(page.getByRole('link', { name: 'Intelligence' }).first()).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Live Policy' }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Policies' }).first()).toBeVisible()
   })
 })

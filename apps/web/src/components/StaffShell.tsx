@@ -6,6 +6,7 @@ import {
   BellRing,
   Building2,
   ClipboardCheck,
+  FileClock,
   GitMerge,
   LayoutDashboard,
   ListChecks,
@@ -15,7 +16,6 @@ import {
   PanelLeftOpen,
   ShieldCheck,
   User,
-  Users,
   X,
 } from 'lucide-react'
 import { BrandMark } from './BrandMark'
@@ -27,7 +27,7 @@ import { getPolicyLiveStrings } from '../features/policy-live-locale'
 import { getStaffPortalStrings } from '../features/staff-portal-locale'
 import '../features/staff-portal.css'
 
-export type StaffSection = 'overview' | 'queue' | 'departments' | 'employees' | 'reviews' | 'incidents' | 'alerts' | 'intelligence' | 'policy'
+export type StaffSection = 'overview' | 'queue' | 'departments' | 'employees' | 'reviews' | 'incidents' | 'alerts' | 'intelligence' | 'activity' | 'policy'
 
 type NavLinkItem = {
   id: StaffSection
@@ -145,9 +145,9 @@ export function StaffShell({
     role === 'admin'
       ? [
           {
-            label: staffStrings.navGroupCommand,
+            label: 'Overview',
             items: [
-              { id: 'overview', to: '/admin', label: t('adminOverviewNav'), icon: LayoutDashboard },
+              { id: 'overview', to: '/admin', label: 'Dashboard', icon: LayoutDashboard },
             ],
           },
           {
@@ -163,14 +163,14 @@ export function StaffShell({
             label: staffStrings.navGroupOrg,
             items: [
               { id: 'departments', to: '/admin/departments', label: staffStrings.departmentsTitle, icon: Building2 },
-              { id: 'employees', to: '/admin/employees', label: staffStrings.employeesTitle, icon: Users },
             ],
           },
           {
             label: staffStrings.navGroupGovernance,
             items: [
+              { id: 'intelligence', to: '/intelligence', label: 'Intelligence', icon: Activity },
               { id: 'policy', to: '/admin/policy', label: policyStrings.navLabel, icon: ShieldCheck },
-              { id: 'intelligence', to: '/intelligence', label: t('staffIntelligenceNav'), icon: Activity },
+              { id: 'activity', to: '/admin/activity', label: 'Activity Logs', icon: FileClock },
             ],
           },
         ]
@@ -250,10 +250,12 @@ export function StaffShell({
         {renderNav()}
 
         <div className="staff-rail-footer">
-          <AppLink to="/account" navigate={navigate} className="staff-nav-item">
-            <User size={18} aria-hidden />
-            <span>{staffStrings.accountLink}</span>
-          </AppLink>
+          {role !== 'admin' && (
+            <AppLink to="/account" navigate={navigate} className="staff-nav-item">
+              <User size={18} aria-hidden />
+              <span>{staffStrings.accountLink}</span>
+            </AppLink>
+          )}
           <button
             type="button"
             className="staff-signout-btn"
