@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
+import type { PolicyVersionSummary, SecurityEventRecord } from '@nivaran/contracts'
 
 const ADMIN_ID = '11111111-1111-4111-8111-111111111111'
 const futureExpiresAt = () => new Date(Date.now() + 3_600_000).toISOString()
@@ -15,7 +16,7 @@ const adminSession = {
   },
 }
 
-const initialVersions = [
+const initialVersions: PolicyVersionSummary[] = [
   {
     versionLabel: 'V1',
     versionHash: 'a'.repeat(64),
@@ -33,8 +34,8 @@ const initialVersions = [
 
 test.describe('Admin /admin/policy visual, locale (EN/HI/MR), and accessibility checks', () => {
   test('renders /admin/policy on desktop & mobile, switches EN/HI/MR, activates V2, and passes axe-core', async ({ page }) => {
-    let versions = [...initialVersions]
-    let securityEvents = [
+    let versions: PolicyVersionSummary[] = [...initialVersions]
+    let securityEvents: SecurityEventRecord[] = [
       {
         eventId: '22222222-2222-4222-8222-222222222221',
         requestId: '33333333-3333-4333-8333-333333333331',
