@@ -40,7 +40,7 @@ export function formatIstDateTime(iso: string, lang: string): string {
 }
 
 const INTERNAL_POLICY_TITLE_RE =
-  /^policy requires human review\b|unknown_jurisdiction|unknown_policy|failed_action/i
+  /^(?:eligible routine case under policy\b|policy requires human review\b|reopened grievance requires human review\b|simulated routing dispatch ended with status\b|mock dispatch failed\b)|unknown_jurisdiction|unknown_policy|failed_action/i
 
 /**
  * Ensures citizens never see raw internal backend enum/policy strings as a grievance title.
@@ -54,6 +54,20 @@ export function formatCitizenTitle(
   if (!trimmed) return fallback
   if (INTERNAL_POLICY_TITLE_RE.test(trimmed)) return policyFallback
   return trimmed
+}
+
+/**
+ * Resolves a human-readable grievance title from summary or description, ignoring internal policy strings.
+ */
+export function resolveDetailTitle(
+  rawSummary: string | null | undefined,
+  description: string,
+): string {
+  const trimmed = rawSummary?.trim()
+  if (trimmed && !INTERNAL_POLICY_TITLE_RE.test(trimmed)) return trimmed
+  const cleaned = description.replace(/\s+/g, ' ').trim()
+  const firstSentence = cleaned.split(/[.?!।\n]/)[0]?.trim() || cleaned
+  return firstSentence.slice(0, 120)
 }
 
 export function isInternalPolicySummary(rawSummary: string | null | undefined): boolean {

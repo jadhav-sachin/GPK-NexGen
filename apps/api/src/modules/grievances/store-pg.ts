@@ -9,6 +9,7 @@ import {
   type PolicySnapshot,
   type ReviewReason,
 } from '../policy/index.js'
+import { resolveDisplaySummary } from './service.js'
 import type {
   AuditEventDto,
   AuditListFilters,
@@ -1021,7 +1022,7 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
           priority: row.priority,
           categoryId: row.category_id,
           departmentId: row.department_id,
-          summary: row.summary,
+          summary: resolveDisplaySummary(row.summary, row.description),
           submittedAt: iso(row.submitted_at),
           dueAt: isoOrNull(row.due_at),
           version: row.version,

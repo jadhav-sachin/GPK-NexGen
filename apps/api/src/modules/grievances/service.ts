@@ -72,6 +72,32 @@ export type AssessGrievanceInput = {
   readonly conflictingEvidence?: boolean
 }
 
+const INTERNAL_POLICY_SUMMARY_RE =
+  /^(?:Eligible routine case under policy\b|Policy requires human review\b|Reopened grievance requires human review\b|Simulated routing dispatch ended with status\b|Mock dispatch failed\b)/i
+
+export function isInternalPolicySummary(value: string | null | undefined): boolean {
+  return Boolean(value && INTERNAL_POLICY_SUMMARY_RE.test(value.trim()))
+}
+
+function deriveSummaryFromDescription(description: string): string | null {
+  const cleaned = description.replace(/\s+/g, ' ').trim()
+  if (!cleaned) return null
+  const firstSentence = cleaned.split(/[.?!।\n]/)[0]?.trim() || cleaned
+  if (firstSentence.length <= 140) return firstSentence
+  const slice = firstSentence.slice(0, 140)
+  const lastSpace = slice.lastIndexOf(' ')
+  return (lastSpace > 40 ? slice.slice(0, lastSpace) : slice).trim()
+}
+
+export function resolveDisplaySummary(
+  summary: string | null | undefined,
+  description: string,
+): string | null {
+  const trimmed = summary?.trim()
+  if (trimmed && !isInternalPolicySummary(trimmed)) return trimmed
+  return deriveSummaryFromDescription(description)
+}
+
 function toGrievanceDto(g: StoredGrievance): GrievanceDto {
   return grievance.parse({
     grievanceId: g.grievanceId,
@@ -80,7 +106,7 @@ function toGrievanceDto(g: StoredGrievance): GrievanceDto {
     priority: g.priority,
     categoryId: g.categoryId,
     departmentId: g.departmentId,
-    summary: g.summary,
+    summary: resolveDisplaySummary(g.summary, g.description),
     submittedAt: g.submittedAt,
     dueAt: g.dueAt,
     version: g.version,
@@ -456,21 +482,18 @@ export function createGrievanceService(deps: {
               : null
         const dueAt = existing.dueAt ?? (policy ? computeDueAt(existing.submittedAt, policy.slaDays) : null)
 
-        const isInternalSummary = (value: string | null | undefined) =>
-          !value?.trim() ||
-          /^policy requires human review\b|unknown_jurisdiction|unknown_policy|failed_action/i.test(value.trim())
-        const nextSummary =
-          !isInternalSummary(existing.summary)
-            ? existing.summary!
-            : !isInternalSummary(input.summary)
+        const preservedSummary =
+          existing.summary && !isInternalPolicySummary(existing.summary)
+            ? existing.summary
+            : input.summary && !isInternalPolicySummary(input.summary)
               ? input.summary
-              : existing.description.trim().slice(0, 140) || existing.summary
+              : deriveSummaryFromDescription(existing.description)
 
         const updated = await tx.updateGrievanceVersioned(existing.grievanceId, existing.version, {
           categoryId: policy ? policy.categoryId : null,
           departmentId: nextDeptId,
           assignee: policy ? policy.defaultAssignee : null,
-          summary: nextSummary,
+          summary: preservedSummary,
           sentiment: input.sentiment ?? null,
           confidence: input.confidence,
           priority: input.priority ?? policy?.defaultPriority ?? existing.priority,

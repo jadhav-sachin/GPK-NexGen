@@ -25,7 +25,7 @@ import { PriorityEscalationPanel } from '../components/PriorityEscalationPanel'
 import { SimulatedClockControl } from '../components/SimulatedClockControl'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
-import { formatIstDateTime } from './citizen-format'
+import { formatIstDateTime, resolveDetailTitle } from './citizen-format'
 import { WorkOrderHistoryPanel } from '../components/WorkOrderHistoryPanel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -914,7 +914,7 @@ export function GrievanceDetailView({
 
       <header className="detail-header">
         <div className="detail-title-row">
-          <h1>{detail.summary ?? detail.description.slice(0, 100)}</h1>
+          <h1>{resolveDetailTitle(detail.summary, detail.description)}</h1>
           <StatusLabel label={t(`status_${detail.status}`)} tone={toneForGrievanceStatus(detail.status)} />
         </div>
         <div className="detail-ref-row">

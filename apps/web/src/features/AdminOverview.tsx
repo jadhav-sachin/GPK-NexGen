@@ -1,39 +1,58 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
-  BarChart3,
-  BellRing,
-  Building2,
+  CheckCircle2,
   ClipboardCheck,
-  GitMerge,
+  Clock,
   Inbox,
   RefreshCw,
-  ShieldCheck,
-  Table2,
   UserMinus,
-  Users,
 } from 'lucide-react'
 import type { Grievance, RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { LoadingState } from '../components/LoadingState'
 import { StaffShell } from '../components/StaffShell'
 import { StatePanel } from '../components/StatePanel'
-import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
 import { AppLink } from '../lib/router'
-import { getPolicyLiveStrings } from './policy-live-locale'
 import { getStaffPortalStrings } from './staff-portal-locale'
 
 type AnalyticsOverview = RouteResponse<'analytics'>['data']
 type GrievanceListItem = Grievance
 type DepartmentItem = RouteResponse<'departments'>['data'][number]
 
-type KpiFilter = 'all' | 'open' | 'unassigned' | 'at_risk' | 'senior_review'
+const REASON_LABELS: Record<string, string> = {
+  UNKNOWN_JURISDICTION: 'Jurisdiction requires verification',
+  LOW_CONFIDENCE: 'Classification requires review',
+  SENSITIVE_CASE: 'Authorized review required',
+  ASSIGNMENT_FAILED: 'Assignment requires attention',
+  TRANSFER_LOOP: 'Transfer loop detected',
+  SLA_BREACH: 'Deadline breached',
+}
+
+function formatInterventionReason(item: GrievanceListItem): string {
+  const raw = item.summary ?? ''
+  const match = /\(([A-Z0-9_]+)\)/.exec(raw)
+  const mappedLabel = match?.[1] ? REASON_LABELS[match[1]] : undefined
+  if (mappedLabel) return mappedLabel
+  if (item.status === 'HUMAN_REVIEW') return 'Authorized review required'
+  if (!item.departmentId) return 'Assignment requires attention'
+  if (item.priority === 'CRITICAL') return 'Critical priority attention'
+  if (item.priority === 'HIGH') return 'High priority attention'
+  return 'Requires review'
+}
+
+function displayTitleForCase(item: GrievanceListItem): string {
+  const raw = (item.summary ?? '').trim()
+  if (!raw || /^Policy requires human review\b/i.test(raw)) {
+    return item.reference
+  }
+  return raw
+}
 
 export function AdminOverviewView({
   navigate,
@@ -44,14 +63,11 @@ export function AdminOverviewView({
 }) {
   const { t, i18n } = useTranslation()
   const staffStrings = getStaffPortalStrings(i18n.language)
-  const policyStrings = getPolicyLiveStrings(i18n.language)
   const { accessToken, clearAuth } = useAuth()
   const [departments, setDepartments] = useState<DepartmentItem[]>([])
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null)
   const [cases, setCases] = useState<GrievanceListItem[]>([])
   const [selectedDept, setSelectedDept] = useState<string>('ALL')
-  const [kpiFilter, setKpiFilter] = useState<KpiFilter>('open')
-  const [showWorkloadTable, setShowWorkloadTable] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ key: LocaleKey; requestId?: string | undefined } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -117,40 +133,42 @@ export function AdminOverviewView({
   }, [cases, selectedDept])
 
   const counts = useMemo(() => {
-    const open = filteredCases.filter(c => c.status !== 'CLOSED')
-    const unassigned = open.filter(c => !c.departmentId)
-    const atRisk = open.filter(c => c.priority === 'CRITICAL' || c.priority === 'HIGH')
-    const seniorReview = open.filter(c => c.status === 'HUMAN_REVIEW')
+    const openList = filteredCases.filter(c => c.status !== 'CLOSED')
+    const resolvedList = filteredCases.filter(c => c.status === 'CLOSED')
+    const unassigned = openList.filter(c => !c.departmentId)
+    const nowMs = Date.now()
+    const overdue = openList.filter(c => c.dueAt && Date.parse(c.dueAt) < nowMs)
+    const atRisk = openList.filter(c => {
+      if (c.dueAt && Date.parse(c.dueAt) < nowMs) return false
+      return c.priority === 'CRITICAL' || c.priority === 'HIGH'
+    })
+    const intervention = openList.filter(c => c.status === 'HUMAN_REVIEW')
+
+    if (selectedDept === 'ALL' && overview) {
+      const overviewResolved = overview.byStatus.CLOSED ?? 0
+      const overviewOpen = Math.max(0, overview.total - overviewResolved)
+      return {
+        open: overviewOpen,
+        resolved: overviewResolved,
+        unassigned: overview.departments.find(d => d.departmentId === null)?.count ?? unassigned.length,
+        atRisk: Math.max(atRisk.length, overview.activeAlerts),
+        overdue: overdue.length,
+        intervention: Math.max(intervention.length, overview.pendingReviews),
+      }
+    }
+
     return {
-      open:
-        selectedDept === 'ALL' && overview
-          ? Math.max(0, overview.total - (overview.byStatus.CLOSED ?? 0))
-          : open.length,
+      open: openList.length,
+      resolved: resolvedList.length,
       unassigned: unassigned.length,
-      atRisk:
-        selectedDept === 'ALL' && overview
-          ? Math.max(atRisk.length, overview.activeAlerts)
-          : atRisk.length,
-      seniorReview:
-        selectedDept === 'ALL' && overview
-          ? Math.max(seniorReview.length, overview.pendingReviews)
-          : seniorReview.length,
+      atRisk: atRisk.length,
+      overdue: overdue.length,
+      intervention: intervention.length,
     }
   }, [filteredCases, overview, selectedDept])
 
-  const decisionQueue = useMemo(() => {
-    const base = filteredCases.filter(c => {
-      if (kpiFilter === 'open') return c.status !== 'CLOSED'
-      if (kpiFilter === 'unassigned') return c.status !== 'CLOSED' && !c.departmentId
-      if (kpiFilter === 'at_risk') {
-        return c.status !== 'CLOSED' && (c.priority === 'CRITICAL' || c.priority === 'HIGH')
-      }
-      if (kpiFilter === 'senior_review') {
-        return c.status !== 'CLOSED' && c.status === 'HUMAN_REVIEW'
-      }
-      return true
-    })
-
+  const needsAttention = useMemo(() => {
+    const openList = filteredCases.filter(c => c.status !== 'CLOSED')
     const urgencyScore = (c: GrievanceListItem) => {
       let score = 0
       if (c.status === 'HUMAN_REVIEW') score += 30
@@ -159,9 +177,8 @@ export function AdminOverviewView({
       else if (c.priority === 'HIGH') score += 20
       return score
     }
-
-    return [...base].sort((a, b) => urgencyScore(b) - urgencyScore(a)).slice(0, 6)
-  }, [filteredCases, kpiFilter])
+    return [...openList].sort((a, b) => urgencyScore(b) - urgencyScore(a)).slice(0, 5)
+  }, [filteredCases])
 
   const workloadRows = useMemo(() => {
     const countMap = new Map<string, number>()
@@ -174,55 +191,94 @@ export function AdminOverviewView({
       id: d.departmentId,
       label: d.departmentName,
       count: countMap.get(d.departmentId) ?? 0,
+      isUnassigned: false,
     }))
     const unassignedCount = countMap.get('__UNASSIGNED__') ?? 0
+    rows.sort((a, b) => b.count - a.count)
     rows.push({
       id: '__UNASSIGNED__',
       label: t('unassignedLabel'),
       count: unassignedCount,
+      isUnassigned: true,
     })
-    return rows.sort((a, b) => b.count - a.count)
+    return rows
   }, [overview, departments, t])
-
-  const maxWorkload = useMemo(() => Math.max(1, ...workloadRows.map(r => r.count)), [workloadRows])
-  const assignedTotal = useMemo(
-    () => workloadRows.filter(r => r.id !== '__UNASSIGNED__').reduce((sum, r) => sum + r.count, 0),
-    [workloadRows],
-  )
-  const awaitingTotal = useMemo(
-    () => workloadRows.find(r => r.id === '__UNASSIGNED__')?.count ?? 0,
-    [workloadRows],
-  )
 
   const headerActions = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <select
+        id="admin-dept-filter"
+        aria-label={staffStrings.filterDepartment}
+        className="staff-filter-select"
+        value={selectedDept}
+        onChange={e => setSelectedDept(e.target.value)}
+        style={{ minWidth: 180, height: 38 }}
+      >
+        <option value="ALL">{t('allDepartments')}</option>
+        {departments.map(d => (
+          <option key={d.departmentId} value={d.departmentId}>
+            {d.departmentName}
+          </option>
+        ))}
+      </select>
       <ActionButton variant="secondary" disabled={loading} onClick={() => void loadSnapshot()}>
         <RefreshCw size={15} aria-hidden />
         <span>{staffStrings.refreshAction}</span>
       </ActionButton>
-      <AppLink to="/admin/grievances" navigate={navigate} className="btn-link">
-        <span>{staffStrings.openQueueLink}</span>
-        <ArrowRight size={15} aria-hidden />
-      </AppLink>
     </div>
   )
 
-  const quickLinks = [
-    { to: '/admin/departments', label: staffStrings.departmentsTitle, icon: Building2 },
-    { to: '/admin/employees', label: staffStrings.employeesTitle, icon: Users },
-    { to: '/admin/reviews', label: t('staffReviewsNav'), icon: ClipboardCheck },
-    { to: '/admin/incidents', label: t('staffIncidentsNav'), icon: GitMerge },
-    { to: '/admin/alerts', label: t('staffAlertsNav'), icon: BellRing },
-    { to: '/admin/policy', label: policyStrings.navLabel, icon: ShieldCheck },
-    { to: '/intelligence', label: t('staffIntelligenceNav'), icon: Activity },
+  const statCards = [
+    {
+      label: 'Open grievances',
+      value: counts.open,
+      to: selectedDept !== 'ALL' ? `/admin/grievances?departmentId=${selectedDept}` : '/admin/grievances',
+      icon: Inbox,
+      tone: 'info',
+    },
+    {
+      label: 'Resolved grievances',
+      value: counts.resolved,
+      to: selectedDept !== 'ALL' ? `/admin/grievances?status=CLOSED&departmentId=${selectedDept}` : '/admin/grievances?status=CLOSED',
+      icon: CheckCircle2,
+      tone: 'success',
+    },
+    {
+      label: 'Unassigned',
+      value: counts.unassigned,
+      to: '/admin/grievances',
+      icon: UserMinus,
+      tone: 'warn',
+    },
+    {
+      label: 'At risk of delay',
+      value: counts.atRisk,
+      to: '/admin/alerts',
+      icon: Clock,
+      tone: 'warn',
+    },
+    {
+      label: 'Overdue',
+      value: counts.overdue,
+      to: '/admin/alerts',
+      icon: AlertTriangle,
+      tone: 'danger',
+    },
+    {
+      label: 'Intervention required',
+      value: counts.intervention,
+      to: '/admin/reviews',
+      icon: ClipboardCheck,
+      tone: 'default',
+    },
   ]
 
   return (
     <StaffShell
       role="admin"
       active="overview"
-      deptName={t('allDepartments')}
-      title={t('adminOverviewTitle')}
+      deptName={selectedDept === 'ALL' ? t('allDepartments') : (deptNameMap.get(selectedDept) ?? t('allDepartments'))}
+      title="District Overview"
       subtitle=""
       headerActions={headerActions}
       navigate={navigate}
@@ -242,229 +298,125 @@ export function AdminOverviewView({
 
       {!loading && !error && (
         <>
-          <div className="staff-kpi-grid" role="group" aria-label={t('adminOverviewTitle')}>
-            <button
-              type="button"
-              className={`staff-kpi-card ${kpiFilter === 'open' ? 'is-selected' : ''}`}
-              aria-pressed={kpiFilter === 'open'}
-              onClick={() => setKpiFilter('open')}
-            >
-              <div className="staff-kpi-head">
-                <span className="staff-kpi-label">{staffStrings.openCases}</span>
-                <span className="staff-kpi-icon" data-tone="info" aria-hidden="true">
-                  <Inbox size={17} />
-                </span>
-              </div>
-              <span className="staff-kpi-value">{counts.open}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`staff-kpi-card ${kpiFilter === 'unassigned' ? 'is-selected' : ''}`}
-              aria-pressed={kpiFilter === 'unassigned'}
-              onClick={() => setKpiFilter('unassigned')}
-            >
-              <div className="staff-kpi-head">
-                <span className="staff-kpi-label">{staffStrings.unassignedCases}</span>
-                <span className="staff-kpi-icon" data-tone="warn" aria-hidden="true">
-                  <UserMinus size={17} />
-                </span>
-              </div>
-              <span className="staff-kpi-value">{counts.unassigned}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`staff-kpi-card ${kpiFilter === 'at_risk' ? 'is-selected' : ''}`}
-              aria-pressed={kpiFilter === 'at_risk'}
-              onClick={() => setKpiFilter('at_risk')}
-            >
-              <div className="staff-kpi-head">
-                <span className="staff-kpi-label">{staffStrings.atRiskCases}</span>
-                <span className="staff-kpi-icon" data-tone="danger" aria-hidden="true">
-                  <AlertTriangle size={17} />
-                </span>
-              </div>
-              <span className="staff-kpi-value">{counts.atRisk}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`staff-kpi-card ${kpiFilter === 'senior_review' ? 'is-selected' : ''}`}
-              aria-pressed={kpiFilter === 'senior_review'}
-              onClick={() => setKpiFilter('senior_review')}
-            >
-              <div className="staff-kpi-head">
-                <span className="staff-kpi-label">{staffStrings.seniorReviewCases}</span>
-                <span className="staff-kpi-icon" aria-hidden="true">
-                  <ClipboardCheck size={17} />
-                </span>
-              </div>
-              <span className="staff-kpi-value">{counts.seniorReview}</span>
-            </button>
-          </div>
-
-          <div className="staff-filter-bar" role="region" aria-label={staffStrings.filterDepartment}>
-            <div className="staff-filter-group">
-              <label htmlFor="admin-dept-filter" className="staff-filter-label">
-                {staffStrings.filterDepartment}
-              </label>
-              <select
-                id="admin-dept-filter"
-                className="staff-filter-select"
-                value={selectedDept}
-                onChange={e => setSelectedDept(e.target.value)}
-              >
-                <option value="ALL">{t('allDepartments')}</option>
-                {departments.map(d => (
-                  <option key={d.departmentId} value={d.departmentId}>
-                    {d.departmentName}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {selectedDept !== 'ALL' && (
-              <ActionButton variant="secondary" onClick={() => setSelectedDept('ALL')}>
-                {staffStrings.clearFilters}
-              </ActionButton>
-            )}
+          <div
+            className="staff-kpi-grid"
+            role="group"
+            aria-label="District Overview"
+            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))' }}
+          >
+            {statCards.map(card => {
+              const Icon = card.icon
+              return (
+                <AppLink key={card.label} to={card.to} navigate={navigate} className="staff-kpi-card">
+                  <div className="staff-kpi-head">
+                    <span className="staff-kpi-label">{card.label}</span>
+                    <span className="staff-kpi-icon" data-tone={card.tone === 'default' ? undefined : card.tone} aria-hidden="true">
+                      <Icon size={16} />
+                    </span>
+                  </div>
+                  <span className="staff-kpi-value">{card.value}</span>
+                </AppLink>
+              )
+            })}
           </div>
 
           <div className="staff-decision-grid">
-            <section className="staff-panel" aria-labelledby="needs-decision-heading">
+            <section className="staff-panel" aria-labelledby="needs-attention-heading">
               <div className="staff-panel-header">
-                <h2 id="needs-decision-heading" className="staff-panel-title">
-                  {staffStrings.needsDecisionTitle}
+                <h2 id="needs-attention-heading" className="staff-panel-title">
+                  Needs attention
                 </h2>
-                <AppLink to="/admin/grievances" navigate={navigate} className="inline-link">
-                  <span>{staffStrings.openQueueLink}</span>
+                <AppLink to="/admin/reviews" navigate={navigate} className="inline-link">
+                  <span>View all</span>
                   <ArrowRight size={15} aria-hidden />
                 </AppLink>
               </div>
 
-              {decisionQueue.length === 0 ? (
+              {needsAttention.length === 0 ? (
                 <StatePanel tone="info" message={staffStrings.noCasesInFilter} />
               ) : (
-                <div className="staff-queue-list">
-                  {decisionQueue.map(item => {
-                    const deptLabel = item.departmentId
-                      ? (deptNameMap.get(item.departmentId) ?? item.departmentId)
-                      : t('unassignedLabel')
-                    return (
-                      <AppLink
-                        key={item.grievanceId}
-                        to={`/admin/grievances/${item.grievanceId}`}
-                        navigate={navigate}
-                        className="staff-queue-row"
-                      >
-                        <div className="staff-queue-row-main">
-                          <p className="staff-queue-row-title">{item.summary || item.reference}</p>
-                          <div className="staff-queue-row-meta">
-                            <span
-                              className="staff-queue-priority-dot"
-                              data-priority={item.priority}
-                              aria-hidden="true"
-                            />
-                            <span className="tabular">{item.reference}</span>
-                            <span>·</span>
-                            <span>{t(`priority_${item.priority}`)}</span>
-                            <span>·</span>
-                            <span>{deptLabel}</span>
-                          </div>
-                        </div>
-                        <div className="staff-queue-row-end">
-                          <StatusLabel label={t(`status_${item.status}`)} tone={toneForGrievanceStatus(item.status)} />
-                          <ArrowRight size={15} aria-hidden />
-                        </div>
-                      </AppLink>
-                    )
-                  })}
-                </div>
-              )}
-            </section>
-
-            <section className="staff-panel" aria-labelledby="dept-workload-heading">
-              <div className="staff-panel-header">
-                <div>
-                  <h2 id="dept-workload-heading" className="staff-panel-title">
-                    {staffStrings.openCasesByDeptTitle}
-                  </h2>
-                  <p className="staff-panel-meta">
-                    {assignedTotal} {staffStrings.assignedCountLabel} · {awaitingTotal} {staffStrings.awaitingAssignmentLabel}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => setShowWorkloadTable(prev => !prev)}
-                  aria-pressed={showWorkloadTable}
-                >
-                  {showWorkloadTable ? <BarChart3 size={15} aria-hidden /> : <Table2 size={15} aria-hidden />}
-                  <span>{showWorkloadTable ? staffStrings.cardSummaryView : staffStrings.tableSummaryView}</span>
-                </button>
-              </div>
-
-              {showWorkloadTable ? (
                 <div className="staff-table-wrap">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>{staffStrings.filterDepartment}</th>
-                        <th className="num-col">{staffStrings.openCases}</th>
+                        <th>ID</th>
+                        <th>Grievance</th>
+                        <th>Department</th>
+                        <th>Reason</th>
+                        <th>Priority</th>
+                        <th />
                       </tr>
                     </thead>
                     <tbody>
-                      {workloadRows.map(row => (
-                        <tr key={row.id}>
-                          <td>{row.label}</td>
-                          <td className="num-col">{row.count}</td>
-                        </tr>
-                      ))}
+                      {needsAttention.map(item => {
+                        const deptLabel = item.departmentId
+                          ? (deptNameMap.get(item.departmentId) ?? item.departmentId)
+                          : t('unassignedLabel')
+                        return (
+                          <tr key={item.grievanceId}>
+                            <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{item.reference}</td>
+                            <td style={{ fontWeight: 600 }}>{displayTitleForCase(item)}</td>
+                            <td>{deptLabel}</td>
+                            <td>{formatInterventionReason(item)}</td>
+                            <td>{t(`priority_${item.priority}`)}</td>
+                            <td style={{ textAlign: 'right' }}>
+                              <AppLink to={`/admin/grievances/${item.grievanceId}`} navigate={navigate} className="inline-link">
+                                <span>View</span>
+                                <ArrowRight size={14} aria-hidden />
+                              </AppLink>
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
-              ) : (
-                <div className="staff-workload-list">
-                  {workloadRows.slice(0, 8).map(row => (
-                    <div key={row.id} className="staff-workload-item">
-                      <div className="staff-workload-row">
-                        <span>{row.label}</span>
-                        <strong>{row.count}</strong>
-                      </div>
-                      <div className="staff-workload-track" aria-hidden="true">
-                        <div
-                          className="staff-workload-fill"
-                          style={{ width: `${Math.round((row.count / maxWorkload) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
               )}
-
-              <AppLink to="/admin/departments" navigate={navigate} className="inline-link">
-                <span>{staffStrings.viewAllDepartments}</span>
-                <ArrowRight size={15} aria-hidden />
-              </AppLink>
             </section>
-          </div>
 
-          <div className="staff-quick-links">
-            {quickLinks.map(item => {
-              const Icon = item.icon
-              return (
-                <AppLink key={item.to} to={item.to} navigate={navigate} className="staff-quick-link-card">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                    <span className="staff-quick-link-icon" aria-hidden="true">
-                      <Icon size={16} />
-                    </span>
-                    <span>{item.label}</span>
-                  </span>
+            <section className="staff-panel" aria-labelledby="dept-performance-heading">
+              <div className="staff-panel-header">
+                <h2 id="dept-performance-heading" className="staff-panel-title">
+                  Department performance
+                </h2>
+                <AppLink to="/admin/departments" navigate={navigate} className="inline-link">
+                  <span>{staffStrings.viewAllDepartments}</span>
                   <ArrowRight size={15} aria-hidden />
                 </AppLink>
-              )
-            })}
+              </div>
+
+              <div className="staff-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Department</th>
+                      <th className="num-col">Grievances</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workloadRows.map(row => (
+                      <tr key={row.id} style={row.isUnassigned ? { background: 'var(--adm-surface-subtle)' } : undefined}>
+                        <td style={{ fontWeight: row.isUnassigned ? 600 : 500 }}>{row.label}</td>
+                        <td className="num-col tabular">{row.count}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          {!row.isUnassigned && (
+                            <AppLink
+                              to={`/admin/grievances?departmentId=${row.id}`}
+                              navigate={navigate}
+                              className="inline-link"
+                            >
+                              <span>View</span>
+                              <ArrowRight size={14} aria-hidden />
+                            </AppLink>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
         </>
       )}

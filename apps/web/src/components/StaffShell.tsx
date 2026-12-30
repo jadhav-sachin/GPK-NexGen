@@ -6,6 +6,7 @@ import {
   BellRing,
   Building2,
   ClipboardCheck,
+  FileClock,
   GitMerge,
   LayoutDashboard,
   ListChecks,
@@ -15,7 +16,6 @@ import {
   PanelLeftOpen,
   ShieldCheck,
   User,
-  Users,
   X,
 } from 'lucide-react'
 import { BrandMark } from './BrandMark'
@@ -27,7 +27,7 @@ import { getPolicyLiveStrings } from '../features/policy-live-locale'
 import { getStaffPortalStrings } from '../features/staff-portal-locale'
 import '../features/staff-portal.css'
 
-export type StaffSection = 'overview' | 'queue' | 'departments' | 'employees' | 'reviews' | 'incidents' | 'alerts' | 'intelligence' | 'policy'
+export type StaffSection = 'overview' | 'queue' | 'departments' | 'employees' | 'reviews' | 'incidents' | 'alerts' | 'intelligence' | 'activity' | 'policy'
 
 type NavLinkItem = {
   id: StaffSection
@@ -145,14 +145,15 @@ export function StaffShell({
     role === 'admin'
       ? [
           {
-            label: staffStrings.navGroupCommand,
+            label: 'Overview',
             items: [
-              { id: 'overview', to: '/admin', label: t('adminOverviewNav'), icon: LayoutDashboard },
+              { id: 'overview', to: '/admin', label: 'Dashboard', icon: LayoutDashboard },
             ],
           },
           {
             label: staffStrings.navGroupOperations,
             items: [
+<<<<<<< HEAD
               { id: 'queue', to: '/admin/grievances', label: t('officerQueueNav'), icon: ListChecks },
               { id: 'reviews', to: '/admin/reviews', label: t('staffReviewsNav'), icon: ClipboardCheck, badge: pendingReviewsCount ?? undefined },
               { id: 'incidents', to: '/admin/incidents', label: t('staffIncidentsNav'), icon: GitMerge },
@@ -162,15 +163,19 @@ export function StaffShell({
           {
             label: staffStrings.navGroupOrg,
             items: [
+=======
+              { id: 'queue', to: '/admin/grievances', label: 'Grievances', icon: ListChecks },
+              { id: 'reviews', to: '/admin/reviews', label: 'Interventions', icon: ClipboardCheck },
+>>>>>>> origin/feat-admin
               { id: 'departments', to: '/admin/departments', label: staffStrings.departmentsTitle, icon: Building2 },
-              { id: 'employees', to: '/admin/employees', label: staffStrings.employeesTitle, icon: Users },
             ],
           },
           {
             label: staffStrings.navGroupGovernance,
             items: [
+              { id: 'intelligence', to: '/intelligence', label: 'Intelligence', icon: Activity },
               { id: 'policy', to: '/admin/policy', label: policyStrings.navLabel, icon: ShieldCheck },
-              { id: 'intelligence', to: '/intelligence', label: t('staffIntelligenceNav'), icon: Activity },
+              { id: 'activity', to: '/admin/activity', label: 'Activity Logs', icon: FileClock },
             ],
           },
         ]
@@ -250,10 +255,12 @@ export function StaffShell({
         {renderNav()}
 
         <div className="staff-rail-footer">
-          <AppLink to="/account" navigate={navigate} className="staff-nav-item">
-            <User size={18} aria-hidden />
-            <span>{staffStrings.accountLink}</span>
-          </AppLink>
+          {role !== 'admin' && (
+            <AppLink to="/account" navigate={navigate} className="staff-nav-item">
+              <User size={18} aria-hidden />
+              <span>{staffStrings.accountLink}</span>
+            </AppLink>
+          )}
           <button
             type="button"
             className="staff-signout-btn"
@@ -268,6 +275,7 @@ export function StaffShell({
       <div className="staff-main">
         <header className="staff-topbar">
           <div className="staff-topbar-context">
+<<<<<<< HEAD
             <span>{role === 'admin' ? staffStrings.districtContext : deptName}</span>
           </div>
           <div className="staff-topbar-actions">
@@ -295,6 +303,24 @@ export function StaffShell({
               <span className="staff-profile-meta">
                 <strong className="staff-profile-name">{officerNameDisplay}</strong>
                 {profileDisplayName && <span className="staff-profile-designation">{designationText}</span>}
+=======
+            <span>{role === 'admin' ? 'District Administration' : staffStrings.districtContext}</span>
+          </div>
+          <div className="staff-topbar-actions">
+            <span className="staff-sim-pill">{staffStrings.simulationBadge}</span>
+            <LocaleMenu hideIcon={role === 'admin'} />
+            <AppLink to="/account" navigate={navigate} className="staff-role-chip" aria-label={staffStrings.accountLink}>
+              <span className="staff-role-avatar" aria-hidden="true">{roleInitials}</span>
+              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                <span style={{ fontWeight: 600 }}>
+                  {role === 'admin' ? (levelText ?? 'District Admin') : workspaceLabel}
+                </span>
+                {role === 'admin' && (
+                  <span style={{ fontSize: '0.7rem', color: 'var(--adm-muted)', fontWeight: 500 }}>
+                    {staffStrings.roleAdmin}
+                  </span>
+                )}
+>>>>>>> origin/feat-admin
               </span>
             </AppLink>
           </div>

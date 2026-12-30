@@ -3,10 +3,14 @@ import { ChevronDown } from 'lucide-react'
 import { language } from '@nivaran/contracts'
 import { labels } from '../lib/locale'
 
-export function LocaleMenu() {
+export function LocaleMenu({ hideIcon = false }: { hideIcon?: boolean }) {
   const { t, i18n } = useTranslation()
   return (
     <label className="picker">
+<<<<<<< HEAD
+=======
+      {!hideIcon && <Globe2 size={17} aria-hidden />}
+>>>>>>> origin/feat-admin
       <select
         aria-label={t('language')}
         value={i18n.language}
