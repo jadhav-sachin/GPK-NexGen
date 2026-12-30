@@ -9,8 +9,14 @@ import { createIncidentsRouter, type IncidentService } from './modules/incidents
 import { createIntakeRouter, type IntakeService } from './modules/intake/index.js'
 import { createNotificationsRouter } from './modules/notifications/index.js'
 import { createPolicyRouter, type PolicyRepository } from './modules/policy/index.js'
+import { createPolicyLiveRouter, type LivePolicyStore } from './modules/policy-live/index.js'
 import { createReviewsRouter } from './modules/reviews/index.js'
 import { createRunsRouter } from './modules/runs/index.js'
+import {
+  createDefaultRateLimiters,
+  createSecurityRouter,
+  type SecurityEventStore,
+} from './modules/security/index.js'
 import { createSlaRouter, type SlaService } from './modules/sla/index.js'
 import type { RunStore } from './ai/workflow/index.js'
 
@@ -18,6 +24,7 @@ type Options = {
   database?: { check(): Promise<void> } | undefined
   tracing?: TraceBoundary | undefined
   auth?: AuthService | undefined
+  rateLimiters?: ReturnType<typeof createDefaultRateLimiters> | undefined
   domain?: {
     policies: PolicyRepository
     grievances: GrievanceService
@@ -26,6 +33,8 @@ type Options = {
     incidents?: IncidentService | undefined
     sla?: SlaService | undefined
     runs?: RunStore | undefined
+    policyLive?: LivePolicyStore | undefined
+    security?: SecurityEventStore | undefined
   } | undefined
 }
 
@@ -34,8 +43,23 @@ function failure(res: Response, code: ErrorCode, message: string) {
   res.status(errorStatus[code]).json(errorEnvelope.parse({ error }))
 }
 
-export function createApp({ database, tracing, auth, domain }: Options = {}) {
+export function createApp({ database, tracing, auth, domain, rateLimiters }: Options = {}) {
   const app = express()
+  const limiters = rateLimiters ?? createDefaultRateLimiters()
+  const onRateLimited = (action: string) => (req: express.Request, res: express.Response, retryAfterSeconds: number) => {
+    if (!domain?.security) return
+    const principal = res.locals.principal as { profile?: { role?: 'citizen' | 'officer' | 'admin' } } | undefined
+    void domain.security.record({
+      requestId: typeof res.locals.requestId === 'string' ? res.locals.requestId : '00000000-0000-4000-8000-000000000000',
+      actor: principal?.profile?.role ?? 'citizen',
+      action,
+      tool: null,
+      outcome: 'RATE_LIMITED',
+      severity: 'MEDIUM',
+      signals: ['RATE_LIMIT_EXCEEDED'],
+      sanitizedReason: `Bounded rate limit exceeded on ${req.method} ${req.path} (retryAfter=${retryAfterSeconds}s)`,
+    }).catch(() => {})
+  }
   app.disable('x-powered-by')
   app.disable('etag')
   app.use((_req, res, next) => {
@@ -67,11 +91,20 @@ export function createApp({ database, tracing, auth, domain }: Options = {}) {
     res.json(routes.health.response.parse({ data: { status: database ? 'ready' : 'live' } }))
   })
   if (auth) {
-    app.use(`${apiPrefix}/auth`, express.json({ limit: '16kb' }))
+    app.use(`${apiPrefix}/auth`, limiters.auth.middleware(onRateLimited('auth_rate_limit')), express.json({ limit: '16kb' }))
     app.use(createAuthRouter(auth))
     if (domain) {
+      app.use(`${apiPrefix}/admin/policy-live`, express.json({ limit: '2mb' }))
       app.use(apiPrefix, express.json({ limit: '64kb' }))
+      app.use(routes.history.path, limiters.history.middleware(onRateLimited('history_search_rate_limit')))
+      app.use(`${apiPrefix}/conversations/:id/messages`, limiters.messages.middleware(onRateLimited('conversation_message_rate_limit')))
       app.use(createPolicyRouter(auth, domain.policies))
+      if (domain.policyLive) {
+        app.use(createPolicyLiveRouter(auth, domain.policyLive, { securityStore: domain.security }))
+      }
+      if (domain.security) {
+        app.use(createSecurityRouter(auth, domain.security))
+      }
       app.use(createGrievancesRouter(auth, domain.grievances))
       app.use(createReviewsRouter(auth, domain.grievances))
       app.use(createNotificationsRouter(auth, domain.grievances))

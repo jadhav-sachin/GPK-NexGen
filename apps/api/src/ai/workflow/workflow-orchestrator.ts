@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { GoogleGenAI } from '@google/genai'
 import { AI_SYSTEM_ACTOR } from '../../modules/auth/index.js'
 import type { SimulatedDispatchAdapter } from '../../modules/dispatch/index.js'
 import type { GrievanceService, SystemCaller } from '../../modules/grievances/index.js'
@@ -10,10 +11,16 @@ import {
   type PolicyRepository,
   type ReviewReason,
 } from '../../modules/policy/index.js'
+import {
+  authorizeToolAction,
+  inspectUntrustedContent,
+  type SecurityEventStore,
+} from '../../modules/security/index.js'
 import { normalizeExtractionConfidence } from '../intake/index.js'
 import type { ActiveRunSpan, TraceBoundary } from '../tracing/index.js'
 import { deriveStepKey } from './assignment-orchestrator.js'
 import { createValidatedToolRegistry } from './tool-registry.js'
+import { createBoundedToolSelector } from './tool-selector.js'
 import type { RunStore, StoredAgentRun } from './types.js'
 
 export type WorkflowRunOutcome =
@@ -69,6 +76,9 @@ export type WorkflowOrchestratorOptions = {
   readonly history: HistoryService
   readonly dispatchAdapter: SimulatedDispatchAdapter
   readonly tracing?: TraceBoundary | undefined
+  readonly security?: SecurityEventStore | undefined
+  readonly gemini?: Pick<GoogleGenAI, 'models'> | undefined
+  readonly geminiModel?: string | undefined
   readonly leaseOwner?: string
   readonly leaseDurationMs?: number
   readonly retryDelayMs?: number
@@ -114,6 +124,11 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
     policies,
     grievances,
     dispatchAdapter,
+  })
+  const toolSelector = createBoundedToolSelector({
+    gemini: options.gemini,
+    model: options.geminiModel,
+    securityStore: options.security,
   })
 
   async function processClaimedRun(
@@ -187,6 +202,23 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           grievanceId,
           errorCode: 'GRIEVANCE_NOT_FOUND',
         }
+      }
+
+      // X02: Inspect untrusted complaint text; flag injection signals while preserving genuine grievance.
+      const inspection = inspectUntrustedContent(grievance.description)
+      if (inspection.flagged && options.security) {
+        await options.security.record({
+          requestId: run.requestId,
+          actor: 'AI_SYSTEM',
+          action: 'workflow_untrusted_content_flagged',
+          tool: null,
+          outcome: 'FLAGGED',
+          severity: inspection.severity ?? 'HIGH',
+          signals: inspection.signals,
+          sanitizedReason: inspection.sanitizedSummary,
+          policyVersion: grievance.policyVersion,
+          grievanceId,
+        }).catch(() => {})
       }
 
       // Step 1: T07 Historical Retrieval (genuine evidence lookup)
@@ -548,7 +580,25 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
       }
 
       // Step 5: Permitted Routine Auto-Resolution -> RESOLVED (NEVER CLOSED)
-      if (activeCategory.autoResolutionAllowed) {
+      const resolveAuth = authorizeToolAction({
+        actor: 'AI_SYSTEM',
+        tool: 'resolve_routine_grievance',
+        policy: activeCategory,
+      })
+      if (activeCategory.autoResolutionAllowed && resolveAuth.allowed) {
+        if (options.gemini) {
+          await toolSelector.selectTool({
+            requestId: run.requestId,
+            grievanceId,
+            description: grievance.description,
+            step: 'EXECUTION',
+            policy: activeCategory,
+            hasWorkOrderReceipt: true,
+            confidence,
+            conflictingEvidence: run.checkpoint.conflictingEvidence ?? false,
+            jurisdictionKnown,
+          })
+        }
         const resolveArgs = {
           grievanceId,
           workOrderId: dispatchRes.result.workOrderId,

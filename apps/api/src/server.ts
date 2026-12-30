@@ -13,6 +13,8 @@ import {
 import { createIncidentService, createPgIncidentStore } from './modules/incidents/index.js'
 import { createIntakeService, createPgConversationStore } from './modules/intake/index.js'
 import { createPgPolicyRepository } from './modules/policy/index.js'
+import { createPgLivePolicyStore } from './modules/policy-live/index.js'
+import { createPgSecurityEventStore } from './modules/security/index.js'
 import { createPgSlaStore, createSlaScheduler, createSlaService } from './modules/sla/index.js'
 import { createApp } from './app.js'
 import { createTracing } from './ai/tracing/index.js'
@@ -33,6 +35,8 @@ function start() {
   }) : undefined
   const domain = auth && database ? (() => {
     const policies = createPgPolicyRepository(database.pool)
+    const policyLive = createPgLivePolicyStore(database.pool)
+    const security = createPgSecurityEventStore(database.pool)
     const store = createPgGrievanceStore(database.pool)
     const dispatchAdapter = createSimulatedDispatchAdapter()
     const grievances = createGrievanceService({ store, policies, dispatchAdapter })
@@ -84,6 +88,9 @@ function start() {
       history,
       dispatchAdapter,
       tracing,
+      security,
+      gemini: clients.gemini,
+      geminiModel: settings.GEMINI_MODEL,
     })
     let draining = false
     let drainAgain = false
@@ -157,6 +164,8 @@ function start() {
       incidents,
       sla,
       runs,
+      policyLive,
+      security,
       startDrain: () => {
         triggerAssignmentDrain()
         slaScheduler.start()
