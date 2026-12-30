@@ -171,6 +171,13 @@ export function createGrievanceService(deps: {
   policies: PolicyRepository
   dispatchAdapter: SimulatedDispatchAdapter
   now?: () => Date
+  hasOpenRequiredTasks?: (grievanceId: string) => Promise<boolean>
+  onDisputeReopened?: (input: {
+    grievanceId: string
+    reason: string
+    requestId: string
+    actorId: string
+  }) => Promise<void>
 }) {
   const { store, policies, dispatchAdapter } = deps
   const now = deps.now ?? (() => new Date())
@@ -958,6 +965,21 @@ export function createGrievanceService(deps: {
         if (!isLegalTransition(existing.status, 'RESOLVED')) {
           throw new DomainError('CONFLICT', 'Invalid state transition to RESOLVED')
         }
+        if (deps.hasOpenRequiredTasks && (await deps.hasOpenRequiredTasks(grievanceId))) {
+          await recordAudit(tx, caller, {
+            targetId: grievanceId,
+            action: 'grievance.resolve',
+            policyVersion: currentPolicy?.policyVersion ?? existing.policyVersion,
+            reason: 'FAILED_ACTION',
+            decisionSummary: 'Blocked resolution while required department tasks remain open',
+            outcome: 'DENIED',
+            at: now().toISOString(),
+          })
+          return {
+            ok: false as const,
+            error: new DomainError('CONFLICT', 'Cannot resolve grievance while required department tasks remain open'),
+          }
+        }
 
         let workOrderId: string | null = null
         let receiptId: string | null = null
@@ -1174,8 +1196,9 @@ export function createGrievanceService(deps: {
         throw new DomainError('FORBIDDEN', 'Only the grievance owner may submit resolution feedback')
       }
       const citizenId = caller.principal.profile.userId
+      let disputeReopened = false
 
-      return store.withTransaction(async tx => {
+      const result = await store.withTransaction(async tx => {
         const idem = await checkIdempotency<GrievanceDto>(
           tx,
           `feedback:${grievanceId}`,
@@ -1267,6 +1290,9 @@ export function createGrievanceService(deps: {
             at,
           })
         } else {
+          if (existing.reopenedAt !== null) {
+            throw new DomainError('CONFLICT', 'Dispute can reopen a grievance at most once')
+          }
           // DISPUTE from RESOLVED or CLOSED atomically reopens while preserving original dueAt & prior resolutions.
           const reopened = await tx.updateGrievanceVersioned(grievanceId, existing.version, {
             status: 'REOPENED',
@@ -1275,6 +1301,7 @@ export function createGrievanceService(deps: {
           })
           if (!reopened) throw new DomainError('CONFLICT', 'Concurrent update detected')
           finalGrievance = reopened
+          disputeReopened = true
 
           await emitTransitionEffects(tx, caller, {
             grievance: reopened,
@@ -1314,6 +1341,16 @@ export function createGrievanceService(deps: {
         })
         return dto
       })
+
+      if (disputeReopened && deps.onDisputeReopened) {
+        await deps.onDisputeReopened({
+          grievanceId,
+          reason: input.comment ?? 'Citizen disputed resolution',
+          requestId: caller.requestId,
+          actorId: citizenId,
+        })
+      }
+      return result
     },
 
     async listReviews(

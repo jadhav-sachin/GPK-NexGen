@@ -7,11 +7,12 @@ import * as cases from './grievances.js'
 import { workOrder, workOrderRequest } from './dispatch.js'
 import { evidence, historyQuery } from './evidence.js'
 import { incident, membershipDecision } from './incidents.js'
-import { slaAlert } from './sla.js'
+import { slaAlert, priorityAssessment, priorityOverride } from './sla.js'
 import { notification } from './notifications.js'
 import { auditEvent, run, runEvents } from './runs.js'
 import { analyticWindow, overview } from './analytics.js'
 import { answer, question } from './copilot.js'
+import * as extensions from './extensions.js'
 
 export const apiPrefix = '/api/v1'
 export const pathParams = z.strictObject({ id })
@@ -65,6 +66,17 @@ export const routes = {
   runEvents: route('GET', '/runs/:id/events', pagination, success(runEvents)),
   audit: route('GET', '/audit-logs', pagination, page(auditEvent)),
   copilot: route('POST', '/copilot/messages', question, success(answer)),
+  tasks: route('GET', '/grievances/:id/tasks', empty, success(z.array(extensions.departmentTask))),
+  createTask: route('POST', '/grievances/:id/tasks', extensions.createDepartmentTask, success(extensions.departmentTask), 201),
+  updateTaskStatus: route('POST', '/tasks/:id/status', extensions.updateDepartmentTaskStatus, success(extensions.departmentTask)),
+  transferTask: route('POST', '/tasks/:id/transfer', extensions.transferDepartmentTask, success(extensions.departmentTask)),
+  grievanceEscalation: route('GET', '/grievances/:id/escalation', empty, success(extensions.escalationState)),
+  checkEscalation: route('POST', '/grievances/:id/escalation/check', extensions.checkEscalationRequest, success(extensions.escalationState)),
+  slaClock: route('GET', '/sla/clock', empty, success(extensions.simulatedClockState)),
+  advanceSlaClock: route('POST', '/sla/clock', extensions.advanceClockRequest, success(extensions.simulatedClockState)),
+  grievancePriority: route('GET', '/grievances/:id/priority', empty, success(priorityAssessment)),
+  overrideGrievancePriority: route('POST', '/grievances/:id/priority/override', priorityOverride, success(extensions.priorityOverrideResult)),
+  grievanceWorkOrders: route('GET', '/grievances/:id/work-orders', empty, success(z.array(extensions.workOrderHistoryItem))),
 } as const
 
 export type RouteName = keyof typeof routes

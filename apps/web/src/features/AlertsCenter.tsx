@@ -5,6 +5,7 @@ import type { SlaAlert } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { EmptyState } from '../components/EmptyState'
 import { LoadingState } from '../components/LoadingState'
+import { SimulatedClockControl } from '../components/SimulatedClockControl'
 import { StaffShell } from '../components/StaffShell'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel } from '../components/StatusLabel'
@@ -167,6 +168,8 @@ export function AlertsCenterView({
       onSignOut={onSignOut}
     >
       <StatePanel tone="info" message={t('alertHeuristicNotice')} />
+
+      <SimulatedClockControl accessToken={accessToken} onClockChanged={() => void loadPage()} />
 
       {notice && (
         <StatePanel

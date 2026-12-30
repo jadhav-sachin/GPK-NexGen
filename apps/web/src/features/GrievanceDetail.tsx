@@ -13,10 +13,14 @@ import {
 } from 'lucide-react'
 import { id as idSchema, priority as priorityEnum, status as statusEnum, type Grievance, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
+import { DepartmentTasksPanel } from '../components/DepartmentTasksPanel'
 import { Field } from '../components/Field'
 import { LoadingState } from '../components/LoadingState'
+import { PriorityEscalationPanel } from '../components/PriorityEscalationPanel'
+import { SimulatedClockControl } from '../components/SimulatedClockControl'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
+import { WorkOrderHistoryPanel } from '../components/WorkOrderHistoryPanel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
@@ -938,6 +942,41 @@ export function GrievanceDetailView({
               </div>
             </section>
           )}
+
+          {role !== 'citizen' && (
+            <SimulatedClockControl accessToken={accessToken} onClockChanged={() => void loadDetail()} />
+          )}
+
+          <DepartmentTasksPanel
+            grievanceId={detail.grievanceId}
+            accessToken={accessToken}
+            canManage={role !== 'citizen'}
+            departments={[...departments.entries()].map(([departmentId, departmentName]) => ({
+              departmentId,
+              departmentName,
+            }))}
+            onTaskChanged={() => {
+              void loadDetail()
+              void loadTimeline()
+            }}
+          />
+
+          <PriorityEscalationPanel
+            grievanceId={detail.grievanceId}
+            grievanceVersion={detail.version}
+            accessToken={accessToken}
+            canManage={role !== 'citizen'}
+            onUpdated={() => {
+              void loadDetail()
+              void loadTimeline()
+            }}
+          />
+
+          <WorkOrderHistoryPanel
+            grievanceId={detail.grievanceId}
+            accessToken={accessToken}
+            refreshKey={detail.version}
+          />
 
           <details className="detail-card detail-disclosure">
             <summary>

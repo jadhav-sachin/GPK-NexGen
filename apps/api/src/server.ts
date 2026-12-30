@@ -16,6 +16,12 @@ import { createPgPolicyRepository } from './modules/policy/index.js'
 import { createPgLivePolicyStore } from './modules/policy-live/index.js'
 import { createPgSecurityEventStore } from './modules/security/index.js'
 import { createPgSlaStore, createSlaScheduler, createSlaService } from './modules/sla/index.js'
+import {
+  createEscalationsService,
+  createPgExtensionStore,
+  createSimulatedClock,
+  createTasksService,
+} from './modules/extensions/index.js'
 import { createApp } from './app.js'
 import { createTracing } from './ai/tracing/index.js'
 import { loadSettings } from './config/env.js'
@@ -39,7 +45,23 @@ function start() {
     const security = createPgSecurityEventStore(database.pool)
     const store = createPgGrievanceStore(database.pool)
     const dispatchAdapter = createSimulatedDispatchAdapter()
-    const grievances = createGrievanceService({ store, policies, dispatchAdapter })
+    const clock = createSimulatedClock()
+    const extensionStore = createPgExtensionStore(database.pool)
+    const tasks = createTasksService({ store: extensionStore, policies, now: () => clock.now() })
+    const escalations = createEscalationsService({
+      store: extensionStore,
+      policies,
+      dispatchAdapter,
+      now: () => clock.now(),
+    })
+    const grievances = createGrievanceService({
+      store,
+      policies,
+      dispatchAdapter,
+      now: () => clock.now(),
+      hasOpenRequiredTasks: grievanceId => tasks.hasOpenRequiredTasks(grievanceId),
+      onDisputeReopened: input => escalations.handleDisputeReopened(input).then(() => undefined),
+    })
     const clients = createClients(settings)
     const extractor = clients.gemini
       ? createGeminiIntakeExtractor(clients.gemini, settings.GEMINI_MODEL)
@@ -69,6 +91,7 @@ function start() {
       store: createPgSlaStore(database.pool),
       policies,
       dispatchAdapter,
+      now: () => clock.now(),
     })
     const slaScheduler = createSlaScheduler({
       scanFn: () => sla.scanOnce(),
@@ -164,6 +187,12 @@ function start() {
       incidents,
       sla,
       runs,
+      extensions: {
+        store: extensionStore,
+        tasks,
+        escalations,
+        clock,
+      },
       policyLive,
       security,
       startDrain: () => {
