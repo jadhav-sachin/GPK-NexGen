@@ -173,6 +173,10 @@ export function createApp({ database, tracing, auth, profiles, dbPool, domain, r
         app.use(createIntakeRouter(auth, domain.intake))
       }
     }
+  } else {
+    app.use(`${apiPrefix}/auth`, (_req, res) =>
+      failure(res, 'DEPENDENCY_UNAVAILABLE', 'Authentication service is not configured'),
+    )
   }
   app.use((_req, res) => failure(res, 'NOT_FOUND', 'Resource not found'))
   const onError: ErrorRequestHandler = (_error, _req, res, next) => {

@@ -128,6 +128,10 @@ export async function callApi<N extends RouteName>(options: CallOptions<N>): Pro
       }
     }
 
+    if (response.status >= 500) {
+      return { ok: false, code: 'DEPENDENCY_UNAVAILABLE', status: response.status }
+    }
+
     return { ok: false, code: 'INTERNAL', status: response.status }
   } catch {
     return { ok: false, code: 'NETWORK' }

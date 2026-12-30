@@ -167,8 +167,8 @@ test('T12u redirects unauthenticated users and denies citizen role on /intellige
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.com')
   await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('password123')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-  // Safe returnTo keeps citizen on /citizen after sign-in, never redirecting to staff route.
-  await expect(page).toHaveURL(/\/citizen$/)
+  // Safe returnTo keeps citizen on /citizen/new after sign-in, never redirecting to staff route.
+  await expect(page).toHaveURL(/\/citizen\/new$/)
   // Direct navigation to /intelligence while signed in as citizen is explicitly denied.
   await page.goto('/intelligence')
   await expect(page.getByRole('heading', { name: dictionaries.en.forbiddenTitle })).toBeVisible()
