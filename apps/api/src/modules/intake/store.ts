@@ -68,6 +68,7 @@ export interface ConversationStore {
     fn: (tx: ConversationTx, grievanceTx: GrievanceTx | undefined, runTx?: RunTx) => Promise<T>,
   ): Promise<T>
   getConversation(conversationId: string): Promise<ConversationRecord | null>
+  listOpenConversations?(citizenId: string, limit: number): Promise<ConversationRecord[]>
   getGrievanceReference?(grievanceId: string): Promise<string | null>
   listMessages(conversationId: string): Promise<MessageRecord[]>
 }
@@ -145,6 +146,14 @@ export function createInMemoryConversationStore(): ConversationStore {
     async getConversation(conversationId) {
       const found = conversations.get(conversationId)
       return found ? structuredClone(found) : null
+    },
+
+    async listOpenConversations(citizenId, limit) {
+      return [...conversations.values()]
+        .filter(c => c.citizenId === citizenId && c.status === 'OPEN')
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, limit)
+        .map(c => structuredClone(c))
     },
 
     async listMessages(conversationId) {
@@ -343,6 +352,16 @@ export function createPgConversationStore(pool: Pool): ConversationStore {
       )
       const row = res.rows[0]
       return row ? mapConversation(row) : null
+    },
+    async listOpenConversations(citizenId, limit) {
+      const res = await pool.query<ConversationRow>(
+        `SELECT * FROM public.conversations
+         WHERE citizen_id = $1 AND status = 'OPEN'
+         ORDER BY updated_at DESC
+         LIMIT $2`,
+        [citizenId, limit],
+      )
+      return res.rows.map(mapConversation)
     },
     async listMessages(conversationId) {
       const res = await pool.query<{

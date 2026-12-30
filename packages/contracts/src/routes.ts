@@ -15,6 +15,7 @@ import { answer, question } from './copilot.js'
 import * as extensions from './extensions.js'
 import * as fieldVerification from './field-verification.js'
 import * as hotspots from './hotspots.js'
+import * as silentCitizens from './silent-citizens.js'
 
 export const apiPrefix = '/api/v1'
 export const pathParams = z.strictObject({ id })
@@ -41,6 +42,7 @@ export const routes = {
   categories: route('GET', '/categories', pagination, page(categoryPolicy)),
   departments: route('GET', '/departments', pagination, page(department)),
   conversations: route('POST', '/conversations', intake.startConversation, success(intake.conversation)),
+  listConversations: route('GET', '/conversations', pagination, page(intake.conversationSummary)),
   conversation: route('GET', '/conversations/:id', empty, success(intake.conversationState)),
   messages: route('POST', '/conversations/:id/messages', intake.message, success(intake.draftReply)),
   editDraft: route('PATCH', '/conversations/:id/draft', intake.editDraft, success(intake.draftReply)),
@@ -85,6 +87,8 @@ export const routes = {
   hotspots: route('GET', '/incidents/hotspots', pagination, page(hotspots.recurringHotspot)),
   analyzeHotspots: route('POST', '/incidents/hotspots/analyze', hotspots.analyzeHotspotsInput, success(z.array(hotspots.recurringHotspot))),
   reviewHotspotRecommendation: route('POST', '/incidents/hotspots/recommendations/:id/decision', hotspots.reviewRecommendationInput, success(hotspots.preventiveRecommendation)),
+  silentReminders: route('GET', '/silent-citizens/reminders', pagination, page(silentCitizens.silentReminder)),
+  scanSilentCitizens: route('POST', '/silent-citizens/scan', silentCitizens.scanSilentCitizensInput, success(silentCitizens.scanSilentCitizensResult)),
 } as const
 
 export type RouteName = keyof typeof routes

@@ -3,6 +3,7 @@ import express, { type ErrorRequestHandler, type Response } from 'express'
 import { apiPrefix, errorEnvelope, errorStatus, routes, type ErrorCode } from '@nivaran/contracts'
 import type { TraceBoundary } from './ai/tracing/index.js'
 import { createAuthRouter, type AuthService } from './modules/auth/index.js'
+import { createAnalyticsRouter, type AnalyticsService } from './modules/analytics/index.js'
 import { createGrievancesRouter, type GrievanceService } from './modules/grievances/index.js'
 import { createFieldVerificationRouter, type FieldVerificationService } from './modules/field-verification/index.js'
 import { createHistoryRouter, type HistoryService } from './modules/history/index.js'
@@ -14,11 +15,8 @@ import { createPolicyRouter, type PolicyRepository } from './modules/policy/inde
 import { createPolicyLiveRouter, type LivePolicyStore } from './modules/policy-live/index.js'
 import { createReviewsRouter } from './modules/reviews/index.js'
 import { createRunsRouter } from './modules/runs/index.js'
-import {
-  createDefaultRateLimiters,
-  createSecurityRouter,
-  type SecurityEventStore,
-} from './modules/security/index.js'
+import { createSecurityRouter, createDefaultRateLimiters, type SecurityEventStore } from './modules/security/index.js'
+import { createSilentCitizensRouter, type SilentCitizenService } from './modules/silent-citizens/index.js'
 import { createSlaRouter, type SlaService } from './modules/sla/index.js'
 import {
   createExtensionsRouter,
@@ -43,6 +41,8 @@ type Options = {
     hotspots?: HotspotService | undefined
     fieldVerification?: FieldVerificationService | undefined
     sla?: SlaService | undefined
+    analytics?: AnalyticsService | undefined
+    silentCitizens?: SilentCitizenService | undefined
     runs?: RunStore | undefined
     policyLive?: LivePolicyStore | undefined
     security?: SecurityEventStore | undefined
@@ -140,6 +140,12 @@ export function createApp({ database, tracing, auth, domain, rateLimiters }: Opt
       }
       if (domain.sla) {
         app.use(createSlaRouter(auth, domain.sla))
+      }
+      if (domain.analytics) {
+        app.use(createAnalyticsRouter(auth, domain.analytics))
+      }
+      if (domain.silentCitizens) {
+        app.use(createSilentCitizensRouter(auth, domain.silentCitizens))
       }
       if (domain.extensions && domain.sla) {
         app.use(

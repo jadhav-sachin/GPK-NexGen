@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bell, Home, ListChecks, LogOut, PlusCircle } from 'lucide-react'
+import { Bell, Home, ListChecks, LogOut, PlusCircle, User } from 'lucide-react'
 import { BrandMark } from './components/BrandMark'
 import { LocaleMenu } from './components/LocaleMenu'
 import { AuthProvider, defaultRouteForRole, useAuth } from './lib/auth'
@@ -12,6 +12,7 @@ import {
   StaffSignInPage,
   UnifiedAuthPage,
 } from './features/AuthPages'
+import { AccountPreferencesView } from './features/AccountPreferences'
 import { AdminOverviewView } from './features/AdminOverview'
 import { AlertsCenterView } from './features/AlertsCenter'
 import { CitizenCasesView } from './features/CitizenHome'
@@ -72,6 +73,8 @@ function Shell() {
   const { session, ready, signOut } = useAuth()
   const [path, navigate] = usePathname()
 
+  const [menuOpen, setMenuOpen] = useState(false)
+
   const citizenDetailId = matchGrievanceDetailId(path, '/citizen/grievances/')
   const officerDetailId = matchGrievanceDetailId(path, '/officer/grievances/')
   const adminDetailId = matchGrievanceDetailId(path, '/admin/grievances/')
@@ -80,6 +83,7 @@ function Shell() {
     path === '/citizen/new' ||
     path === '/citizen/grievances' ||
     path === '/citizen/notifications' ||
+    path === '/citizen/account' ||
     Boolean(citizenDetailId)
   const isOfficerRoute = path === '/officer' || path.startsWith('/officer/')
   const isOfficerRailView = Boolean(
@@ -140,6 +144,7 @@ function Shell() {
         if (path === '/citizen') return <CitizenCasesView mode="home" navigate={navigate} />
         if (path === '/citizen/grievances') return <CitizenCasesView mode="list" navigate={navigate} />
         if (path === '/citizen/notifications') return <CitizenNotificationsView navigate={navigate} />
+        if (path === '/citizen/account') return <AccountPreferencesView navigate={navigate} onSignOut={handleSignOut} />
         if (citizenDetailId) {
           return <GrievanceDetailView grievanceId={citizenDetailId} role="citizen" navigate={navigate} />
         }
@@ -202,7 +207,7 @@ function Shell() {
             <nav className="desktop-nav" aria-label={t('navMain')}>
               <AppLink to="/citizen" navigate={navigate} current={path === '/citizen'}>{t('navHome')}</AppLink>
               <AppLink to="/citizen/new" navigate={navigate} current={path === '/citizen/new'}>{t('navNew')}</AppLink>
-              <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances' || Boolean(citizenDetailId)}>{t('navTrack')}</AppLink>
+              <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances' || Boolean(citizenDetailId)}>{t('navMyGrievances')}</AppLink>
               <AppLink to="/citizen/notifications" navigate={navigate} current={path === '/citizen/notifications'}>{t('navNotifications')}</AppLink>
             </nav>
           )}
@@ -225,6 +230,7 @@ function Shell() {
               <AppLink to="/admin/incidents" navigate={navigate}>{t('staffIncidentsNav')}</AppLink>
               <AppLink to="/admin/alerts" navigate={navigate}>{t('staffAlertsNav')}</AppLink>
               <AppLink to="/intelligence" navigate={navigate}>{t('staffIntelligenceNav')}</AppLink>
+              <AppLink to="/admin/policy" navigate={navigate}>Policy</AppLink>
             </nav>
           )}
 
@@ -237,15 +243,62 @@ function Shell() {
             )}
             <LocaleMenu />
             {session ? (
-              <button
-                type="button"
-                className="secondary-btn signout-btn"
-                aria-label={t('signOut')}
-                onClick={() => void handleSignOut()}
-              >
-                <LogOut size={16} aria-hidden />
-                <span className="signout-label">{t('signOut')}</span>
-              </button>
+              <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  aria-expanded={menuOpen}
+                  aria-label={t('profileMenuLabel')}
+                  onClick={() => setMenuOpen(prev => !prev)}
+                >
+                  <User size={16} aria-hidden />
+                </button>
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      top: '100%',
+                      marginTop: 6,
+                      minWidth: 200,
+                      background: 'var(--surface-card, #fff)',
+                      border: '1px solid var(--border-subtle, #e4dff0)',
+                      borderRadius: 10,
+                      padding: 8,
+                      display: 'grid',
+                      gap: 4,
+                      zIndex: 40,
+                      boxShadow: '0 8px 24px rgba(27, 18, 50, 0.12)',
+                    }}
+                  >
+                    {session.profile.role === 'citizen' && (
+                      <AppLink
+                        to="/citizen/account"
+                        navigate={to => {
+                          setMenuOpen(false)
+                          navigate(to)
+                        }}
+                        className="officer-nav-item"
+                      >
+                        <User size={15} aria-hidden />
+                        <span>{t('navAccount')}</span>
+                      </AppLink>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary-btn signout-btn"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        void handleSignOut()
+                      }}
+                    >
+                      <LogOut size={15} aria-hidden />
+                      <span>{t('signOut')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : (
               isPublicLanding && (
                 <AppLink to="/sign-in" navigate={navigate} className="btn-link">
@@ -277,7 +330,7 @@ function Shell() {
           </AppLink>
           <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances' || Boolean(citizenDetailId)}>
             <ListChecks size={18} aria-hidden />
-            <span>{t('navTrack')}</span>
+            <span>{t('navMyGrievances')}</span>
           </AppLink>
           <AppLink to="/citizen/notifications" navigate={navigate} current={path === '/citizen/notifications'}>
             <Bell size={18} aria-hidden />

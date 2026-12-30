@@ -157,7 +157,11 @@ export function IntelligenceCenterView({
     })
     setRunsCursor(res.data.meta.nextCursor)
     if (!isAppend && res.data.data.length > 0) {
-      setSelectedRunId(prev => prev ?? res.data.data[0]!.runId)
+      const targetGrievanceId = new URLSearchParams(window.location.search).get('grievanceId')
+      const matched = targetGrievanceId
+        ? res.data.data.find(r => r.grievanceId === targetGrievanceId)
+        : undefined
+      setSelectedRunId(prev => matched?.runId ?? prev ?? res.data.data[0]!.runId)
     }
   }, [accessToken, clearAuth, navigate])
 
@@ -515,18 +519,30 @@ export function IntelligenceCenterView({
                       )}
                     </dl>
 
-                    <div className="intel-trace-box">
-                      {(selectedRun.traceUrl ?? approvedTraceUrl) ? (
+                    <div className="intel-trace-box" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {selectedRun.traceUrl && APPROVED_TRACE_URL_RE.test(selectedRun.traceUrl) && (
                         <a
-                          href={selectedRun.traceUrl ?? approvedTraceUrl ?? '#'}
+                          href={selectedRun.traceUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-link secondary-btn intel-trace-link"
                         >
                           <ExternalLink size={15} aria-hidden />
-                          <span>{selectedRun.traceUrl ? t('runOpenTrace') : t('intelTraceLinkLabel')}</span>
+                          <span>{t('runOpenTrace')}</span>
                         </a>
-                      ) : (
+                      )}
+                      {approvedTraceUrl && (
+                        <a
+                          href={approvedTraceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-link secondary-btn intel-trace-link"
+                        >
+                          <ExternalLink size={15} aria-hidden />
+                          <span>{t('intelTraceLinkLabel')}</span>
+                        </a>
+                      )}
+                      {!(selectedRun.traceUrl && APPROVED_TRACE_URL_RE.test(selectedRun.traceUrl)) && !approvedTraceUrl && (
                         <p className="detail-sim-note">{t('intelTraceUnavailable')}</p>
                       )}
                       {!isTerminalRun && eventsPayload && (

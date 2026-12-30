@@ -5,6 +5,7 @@ import { language, priority, routes, type RouteResponse } from '@nivaran/contrac
 import { ActionButton } from '../components/ActionButton'
 import { Field } from '../components/Field'
 import { StatePanel } from '../components/StatePanel'
+import { StatusLabel } from '../components/StatusLabel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { AppLink } from '../lib/router'
@@ -26,6 +27,46 @@ type ChatTurn = {
   sender: 'citizen' | 'assistant'
   source?: 'text' | 'transcript'
   text: string
+}
+
+const PENDING_INTAKE_STORAGE_KEY = 'nivaran.intake.pending'
+
+type StoredPendingIntake = {
+  readonly conversationId: string
+  readonly confirmKey: string
+  readonly pendingOffline: boolean
+}
+
+function readStoredPendingIntake(): StoredPendingIntake | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_INTAKE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredPendingIntake>
+    if (
+      typeof parsed.conversationId === 'string' &&
+      parsed.conversationId.length > 0 &&
+      typeof parsed.confirmKey === 'string' &&
+      parsed.confirmKey.length > 0
+    ) {
+      return {
+        conversationId: parsed.conversationId,
+        confirmKey: parsed.confirmKey,
+        pendingOffline: Boolean(parsed.pendingOffline),
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredPendingIntake(value: StoredPendingIntake | null) {
+  try {
+    if (!value) sessionStorage.removeItem(PENDING_INTAKE_STORAGE_KEY)
+    else sessionStorage.setItem(PENDING_INTAKE_STORAGE_KEY, JSON.stringify(value))
+  } catch {
+    // Ignore storage failures
+  }
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -85,9 +126,10 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const { t, i18n } = useTranslation()
   const { accessToken, clearAuth } = useAuth()
 
+  const initialStoredRef = useRef<StoredPendingIntake | null>(readStoredPendingIntake())
   const [conversationId, setConversationId] = useState<string | null>(() => {
     const fromUrl = new URLSearchParams(window.location.search).get('conversation')
-    return fromUrl || null
+    return fromUrl || initialStoredRef.current?.conversationId || null
   })
   const preferredInputRef = useRef<'voice' | 'text' | null>((() => {
     const param = new URLSearchParams(window.location.search).get('input')
@@ -123,8 +165,15 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const [categoriesError, setCategoriesError] = useState(false)
   const [savingDraft, setSavingDraft] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [confirmKey, setConfirmKey] = useState<string>(() => crypto.randomUUID())
+  const [pendingOffline, setPendingOffline] = useState<boolean>(
+    () => Boolean(initialStoredRef.current?.pendingOffline),
+  )
+  const [retryingOffline, setRetryingOffline] = useState(false)
+  const [confirmKey, setConfirmKey] = useState<string>(
+    () => initialStoredRef.current?.confirmKey ?? crypto.randomUUID(),
+  )
   const [submission, setSubmission] = useState<Submission | null>(null)
+  const [dynamicQuestions, setDynamicQuestions] = useState<Array<{ fieldId: string; prompt: string }>>([])
   const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
   const [infoNotice, setInfoNotice] = useState<string | null>(null)
   const [reloadRetry, setReloadRetry] = useState<{ preserveLocalDraft: boolean; reason: 'conflict' | 'restore' } | null>(null)
@@ -294,13 +343,17 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSavedDraft(state.draft)
     if (!preserveLocalDraft) setDraft(state.draft)
     setMissingFields(state.missingFields)
-    setConfirmKey(crypto.randomUUID())
+    if (!pendingOffline) {
+      setConfirmKey(crypto.randomUUID())
+    }
     setReloadRetry(null)
     if (state.status === 'CONFIRMED' && state.submission) {
+      writeStoredPendingIntake(null)
+      setPendingOffline(false)
       setSubmission(state.submission)
     }
     return true
-  }, [accessToken, handleAuthFailure])
+  }, [accessToken, handleAuthFailure, pendingOffline])
 
   useEffect(() => {
     if (!shouldRestoreFromUrlRef.current || !conversationId || !accessToken || submission) return
@@ -333,10 +386,11 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     const newId = res.data.data.conversationId
     shouldRestoreFromUrlRef.current = false
     setConversationId(newId)
+    writeStoredPendingIntake({ conversationId: newId, confirmKey, pendingOffline: false })
     window.history.replaceState(null, '', `/citizen/new?conversation=${encodeURIComponent(newId)}`)
   }
 
-  async function handleConflict(convId: string, requestId: string | undefined, preserveLocalDraft: boolean) {
+  const handleConflict = useCallback(async (convId: string, requestId: string | undefined, preserveLocalDraft: boolean) => {
     const reloaded = await reloadConversation(convId, preserveLocalDraft)
     if (reloaded) {
       const msg = preserveLocalDraft ? t('errConflict') : t('errConflictReloaded')
@@ -347,7 +401,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       setReloadRetry({ preserveLocalDraft, reason: 'conflict' })
       setError({ message: t('errConflictReloadFailed'), requestId })
     }
-  }
+  }, [reloadConversation, t])
 
   async function sendMessage(e: FormEvent) {
     e.preventDefault()
@@ -440,7 +494,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setConfirmKey(crypto.randomUUID())
   }
 
-  async function confirmSubmission() {
+  const executeConfirm = useCallback(async () => {
     if (!accessToken || !conversationId || confirming || savingDraft) return
     if (isDraftDirty) {
       setError({ message: t('saveDraftFirst') })
@@ -452,6 +506,13 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     })
     if (!parsed.success) {
       setError({ message: t('errValidation') })
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setPendingOffline(true)
+      writeStoredPendingIntake({ conversationId, confirmKey, pendingOffline: true })
+      setInfoNotice(t('offlinePendingNotice'))
+      setError(null)
       return
     }
     setConfirming(true)
@@ -466,6 +527,12 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setConfirming(false)
     if (!res.ok) {
       if (handleAuthFailure(res.code)) return
+      if (res.code === 'DEPENDENCY_UNAVAILABLE' || res.code === 'NETWORK') {
+        setPendingOffline(true)
+        writeStoredPendingIntake({ conversationId, confirmKey, pendingOffline: true })
+        setInfoNotice(t('offlinePendingNotice'))
+        return
+      }
       if (res.code === 'CONFLICT') {
         await handleConflict(conversationId, res.requestId, false)
         return
@@ -473,7 +540,78 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       setError({ message: t(errorKeyForCode(res.code)), requestId: res.requestId })
       return
     }
+    writeStoredPendingIntake(null)
+    setPendingOffline(false)
     setSubmission(res.data.data)
+  }, [accessToken, conversationId, confirming, savingDraft, isDraftDirty, draftVersion, confirmKey, t, handleAuthFailure, handleConflict])
+
+  const retryPendingConfirmation = useCallback(async () => {
+    if (!accessToken || !conversationId || retryingOffline || confirming) return
+    setRetryingOffline(true)
+    setError(null)
+    setInfoNotice(t('reconcilingNotice'))
+    // Reconcile lost response before retrying confirm with the same idempotencyKey
+    const stateRes = await callApi({
+      route: 'conversation',
+      params: { id: conversationId },
+      token: accessToken,
+    })
+    if (stateRes.ok && stateRes.data.data.status === 'CONFIRMED' && stateRes.data.data.submission) {
+      setRetryingOffline(false)
+      writeStoredPendingIntake(null)
+      setPendingOffline(false)
+      setInfoNotice(null)
+      setSubmission(stateRes.data.data.submission)
+      return
+    }
+    setRetryingOffline(false)
+    await executeConfirm()
+  }, [accessToken, conversationId, retryingOffline, confirming, t, executeConfirm])
+
+  useEffect(() => {
+    if (!pendingOffline || !conversationId || submission) return
+    const onOnline = () => {
+      void retryPendingConfirmation()
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [pendingOffline, conversationId, submission, retryPendingConfirmation])
+
+  useEffect(() => {
+    if (!accessToken || !draft.categoryId) {
+      setDynamicQuestions([])
+      return
+    }
+    const controller = new AbortController()
+    void fetch('/api/v1/policy-live/evaluate', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${accessToken}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        categoryId: draft.categoryId,
+        taluka: draft.location?.trim() || null,
+        submittedOn: new Date().toISOString().slice(0, 10),
+      }),
+    })
+      .then(async res => {
+        if (!res.ok || controller.signal.aborted) return
+        const payload = (await res.json()) as {
+          data?: { found?: boolean; fields?: Array<{ fieldId: string; prompt: string }> }
+        }
+        if (controller.signal.aborted || !payload.data?.found) return
+        setDynamicQuestions(
+          (payload.data.fields ?? []).map(f => ({ fieldId: f.fieldId, prompt: f.prompt })),
+        )
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [accessToken, draft.categoryId, draft.location])
+
+  async function confirmSubmission() {
+    await executeConfirm()
   }
 
   if (submission) {
@@ -538,6 +676,30 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
           <h1>{t('newTitle')}</h1>
           <p className="demo-banner">{t('newSubtitle')}</p>
         </div>
+        {conversationId && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <StatusLabel
+              tone={retryingOffline ? 'action' : pendingOffline ? 'warn' : 'neutral'}
+              label={
+                retryingOffline
+                  ? t('submissionStateRetrying')
+                  : pendingOffline
+                    ? t('submissionStatePending')
+                    : t('submissionStateSaved')
+              }
+            />
+            {pendingOffline && (
+              <ActionButton
+                type="button"
+                variant="secondary"
+                disabled={retryingOffline || confirming}
+                onClick={() => void retryPendingConfirmation()}
+              >
+                {retryingOffline ? t('submissionStateRetrying') : t('retrySubmissionBtn')}
+              </ActionButton>
+            )}
+          </div>
+        )}
       </div>
 
       <IntakeStepper step={currentStep} />
@@ -713,6 +875,17 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                 <ul>
                   {missingFields.map(field => (
                     <li key={field}>{t(`field${field.charAt(0).toUpperCase()}${field.slice(1)}` as 'fieldDescription')}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {dynamicQuestions.length > 0 && (
+              <div className="missing-box" role="status" style={{ marginTop: 10 }}>
+                <h3>{t('dynamicPolicyTitle')}</h3>
+                <p className="field-hint" style={{ margin: '4px 0' }}>{t('dynamicPolicyFollowUps')}</p>
+                <ul>
+                  {dynamicQuestions.map(q => (
+                    <li key={q.fieldId}>{q.prompt}</li>
                   ))}
                 </ul>
               </div>

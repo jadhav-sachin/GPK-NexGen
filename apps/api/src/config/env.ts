@@ -81,6 +81,9 @@ export function loadSettings(): Settings {
 
 export function databaseCA(config: Settings) {
   const file = resolve(root, config.DATABASE_CA_FILE ?? '.local/supabase.crt')
-  if (!config.DATABASE_CA_FILE && !existsSync(file)) return undefined
+  if (!existsSync(file)) {
+    if (!config.DATABASE_CA_FILE) return undefined
+    throw new Error('Invalid configuration: DATABASE_CA_FILE')
+  }
   return readFileSync(file, 'utf8')
 }

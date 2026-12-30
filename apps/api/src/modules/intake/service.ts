@@ -109,6 +109,20 @@ export function createIntakeService(deps: {
       })
     },
 
+    async listOpenConversations(caller: HumanCaller, limit = 10) {
+      assertCitizenOwner(caller)
+      if (!store.listOpenConversations) return []
+      const rows = await store.listOpenConversations(caller.principal.profile.userId, Math.max(1, Math.min(20, limit)))
+      return rows.map(r => ({
+        conversationId: r.conversationId,
+        language: r.language,
+        status: r.status,
+        draftVersion: r.draftVersion,
+        summaryPreview: r.draft.description ? r.draft.description.trim().slice(0, 120) : null,
+        updatedAt: r.updatedAt,
+      }))
+    },
+
     async getConversation(
       caller: HumanCaller,
       conversationId: string,
