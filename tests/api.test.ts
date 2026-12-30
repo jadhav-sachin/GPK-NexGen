@@ -62,3 +62,10 @@ it.each([[routes.health.path + '?unknown=1', 400], [routes.grievances.path, 404]
     expect(errorEnvelope.safeParse(body).success).toBe(true)
   },
 )
+
+it('returns 503 DEPENDENCY_UNAVAILABLE instead of 404 on /api/v1/auth/* when auth is unconfigured', async () => {
+  const { response, body } = await request(createApp(), routes.signUp.path)
+  expect(response.status).toBe(503)
+  const { error } = errorEnvelope.parse(body)
+  expect(error.code).toBe('DEPENDENCY_UNAVAILABLE')
+})

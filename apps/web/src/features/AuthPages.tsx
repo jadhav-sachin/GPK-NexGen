@@ -4,7 +4,7 @@ import { ArrowLeft, Eye, EyeOff, ShieldCheck } from 'lucide-react'
 import { routes } from '@nivaran/contracts'
 import { StatePanel } from '../components/StatePanel'
 import { callApi, errorKeyForCode } from '../lib/api'
-import { defaultRouteForRole, sanitizeReturnTo, useAuth } from '../lib/auth'
+import { defaultRouteForRole, defaultRouteForSession, sanitizeReturnTo, useAuth } from '../lib/auth'
 import { AppLink } from '../lib/router'
 
 function AuthCardShell({
@@ -171,7 +171,21 @@ export function UnifiedAuthPage({
       }
       setAuth(res.data.data.session, res.data.data.accessToken)
       const returnTo = new URLSearchParams(window.location.search).get('returnTo')
-      navigate(sanitizeReturnTo(returnTo, res.data.data.session.profile.role), true)
+      const nextSession = res.data.data.session
+      if (returnTo && returnTo.trim()) {
+        const safeTarget = sanitizeReturnTo(returnTo, nextSession.profile.role)
+        if (
+          nextSession.profile.role === 'citizen' &&
+          nextSession.profile.profileComplete === false &&
+          (safeTarget === '/citizen/new' || safeTarget === '/citizen/profile' || safeTarget === '/citizen/account')
+        ) {
+          navigate('/citizen/complete-profile', true)
+        } else {
+          navigate(safeTarget, true)
+        }
+      } else {
+        navigate(defaultRouteForSession(nextSession), true)
+      }
       return
     }
 
@@ -209,6 +223,10 @@ export function UnifiedAuthPage({
       return
     }
     setAuth(payload.session, payload.accessToken)
+    if (payload.session.profile.role === 'citizen') {
+      navigate('/citizen/complete-profile', true)
+      return
+    }
     const returnTo = new URLSearchParams(window.location.search).get('returnTo')
     navigate(
       sanitizeReturnTo(returnTo, payload.session.profile.role) ||

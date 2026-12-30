@@ -78,9 +78,18 @@ export const EMPTY_DRAFT: IntakeDraft = {
   urgency: null,
 }
 
+const GREETING_ONLY_RE =
+  /^(?:hi+|hello+|hey+|hii+|helo|namaste|namaskar|good\s+(?:morning|afternoon|evening|day)|greetings|thanks?|thank\s+you|ok|okay|yes|no|नमस्ते|नमस्कार|हॅलो|हेलो|धन्यवाद|ठीक\s+है|ठीक\s+आहे|हो|नाही)[!.,।\s]*$/i
+
+export function isGreetingOrNonIssue(text: string): boolean {
+  const cleaned = text.replace(/\s+/g, ' ').trim()
+  if (!cleaned) return true
+  return GREETING_ONLY_RE.test(cleaned)
+}
+
 export function deriveFallbackTitle(text: string): string | null {
   const cleaned = text.replace(/\s+/g, ' ').trim()
-  if (!cleaned) return null
+  if (!cleaned || isGreetingOrNonIssue(cleaned)) return null
   const firstSentence = cleaned.split(/[.?!।\n]/)[0]?.trim() || cleaned
   if (firstSentence.length <= 80) return firstSentence
   const slice = firstSentence.slice(0, 80)
@@ -194,6 +203,20 @@ export function createFallbackIntakeExtractor(): IntakeExtractor {
           malformedFallback: false,
         }
       }
+      if (!image && isGreetingOrNonIssue(trimmedMsg) && !currentDraft.description) {
+        const reply =
+          language === 'hi'
+            ? 'नमस्ते! कृपया अपनी नागरिक समस्या का विवरण बताएँ (जैसे समस्या क्या है, स्थान कहाँ है, और यह कितनी ज़रूरी है)।'
+            : language === 'mr'
+              ? 'नमस्कार! कृपया तुमच्या नागरी समस्येचे वर्णन करा (उदा. समस्या काय आहे, ठिकाण कोणते आहे आणि ती किती तातडीची आहे).'
+              : 'Hello! Please describe the civic issue you would like to report, including where it is located and how urgent it is.'
+        return {
+          reply,
+          draft: { ...currentDraft },
+          confidence: null,
+          malformedFallback: false,
+        }
+      }
       const merged: IntakeDraft = {
         title: currentDraft.title ?? deriveFallbackTitle(trimmedMsg),
         description: currentDraft.description ?? (trimmedMsg || null),
@@ -259,6 +282,7 @@ export function createGeminiIntakeExtractor(
         ...visionLines,
         'Return strictly valid JSON with keys: reply, title, description, categoryId, location, urgency, confidence.',
         'title must be a concise, plain-text grievance headline (4 to 10 words) summarizing the core issue in the matched reply language, or null if no issue has been described yet.',
+        'If the citizen message is only a greeting, pleasantry, or small talk (such as "hello", "hi", "namaste", "नमस्ते", "नमस्कार") without describing an actual civic problem, keep title, description, categoryId, location, and urgency as null (preserving currentDraft) and respond politely asking them to describe their civic issue.',
         'categoryId must be strictly chosen from the provided dataset category IDs based on the issue, or null when uncertain. Never invent a categoryId.',
         'urgency must be strictly determined as LOW, MEDIUM, HIGH, or CRITICAL based on severity/safety context and the matching dataset category default priority, or null when uncertain.',
         'confidence must be an honest uncalibrated number between 0 and 1 reflecting certainty in the extracted category and fields, or null when uncertain or incomplete. Never inflate confidence.',
@@ -312,13 +336,24 @@ export function createGeminiIntakeExtractor(
             continue
           }
           // Preserve original citizen description when the model only saw a redacted copy.
-          const sanitizedCandidate = {
-            ...validated.data,
-            description:
-              validated.data.description && !/\[(EMAIL|URL|PHONE|ID)\]/.test(validated.data.description)
-                ? validated.data.description
-                : currentDraft.description ?? message.trim(),
-          }
+          const isGreetingOnly = !image && isGreetingOrNonIssue(trimmedMessage) && !currentDraft.description
+          const sanitizedCandidate = isGreetingOnly
+            ? {
+                ...validated.data,
+                title: null,
+                description: null,
+                categoryId: null,
+                location: null,
+                urgency: null,
+                confidence: null,
+              }
+            : {
+                ...validated.data,
+                description:
+                  validated.data.description && !/\[(EMAIL|URL|PHONE|ID)\]/.test(validated.data.description)
+                    ? validated.data.description
+                    : currentDraft.description ?? message.trim(),
+              }
           const { draft, categoryWasRejected } = mergeWithAllowedCategories(sanitizedCandidate, currentDraft, categories)
           // Fail closed: if categoryId was not explicitly returned on this turn, was rejected/hallucinated, or remains null, clear confidence to null.
           const rawConfidence = normalizeExtractionConfidence(validated.data.confidence)
@@ -352,13 +387,16 @@ export function createGeminiIntakeExtractor(
         }
       }
 
-      const safeDraft: IntakeDraft = {
-        title: currentDraft.title ?? (trimmedMessage ? deriveFallbackTitle(trimmedMessage) : null),
-        description: currentDraft.description ?? (trimmedMessage || null),
-        categoryId: currentDraft.categoryId,
-        location: currentDraft.location,
-        urgency: currentDraft.urgency,
-      }
+      const isGreetingFallback = !image && isGreetingOrNonIssue(trimmedMessage) && !currentDraft.description
+      const safeDraft: IntakeDraft = isGreetingFallback
+        ? { ...currentDraft }
+        : {
+            title: currentDraft.title ?? (trimmedMessage ? deriveFallbackTitle(trimmedMessage) : null),
+            description: currentDraft.description ?? (trimmedMessage || null),
+            categoryId: currentDraft.categoryId,
+            location: currentDraft.location,
+            urgency: currentDraft.urgency,
+          }
       return {
         reply: localizedDraftReply(language, computeMissingFields(safeDraft)),
         draft: safeDraft,

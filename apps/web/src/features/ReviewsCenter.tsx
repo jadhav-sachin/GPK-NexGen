@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, CheckCircle2, ClipboardCheck } from 'lucide-react'
+import { ArrowRight, ClipboardCheck } from 'lucide-react'
 import type { RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { EmptyState } from '../components/EmptyState'
-import { Field } from '../components/Field'
 import { LoadingState } from '../components/LoadingState'
 import { StaffShell } from '../components/StaffShell'
 import { StatePanel } from '../components/StatePanel'
@@ -13,6 +12,8 @@ import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
 import { AppLink } from '../lib/router'
+import { formatIstDate } from './citizen-format'
+import { getStaffPortalStrings } from './staff-portal-locale'
 
 type ReviewItem = RouteResponse<'reviews'>['data'][number]
 
@@ -27,23 +28,16 @@ export function ReviewsCenterView({
 }) {
   const { t, i18n } = useTranslation()
   const { session, accessToken, clearAuth } = useAuth()
+  const staffStrings = getStaffPortalStrings(i18n.language)
   const [reviews, setReviews] = useState<ReviewItem[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [departments, setDepartments] = useState<Map<string, string>>(() => new Map())
-  const [reasons, setReasons] = useState<Record<string, string>>({})
-  const [submittingId, setSubmittingId] = useState<string | null>(null)
   const [error, setError] = useState<{ key: LocaleKey; requestId?: string | undefined; isAppend?: boolean } | null>(null)
-  const [actionNotice, setActionNotice] = useState<{ tone: 'info' | 'error'; key: LocaleKey; requestId?: string | undefined } | null>(null)
-  const retryKeysRef = useRef<Map<string, string>>(new Map())
   const abortRef = useRef<AbortController | null>(null)
 
   const basePath = role === 'admin' ? '/admin' : '/officer'
-  const dateFormatter = useMemo(
-    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }),
-    [i18n.language],
-  )
 
   useEffect(() => {
     setDepartments(new Map())
@@ -80,7 +74,7 @@ export function ReviewsCenterView({
       route: 'reviews',
       token: accessToken,
       signal: controller.signal,
-      input: { limit: 20, ...(cursor ? { cursor } : {}) },
+      input: { limit: 25, ...(cursor ? { cursor } : {}) },
     })
     if (controller.signal.aborted) return
     if (isAppend) setLoadingMore(false)
@@ -108,55 +102,6 @@ export function ReviewsCenterView({
     return () => abortRef.current?.abort()
   }, [loadPage])
 
-  async function submitDecision(item: ReviewItem, decision: 'APPROVE' | 'REJECT_RECOMMENDATION') {
-    if (!accessToken || submittingId) return
-    const reasonText = (reasons[item.reviewId] ?? '').trim()
-    if (!reasonText) {
-      setActionNotice({ tone: 'error', key: 'reviewDecisionReasonRequired' })
-      return
-    }
-    const cacheKey = `${item.reviewId}:${item.version}:${decision}:${reasonText}`
-    let idempotencyKey = retryKeysRef.current.get(cacheKey)
-    if (!idempotencyKey) {
-      idempotencyKey = crypto.randomUUID()
-      retryKeysRef.current.set(cacheKey, idempotencyKey)
-    }
-    setSubmittingId(item.reviewId)
-    setActionNotice(null)
-
-    const res = await callApi({
-      route: 'decide',
-      params: { id: item.reviewId },
-      token: accessToken,
-      input: {
-        decision,
-        reason: reasonText,
-        expectedVersion: item.version,
-        idempotencyKey,
-      },
-    })
-    setSubmittingId(null)
-
-    if (!res.ok) {
-      if (res.code === 'UNAUTHENTICATED') {
-        clearAuth(true)
-        navigate(`/sign-in?returnTo=${encodeURIComponent(window.location.pathname)}`, true)
-        return
-      }
-      if (res.code === 'CONFLICT') {
-        retryKeysRef.current.delete(cacheKey)
-        setActionNotice({ tone: 'error', key: 'actionConflictReloaded', requestId: res.requestId })
-        void loadPage()
-        return
-      }
-      setActionNotice({ tone: 'error', key: errorKeyForCode(res.code), requestId: res.requestId })
-      return
-    }
-    retryKeysRef.current.delete(cacheKey)
-    setReviews(prev => prev.filter(r => r.reviewId !== item.reviewId))
-    setActionNotice({ tone: 'info', key: 'reviewDecisionSaved' })
-  }
-
   const deptName =
     role === 'admin'
       ? t('allDepartments')
@@ -170,19 +115,10 @@ export function ReviewsCenterView({
       active="reviews"
       deptName={deptName}
       title={t('reviewsTitle')}
-      subtitle={t('reviewsSubtitle')}
+      titleBadge={!loading ? <span className="staff-count-pill tabular">{reviews.length}{nextCursor ? '+' : ''}</span> : undefined}
       navigate={navigate}
       onSignOut={onSignOut}
     >
-      {actionNotice && (
-        <StatePanel
-          tone={actionNotice.tone}
-          message={t(actionNotice.key)}
-          requestId={actionNotice.requestId}
-          referenceLabel={t('reference')}
-        />
-      )}
-
       {loading && <LoadingState label={t('loadingReviews')} rows={3} />}
 
       {!loading && error && reviews.length === 0 && (
@@ -205,77 +141,81 @@ export function ReviewsCenterView({
       )}
 
       {!loading && reviews.length > 0 && (
-        <div className="ops-card-list">
-          {reviews.map(item => {
-            const g = item.grievance
-            const gDept = g.departmentId
-              ? (departments.get(g.departmentId) ?? t('departmentPending'))
-              : t('unassignedLabel')
-            const isBusy = submittingId === item.reviewId
-            return (
-              <article key={item.reviewId} className="ops-card">
-                <div className="ops-card-header">
-                  <div className="ops-card-refs">
-                    <span className="case-ref tabular">{g.reference}</span>
-                    <span className="review-reason-chip">{t(`reviewReason_${item.reason}`)}</span>
-                    <span className="detail-priority-chip">{t(`priority_${g.priority}`)}</span>
+        <div className="ops-table-shell">
+          <div className="ops-list-head ops-reviews-head" aria-hidden="true">
+            <span>{staffStrings.caseColumn}</span>
+            <span>{staffStrings.reasonColumn}</span>
+            <span>{t('priorityFilterLabel')}</span>
+            <span>{staffStrings.statusColumnLabel}</span>
+            <span className="ops-col-right">{staffStrings.actionsLabel}</span>
+          </div>
+
+          <ul className="ops-row-list">
+            {reviews.map(item => {
+              const g = item.grievance
+              const gDept =
+                role === 'admin'
+                  ? g.departmentId
+                    ? (departments.get(g.departmentId) ?? t('departmentPending'))
+                    : t('unassignedLabel')
+                  : null
+              return (
+                <li key={item.reviewId} className="ops-list-row ops-reviews-row">
+                  <div className="ops-row-main">
+                    <div className="ops-row-id-line">
+                      <span className="case-ref tabular">{g.reference}</span>
+                      <span className="ops-row-date tabular">
+                        {t('submittedOn')} {formatIstDate(g.submittedAt, i18n.language)}
+                      </span>
+                      {gDept && <span className="ops-row-dept">{gDept}</span>}
+                    </div>
+                    <strong className="ops-row-title">{g.summary ?? t('noSummaryYet')}</strong>
                   </div>
-                  <StatusLabel label={t(`status_${g.status}`)} tone={toneForGrievanceStatus(g.status)} />
-                </div>
 
-                <h2>{g.summary ?? t('noSummaryYet')}</h2>
-                <div className="ops-meta-row">
-                  <span>{t('departmentLabel')}: <strong>{gDept}</strong></span>
-                  <span className="tabular">{t('submittedOn')}: {dateFormatter.format(new Date(g.submittedAt))}</span>
-                </div>
+                  <div className="ops-row-reason">
+                    <span className="review-reason-chip">{t(`reviewReason_${item.reason}`)}</span>
+                  </div>
 
-                <Field htmlFor={`review-reason-${item.reviewId}`} label={t('reviewDecisionReasonLabel')}>
-                  <textarea
-                    id={`review-reason-${item.reviewId}`}
-                    rows={2}
-                    placeholder={t('reviewDecisionReasonPlaceholder')}
-                    value={reasons[item.reviewId] ?? ''}
-                    onChange={e => setReasons(prev => ({ ...prev, [item.reviewId]: e.target.value }))}
-                  />
-                </Field>
+                  <div className="ops-row-priority">
+                    <span className="ops-priority-pill" data-priority={g.priority}>
+                      <span className="ops-priority-dot" aria-hidden="true" />
+                      <span>{t(`priority_${g.priority}`)}</span>
+                    </span>
+                  </div>
 
-                <div className="ops-actions-row">
-                  <ActionButton disabled={isBusy} onClick={() => void submitDecision(item, 'APPROVE')}>
-                    <CheckCircle2 size={15} aria-hidden />
-                    <span>{isBusy ? t('reviewSubmitting') : t('reviewApproveCta')}</span>
-                  </ActionButton>
-                  <ActionButton
-                    variant="secondary"
-                    disabled={isBusy}
-                    onClick={() => void submitDecision(item, 'REJECT_RECOMMENDATION')}
-                  >
-                    {t('reviewRejectCta')}
-                  </ActionButton>
-                  <AppLink
-                    to={`${basePath}/grievances/${g.grievanceId}`}
-                    navigate={navigate}
-                    className="section-link"
-                  >
-                    <span>{t('viewFullCaseLink')}</span>
-                    <ArrowRight size={15} aria-hidden />
-                  </AppLink>
-                </div>
-              </article>
-            )
-          })}
+                  <div className="ops-row-status">
+                    <StatusLabel label={t(`status_${g.status}`)} tone={toneForGrievanceStatus(g.status)} />
+                  </div>
+
+                  <div className="ops-row-action">
+                    <AppLink
+                      to={`${basePath}/reviews/${item.reviewId}`}
+                      navigate={navigate}
+                      className="ops-view-btn"
+                    >
+                      <span>{staffStrings.reviewActionBtn}</span>
+                      <ArrowRight size={14} aria-hidden />
+                    </AppLink>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
 
           {error && (
-            <StatePanel
-              tone="error"
-              message={t(error.key)}
-              requestId={error.requestId}
-              referenceLabel={t('reference')}
-              action={
-                <ActionButton onClick={() => void loadPage(error.isAppend ? (nextCursor ?? undefined) : undefined)}>
-                  {t('retry')}
-                </ActionButton>
-              }
-            />
+            <div className="load-more-error">
+              <StatePanel
+                tone="error"
+                message={t(error.key)}
+                requestId={error.requestId}
+                referenceLabel={t('reference')}
+                action={
+                  <ActionButton onClick={() => void loadPage(error.isAppend ? (nextCursor ?? undefined) : undefined)}>
+                    {t('retry')}
+                  </ActionButton>
+                }
+              />
+            </div>
           )}
 
           {nextCursor && (

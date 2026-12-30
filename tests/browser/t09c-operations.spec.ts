@@ -218,7 +218,7 @@ test('T09c citizen inbox retry idempotency and confirm-then-dispute reopen on sa
   // 1) Notification inbox: retry preserves idempotencyKey and navigates to individual case
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/citizen/notifications')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.notificationsTitle)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.navNotifications)
   await expect(page.getByText(dictionaries.en.notif_grievance_resolved)).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('t09c-inbox-en-1440.png'), fullPage: true })
@@ -226,11 +226,12 @@ test('T09c citizen inbox retry idempotency and confirm-then-dispute reopen on sa
   await page.getByRole('button', { name: dictionaries.en.markAsRead }).click()
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)
   await page.getByRole('button', { name: dictionaries.en.markAsRead }).click()
-  await expect(page.getByText(dictionaries.en.notificationReadLabel)).toBeVisible()
+  await expect(page.locator('.cz-feed-row').first()).not.toHaveClass(/is-unread/)
+  await expect(page.getByRole('button', { name: dictionaries.en.markAsRead })).toHaveCount(0)
   expect(readKeys[0]).toBe(readKeys[1])
 
-  // Open individual grievance and verify confirm -> CLOSED -> dispute -> REOPENED on same version 1
-  await page.getByRole('link', { name: dictionaries.en.notificationOpenCase }).click()
+  // Open individual grievance by clicking notification and verify confirm -> CLOSED -> dispute -> REOPENED on same version 1
+  await page.locator('.cz-feed-link').first().click()
   await expect(page).toHaveURL(`/citizen/grievances/${GRIEVANCE_ID}`)
   await expect(page.getByText(dictionaries.en.resolutionHistoryTitle)).toBeVisible()
   await page.getByRole('button', { name: dictionaries.en.feedbackConfirmCta }).click()
@@ -566,11 +567,14 @@ test('T09c admin overview, reviews, incidents, SLA alerts, staff actions, and en
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('t09c-admin-overview-1440.png'), fullPage: true })
 
-  // Reviews center: reason + approve decision
+  // Reviews center: compact row -> open individual review -> reason + approve decision + confirm
   await page.goto('/admin/reviews')
   await expect(page.getByText(dictionaries.en.reviewReason_IDENTITY_HIDING)).toBeVisible()
+  await expect(page.getByRole('button', { name: dictionaries.en.reviewApproveCta })).toHaveCount(0)
+  await page.locator('.ops-view-btn').first().click()
   await page.getByLabel(dictionaries.en.reviewDecisionReasonLabel).fill('Verified and assigned to central desk')
   await page.getByRole('button', { name: dictionaries.en.reviewApproveCta }).click()
+  await page.getByRole('button', { name: 'Confirm decision' }).click()
   await expect(page.getByText(dictionaries.en.reviewDecisionSaved)).toBeVisible()
 
   // Incidents center: real evidence + reject link + individual link preserved (even on minimal response)

@@ -482,18 +482,11 @@ export function createGrievanceService(deps: {
               : null
         const dueAt = existing.dueAt ?? (policy ? computeDueAt(existing.submittedAt, policy.slaDays) : null)
 
-        const preservedSummary =
-          existing.summary && !isInternalPolicySummary(existing.summary)
-            ? existing.summary
-            : input.summary && !isInternalPolicySummary(input.summary)
-              ? input.summary
-              : deriveSummaryFromDescription(existing.description)
-
         const updated = await tx.updateGrievanceVersioned(existing.grievanceId, existing.version, {
           categoryId: policy ? policy.categoryId : null,
           departmentId: nextDeptId,
           assignee: policy ? policy.defaultAssignee : null,
-          summary: preservedSummary,
+          summary: input.summary,
           sentiment: input.sentiment ?? null,
           confidence: input.confidence,
           priority: input.priority ?? policy?.defaultPriority ?? existing.priority,

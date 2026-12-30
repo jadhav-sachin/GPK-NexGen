@@ -209,29 +209,22 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await page.locator('#signup-password').fill('SafePassword123!')
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenWelcomeTitle)
+  await expect(page).toHaveURL(/\/citizen\/complete-profile$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.cpTitle)
 
-  // Sign out and sign in via unified mode switcher
-  await page.getByRole('button', { name: dictionaries.en.profileMenuLabel }).click()
+  // Sign out from Complete Profile and sign in via unified mode switcher
   await page.getByRole('button', { name: dictionaries.en.signOut }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
   await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenWelcomeTitle)
-
-  // Navigate to new grievance intake
-  await page.getByRole('link', { name: dictionaries.en.newGrievanceCta }).first().click()
   await expect(page).toHaveURL(/\/citizen\/new$/)
-  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
 
   // Send text message -> missing details highlighted
   await page.getByLabel(dictionaries.en.messageLabel).fill('Water pipe leaking near the park')
   await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
   await expect(page.getByText('Please confirm the broad locality and urgency.')).toBeVisible()
-  await expect(page.getByText(`${dictionaries.en.draftVersionLabel} · 2`)).toBeVisible()
+  await expect(page.getByText(dictionaries.en.citizenDraftSavedLabel)).toBeVisible()
 
   // Edit draft -> Confirm disabled while dirty until saved (version 3); category & urgency are read-only AI fields
   await page.getByLabel(dictionaries.en.fieldTitle).fill('Park water pipe leak')
@@ -241,7 +234,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await expect(page.getByRole('button', { name: dictionaries.en.confirmBtnShort })).toBeDisabled()
   await expect(page.getByText(dictionaries.en.saveDraftFirst)).toBeVisible()
   await page.getByRole('button', { name: dictionaries.en.saveDraft }).click()
-  await expect(page.getByText(`${dictionaries.en.draftVersionLabel} · 3`)).toBeVisible()
+  await expect(page.getByText(dictionaries.en.citizenDraftSavedLabel)).toBeVisible()
   expect(currentDraftVersion).toBe(3)
   await expect(page.getByRole('button', { name: dictionaries.en.confirmBtnShort })).toBeEnabled()
 
@@ -260,7 +253,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.forbiddenTitle)
 
   // Sign out clears session
-  await page.getByRole('button', { name: dictionaries.en.profileMenuLabel }).click()
+  await page.goto('/citizen/profile')
   await page.getByRole('button', { name: dictionaries.en.signOut }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
 })
@@ -289,7 +282,7 @@ test('citizen intake is localized in en, hi, mr and passes axe accessibility at 
     for (const locale of language.options) {
       await page.getByLabel(dictionaries[locale === 'en' ? 'en' : locale].language).or(page.locator('.picker select')).selectOption(locale)
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].newTitle)
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].assistantName)
       await expect(page.locator('body')).not.toContainText(/undefined|NaN|TODO|\[object Object\]|\uFFFD/)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       const axe = await new AxeBuilder({ page }).analyze()
@@ -367,7 +360,6 @@ test('voice input edits transcript before send, never auto-submits, and preserve
   })
 
   await page.goto('/citizen/new')
-  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
   const textarea = page.getByLabel(dictionaries.en.messageLabel)
   await textarea.fill('Existing note')
 
@@ -415,7 +407,7 @@ test('D2: returnTo normalizes paths, blocks traversal/cross-origin/wrong-role ta
     await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
     await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
     await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-    await expect(page).toHaveURL(/\/citizen$/)
+    await expect(page).toHaveURL(/\/citizen\/new$/)
     await page.evaluate(() => sessionStorage.clear())
   }
 
@@ -662,23 +654,25 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
     })
   })
 
-  // S03 empty state (no fake totals; T09c Inbox link now wired to real /citizen/notifications)
+  // S03 landing Home & My Grievances empty state
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/citizen')
-  await expect(page.getByRole('heading', { name: dictionaries.en.emptyCasesTitle })).toBeVisible()
-  await expect(page.getByRole('link', { name: dictionaries.en.navNotifications })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.czLandingHeadline)
+  await expect(page.getByRole('link', { name: dictionaries.en.navNotifications, exact: true })).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('citizen-s03-empty-1440.png'), fullPage: true })
 
-  // S03 populated across locales and viewports
+  await page.goto('/citizen/grievances')
+  await expect(page.getByRole('heading', { name: dictionaries.en.emptyCasesTitle })).toBeVisible()
+
+  // S03 populated across locales and viewports on /citizen/grievances
   returnEmpty = false
   for (const [width, locale] of [[1440, 'en'], [360, 'en'], [1440, 'hi'], [360, 'mr'], [320, 'mr']] as const) {
     await page.setViewportSize({ width, height: 900 })
-    await page.goto('/citizen')
+    await page.goto('/citizen/grievances')
     await page.getByRole('combobox').selectOption(locale)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].citizenWelcomeTitle)
-    await expect(page.getByRole('heading', { name: dictionaries[locale].pendingActionHeading })).toBeVisible()
-    await expect(page.getByText('Electrical Department')).toBeVisible()
+    await expect(page.getByText(dictionaries[locale].statTotalGrievances)).toBeVisible()
+    await expect(page.getByText('GRV-EXAMPLE-1')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
     await page.screenshot({ path: info.outputPath(`citizen-s03-${locale}-${width}.png`), fullPage: true })
@@ -687,7 +681,7 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
   // S03 Hindi 200% zoom reflow
   await page.setViewportSize({ width: 720, height: 600 })
   await page.addStyleTag({ content: 'html { font-size: 200% }' })
-  await page.getByRole('combobox').selectOption('hi')
+  await page.locator('header select').selectOption('hi')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('citizen-s03-hi-200pct.png'), fullPage: true })
 
@@ -703,7 +697,6 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
 
   await page.getByRole('button', { name: dictionaries.en.loadMoreCases }).click()
   await expect(page.getByText('GRV-EXAMPLE-3')).toBeVisible()
-  await expect(page.getByText('Public Works Department')).toBeVisible()
 
   // S05 deep-linked ?status=RESOLVED pre-filters
   await page.setViewportSize({ width: 360, height: 900 })
@@ -719,7 +712,6 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/citizen/new?input=text')
   await page.getByRole('combobox').first().selectOption('en')
-  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
   await expect(page.getByLabel(dictionaries.en.messageLabel)).toBeFocused()
   await page.getByLabel(dictionaries.en.messageLabel).fill('Streetlight out near school gate')
   await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
@@ -968,7 +960,6 @@ test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scro
     ;(window as unknown as Record<string, unknown>).SpeechRecognition = FakeSR
   })
   await page.goto('/citizen/new?input=voice')
-  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
   await expect(page.getByRole('button', { name: dictionaries.en.voiceStart })).toBeFocused()
   expect(await page.evaluate(() => (window as unknown as { __micStarted: () => boolean }).__micStarted())).toBe(false)
 
@@ -985,11 +976,11 @@ test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scro
   await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflictReloadFailed)
   await page.getByRole('button', { name: dictionaries.en.retry }).click()
-  await expect(page.getByRole('status')).toContainText(dictionaries.en.errConflictReloaded)
+  await expect(page.locator('.state-panel.info')).toContainText(dictionaries.en.errConflictReloaded)
 
   // Second confirm -> network timeout preserves idempotencyKey; third confirm succeeds with same key
   await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
-  await expect(page.getByRole('status')).toContainText(dictionaries.en.offlinePendingNotice)
+  await expect(page.locator('.state-panel.info')).toContainText(dictionaries.en.offlinePendingNotice)
   await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByText('GRV-RETRY-1')).toBeVisible()
   expect(confirmKeys[1]).toBe(confirmKeys[2])
@@ -1072,7 +1063,7 @@ test('Auth upgrade: direct signup confirm-password mismatch, staff login-only po
   await expect(page.getByRole('alert')).toHaveText(dictionaries.en.passwordMismatch)
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
+  await expect(page).toHaveURL(/\/citizen\/complete-profile$/)
 
   // 2) Staff & Administrator login-only screen (no registration option, citizen denied, officer succeeds)
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
