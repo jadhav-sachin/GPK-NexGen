@@ -22,7 +22,7 @@ export type MessageRecord = {
   readonly messageId: string
   readonly conversationId: string
   readonly role: 'citizen' | 'assistant'
-  readonly source: 'text' | 'transcript' | 'assistant'
+  readonly source: 'text' | 'transcript' | 'image' | 'assistant'
   readonly content: string
   readonly createdAt: string
 }

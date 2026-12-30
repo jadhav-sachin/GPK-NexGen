@@ -194,7 +194,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
           expectedVersion: current.version,
           idempotencyKey: deriveStepKey(run.runId, 'policy_change_review'),
           reason,
-          summary: `Policy requires human review (${reason}) before routing dispatch`,
+          summary: current.summary ?? current.description.slice(0, 140),
         })
       }
       const at = now().toISOString()

@@ -1,9 +1,10 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bell, Home, ListChecks, LogOut, PlusCircle, User } from 'lucide-react'
 import { BrandMark } from './components/BrandMark'
 import { LoadingState } from './components/LoadingState'
 import { LocaleMenu } from './components/LocaleMenu'
+import { callApi } from './lib/api'
 import { AuthProvider, defaultRouteForRole, useAuth } from './lib/auth'
 import { AppLink, usePathname } from './lib/router'
 import { PublicLanding } from './features/PublicLanding'
@@ -13,6 +14,7 @@ import {
   StaffSignInPage,
   UnifiedAuthPage,
 } from './features/AuthPages'
+import './features/citizen-theme.css'
 
 const AccountPreferencesView = lazy(() =>
   import('./features/AccountPreferences').then(m => ({ default: m.AccountPreferencesView })),
@@ -102,10 +104,12 @@ function FallbackView({
 
 function Shell() {
   const { t } = useTranslation()
-  const { session, ready, signOut } = useAuth()
+  const { session, accessToken, ready, signOut } = useAuth()
   const [path, navigate] = usePathname()
 
   const [menuOpen, setMenuOpen] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
+  const menuWrapRef = useRef<HTMLDivElement | null>(null)
 
   const citizenDetailId = matchGrievanceDetailId(path, '/citizen/grievances/')
   const officerDetailId = matchGrievanceDetailId(path, '/officer/grievances/')
@@ -157,6 +161,42 @@ function Shell() {
       navigate(`/sign-in?returnTo=${returnTo}`, true)
     }
   }, [ready, isProtected, session, navigate])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('mousedown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('mousedown', onPointerDown)
+    }
+  }, [menuOpen])
+
+  useEffect(() => {
+    if (!ready || !session || session.profile.role !== 'citizen' || !accessToken) {
+      setUnreadCount(0)
+      return
+    }
+    const controller = new AbortController()
+    void callApi({
+      route: 'notifications',
+      token: accessToken,
+      input: { limit: 50 },
+      signal: controller.signal,
+    }).then(res => {
+      if (controller.signal.aborted || !res.ok) return
+      setUnreadCount(res.data.data.filter(n => n.readAt === null).length)
+    })
+    return () => controller.abort()
+  }, [ready, session, accessToken, path])
 
   async function handleSignOut() {
     await signOut()
@@ -231,6 +271,129 @@ function Shell() {
     return (
       <div className="officer-page-root">
         <Suspense fallback={<LoadingState label={t('pending')} rows={3} />}>{renderMain()}</Suspense>
+      </div>
+    )
+  }
+
+  if (showCitizenNav && ready && session) {
+    const userInitials = session.profile.userId.replace(/-/g, '').slice(0, 2).toUpperCase() || 'CZ'
+    const unreadLabel = unreadCount > 99 ? '99+' : String(unreadCount)
+
+    return (
+      <div className="citizen-shell has-bottom-nav">
+        <header className="citizen-header">
+          <div className="wrap citizen-header-inner">
+            <AppLink to="/citizen" navigate={navigate} className="brand">
+              <BrandMark />
+            </AppLink>
+
+            <nav className="citizen-nav" aria-label={t('navMain')}>
+              <AppLink to="/citizen" navigate={navigate} current={path === '/citizen'} className="citizen-nav-link">
+                <Home size={16} aria-hidden />
+                <span>{t('navHome')}</span>
+              </AppLink>
+              <AppLink to="/citizen/new" navigate={navigate} current={path === '/citizen/new'} className="citizen-nav-link">
+                <PlusCircle size={16} aria-hidden />
+                <span>{t('newGrievanceCta')}</span>
+              </AppLink>
+              <AppLink
+                to="/citizen/grievances"
+                navigate={navigate}
+                current={path === '/citizen/grievances' || Boolean(citizenDetailId)}
+                className="citizen-nav-link"
+              >
+                <ListChecks size={16} aria-hidden />
+                <span>{t('navMyGrievances')}</span>
+              </AppLink>
+              <AppLink
+                to="/citizen/notifications"
+                navigate={navigate}
+                current={path === '/citizen/notifications'}
+                className="citizen-nav-link"
+              >
+                <Bell size={16} aria-hidden />
+                <span>{t('navNotifications')}</span>
+                {unreadCount > 0 && <span className="citizen-nav-badge">{unreadLabel}</span>}
+              </AppLink>
+            </nav>
+
+            <div className="citizen-header-actions">
+              <LocaleMenu />
+              <div ref={menuWrapRef} className="citizen-avatar-wrap">
+                <button
+                  type="button"
+                  className="citizen-avatar-btn"
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  aria-label={t('profileMenuLabel')}
+                  onClick={() => setMenuOpen(prev => !prev)}
+                >
+                  {userInitials}
+                </button>
+                {menuOpen && (
+                  <div role="menu" className="citizen-profile-menu">
+                    <div className="citizen-profile-header">
+                      <span className="citizen-profile-role">{t('roleCitizenLabel')}</span>
+                      <span className="citizen-profile-id tabular">
+                        {session.profile.userId.slice(0, 8)}…
+                      </span>
+                    </div>
+                    <AppLink
+                      to="/citizen/account"
+                      navigate={to => {
+                        setMenuOpen(false)
+                        navigate(to)
+                      }}
+                      className="citizen-profile-item"
+                    >
+                      <User size={16} aria-hidden />
+                      <span>{t('navAccount')}</span>
+                    </AppLink>
+                    <button
+                      type="button"
+                      className="citizen-profile-item is-danger"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        void handleSignOut()
+                      }}
+                    >
+                      <LogOut size={16} aria-hidden />
+                      <span>{t('signOut')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main className="wrap citizen-main">
+          <Suspense fallback={<LoadingState label={t('pending')} rows={3} />}>{renderMain()}</Suspense>
+        </main>
+
+        <footer className="wrap site-footer">
+          <span>{t('footerCopy')}</span>
+        </footer>
+
+        <nav className="bottom-nav" aria-label={t('navMain')}>
+          <AppLink to="/citizen" navigate={navigate} current={path === '/citizen'}>
+            <Home size={18} aria-hidden />
+            <span>{t('navHome')}</span>
+          </AppLink>
+          <AppLink to="/citizen/new" navigate={navigate} current={path === '/citizen/new'}>
+            <PlusCircle size={18} aria-hidden />
+            <span>{t('navNew')}</span>
+          </AppLink>
+          <AppLink to="/citizen/grievances" navigate={navigate} current={path === '/citizen/grievances' || Boolean(citizenDetailId)}>
+            <ListChecks size={18} aria-hidden />
+            <span>{t('navMyGrievances')}</span>
+          </AppLink>
+          <AppLink to="/citizen/notifications" navigate={navigate} current={path === '/citizen/notifications'}>
+            <Bell size={18} aria-hidden />
+            <span>{t('navNotifications')}</span>
+            {unreadCount > 0 && <span className="cz-bottom-badge">{unreadLabel}</span>}
+          </AppLink>
+        </nav>
       </div>
     )
   }

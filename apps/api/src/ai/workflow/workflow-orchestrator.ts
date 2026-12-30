@@ -390,7 +390,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
             conflictingEvidence: run.checkpoint.conflictingEvidence ?? false,
             expectedVersion: grievance.version,
             idempotencyKey: deriveStepKey(run.runId, 'assess_review'),
-            summary: `Policy requires human review (${reviewReason})`,
+            summary: grievance.summary ?? grievance.description.slice(0, 140),
           })
         }
         const at = now().toISOString()

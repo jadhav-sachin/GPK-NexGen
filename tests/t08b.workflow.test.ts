@@ -926,7 +926,7 @@ describe('T08b workflow orchestrator & validated tool registry', () => {
     expect(fallbackRes.storedRun?.checkpoint.confidence).toBeNull()
     expect(fallbackRes.outcome.status).toBe('REVIEW')
 
-    // 6. Manual citizen editDraft switching sensitive -> routine clears confidence to null -> HUMAN_REVIEW
+    // 6. Manual citizen editDraft attempting sensitive -> routine keeps AI-assigned SENSITIVE category and clears confidence -> HUMAN_REVIEW
     const swapped = await runScenario({
       categoryId: 'CAT-SENSITIVE',
       confidence: 0.99,
@@ -934,6 +934,6 @@ describe('T08b workflow orchestrator & validated tool registry', () => {
     })
     expect(swapped.storedRun?.checkpoint.confidence).toBeNull()
     expect(swapped.outcome.status).toBe('REVIEW')
-    if (swapped.outcome.status === 'REVIEW') expect(swapped.outcome.reason).toBe('UNCERTAIN')
+    if (swapped.outcome.status === 'REVIEW') expect(swapped.outcome.reason).toBe('SENSITIVE')
   })
 })

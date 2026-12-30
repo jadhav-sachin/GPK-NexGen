@@ -303,7 +303,8 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await expect(page.getByText(dictionaries.en.routingReceiptNote)).toBeVisible()
   await expect(page.getByRole('heading', { name: dictionaries.en.resolutionTitle })).toHaveCount(0)
 
-  // Timeline error -> retry -> newest event first -> load earlier updates appends older event
+  // Open Activity history symbol drawer -> Timeline error -> retry -> newest event first -> load earlier updates appends older event
+  await page.getByRole('button', { name: new RegExp(dictionaries.en.activityHistoryTitle) }).click()
   await expect(page.locator('.detail-timeline-card').getByRole('alert')).toContainText(dictionaries.en.unavailable)
   await page.locator('.detail-timeline-card').getByRole('button', { name: dictionaries.en.retry }).click()
   await expect(page.locator('.timeline-item')).toHaveCount(1)
@@ -313,6 +314,7 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   const secondTimelineText = await page.locator('.timeline-item').nth(1).textContent()
   expect(firstTimelineText).toContain(dictionaries.en.status_ASSIGNED)
   expect(secondTimelineText).toContain(dictionaries.en.timelineInitial)
+  await page.keyboard.press('Escape')
 
   // Copy reference: success announces once; failure uses error styling
   await page.getByRole('button', { name: dictionaries.en.copyReference }).click()

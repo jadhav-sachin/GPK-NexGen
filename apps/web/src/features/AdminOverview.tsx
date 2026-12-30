@@ -361,14 +361,22 @@ export function AdminOverviewView({
                         <div className="staff-queue-row-main">
                           <p className="staff-queue-row-title">{item.summary || item.reference}</p>
                           <div className="staff-queue-row-meta">
-                            <span>{item.reference}</span>
+                            <span
+                              className="staff-queue-priority-dot"
+                              data-priority={item.priority}
+                              aria-hidden="true"
+                            />
+                            <span className="tabular">{item.reference}</span>
                             <span>·</span>
                             <span>{t(`priority_${item.priority}`)}</span>
                             <span>·</span>
                             <span>{deptLabel}</span>
                           </div>
                         </div>
-                        <StatusLabel label={t(`status_${item.status}`)} tone={toneForGrievanceStatus(item.status)} />
+                        <div className="staff-queue-row-end">
+                          <StatusLabel label={t(`status_${item.status}`)} tone={toneForGrievanceStatus(item.status)} />
+                          <ArrowRight size={15} aria-hidden />
+                        </div>
                       </AppLink>
                     )
                   })}
@@ -447,11 +455,13 @@ export function AdminOverviewView({
               const Icon = item.icon
               return (
                 <AppLink key={item.to} to={item.to} navigate={navigate} className="staff-quick-link-card">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <Icon size={16} aria-hidden />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                    <span className="staff-quick-link-icon" aria-hidden="true">
+                      <Icon size={16} />
+                    </span>
                     <span>{item.label}</span>
                   </span>
-                  <ArrowRight size={14} aria-hidden />
+                  <ArrowRight size={15} aria-hidden />
                 </AppLink>
               )
             })}

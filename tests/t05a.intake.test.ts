@@ -158,6 +158,33 @@ describe('T05a Gemini extractor malformed output & category allowlist', () => {
     expect(result.confidence).toBeNull()
   })
 
+  it('appends missing required details prompt when model reply forgets to ask', async () => {
+    const generateContent = vi.fn(async () => ({
+      text: JSON.stringify({
+        reply: 'I have noted your water issue.',
+        description: 'Water pipe leaking near the park',
+        categoryId: 'CAT-WATER',
+        location: null,
+        urgency: null,
+        confidence: 0.7,
+      }),
+    }))
+    const extractor = createGeminiIntakeExtractor(
+      { models: { generateContent } } as unknown as Parameters<typeof createGeminiIntakeExtractor>[0],
+      'gemini-3.5-flash-lite',
+    )
+    const result = await extractor.extract({
+      language: 'en',
+      message: 'Water pipe leaking near the park',
+      currentDraft: { description: null, categoryId: null, location: null, urgency: null },
+      categories: [testCategory],
+    })
+    expect(result.draft.title).toBe('Water pipe leaking near the park')
+    expect(result.reply).toContain('I have noted your water issue.')
+    expect(result.reply).toContain('broad location')
+    expect(result.reply).toContain('urgency')
+  })
+
   it('minimizes direct identifiers, passes responseJsonSchema + abortSignal + >=1024 tokens, and preserves original description', async () => {
     let capturedBody: { contents?: string; config?: { maxOutputTokens?: number; responseJsonSchema?: unknown; abortSignal?: AbortSignal } } = {}
     const generateContent = vi.fn(async (req: typeof capturedBody) => {
@@ -485,12 +512,13 @@ describe('T05a HTTP intake flow, isolation, stale confirmation & T06 delegation'
       })
       expect(crossAccess.status).toBe(403)
 
-      // Edit draft -> version 3 (also drops unknown category)
+      // Edit draft -> version 3 (citizen edits title/description/location; categoryId & urgency remain strictly AI-assigned)
       const editRes = await fetch(`${base}/conversations/${conversationId}/draft`, {
         method: 'PATCH',
         headers: { authorization: `Bearer ${tokA}`, 'content-type': 'application/json' },
         body: JSON.stringify({
           draft: {
+            title: 'Leaking tap near garden',
             description: 'Water tap leaking near Shivaji Nagar garden',
             categoryId: 'CAT-WATER',
             location: 'Shivaji Nagar',
@@ -503,7 +531,11 @@ describe('T05a HTTP intake flow, isolation, stale confirmation & T06 delegation'
       expect(editRes.status).toBe(200)
       const reply2 = draftReply.parse(((await editRes.json()) as { data: unknown }).data)
       expect(reply2.draftVersion).toBe(3)
-      expect(reply2.missingFields).toEqual([])
+      expect(reply2.draft.title).toBe('Leaking tap near garden')
+      // Category stays AI-assigned ('CAT-WATER'); urgency was null from AI so citizen edit cannot override it.
+      expect(reply2.draft.urgency).toBeNull()
+      expect(reply2.draft.categoryId).toBe('CAT-WATER')
+      expect(reply2.missingFields).toEqual(['urgency'])
 
       // Stale confirmation (version 2 instead of 3) -> 409 CONFLICT, still ZERO grievances
       const staleConfirm = await fetch(`${base}/conversations/${conversationId}/confirm`, {

@@ -649,6 +649,8 @@
 }
 
 .staff-kpi-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -661,7 +663,16 @@
   box-shadow: var(--adm-shadow-sm);
   text-align: left;
   width: 100%;
-  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.staff-kpi-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: transparent;
+  transition: background 140ms ease;
 }
 
 button.staff-kpi-card {
@@ -671,14 +682,22 @@ button.staff-kpi-card {
 button.staff-kpi-card:hover {
   border-color: #bfa2f2;
   background: #fcfaff;
-  box-shadow: 0 4px 12px rgba(100, 38, 181, 0.08);
-  transform: none;
+  box-shadow: 0 6px 18px rgba(100, 38, 181, 0.08);
+  transform: translateY(-1px);
+}
+
+button.staff-kpi-card:hover::before {
+  background: #cdb4f6;
 }
 
 .staff-kpi-card.is-selected {
   border-color: var(--adm-primary);
-  background: #fcfaff;
-  box-shadow: 0 0 0 2px var(--adm-primary-ring);
+  background: linear-gradient(180deg, #faf6ff 0%, #ffffff 55%);
+  box-shadow: 0 6px 18px rgba(100, 38, 181, 0.1), 0 0 0 1px var(--adm-primary-ring);
+}
+
+.staff-kpi-card.is-selected::before {
+  background: var(--adm-primary);
 }
 
 .staff-kpi-head {
@@ -1101,6 +1120,37 @@ button.staff-kpi-card:hover {
   gap: 6px;
 }
 
+.staff-queue-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.staff-queue-priority-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--adm-muted);
+}
+
+.staff-queue-priority-dot[data-priority='CRITICAL'] {
+  background: var(--adm-danger);
+}
+
+.staff-queue-priority-dot[data-priority='HIGH'] {
+  background: var(--adm-warn);
+}
+
+.staff-queue-priority-dot[data-priority='MEDIUM'] {
+  background: var(--adm-info);
+}
+
+.staff-queue-priority-dot[data-priority='LOW'] {
+  background: var(--adm-success);
+}
+
 /* ==========================================================================
    Workload Bars
    ========================================================================== */
@@ -1142,7 +1192,7 @@ button.staff-kpi-card:hover {
 .staff-workload-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--adm-primary);
+  background: linear-gradient(90deg, #7c3aed 0%, #6426b5 100%);
   transition: width 220ms ease;
 }
 
@@ -1161,7 +1211,7 @@ button.staff-kpi-card:hover {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 15px 18px;
+  padding: 14px 16px;
   background: var(--adm-surface);
   border: 1px solid var(--adm-border);
   border-radius: var(--adm-radius-card);
@@ -1170,17 +1220,43 @@ button.staff-kpi-card:hover {
   font-size: 0.875rem;
   font-weight: 650;
   box-shadow: var(--adm-shadow-sm);
-  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease, transform 120ms ease;
 }
 
-.staff-quick-link-card svg {
+.staff-quick-link-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--adm-primary-tint);
   color: var(--adm-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.staff-quick-link-card > svg {
+  color: var(--adm-muted);
+  flex-shrink: 0;
+  transition: transform 120ms ease, color 120ms ease;
 }
 
 .staff-quick-link-card:hover {
   border-color: #bfa2f2;
-  background: var(--adm-primary-tint);
+  background: #fcfaff;
   color: var(--adm-primary);
+  transform: translateY(-1px);
+}
+
+.staff-quick-link-card:hover .staff-quick-link-icon {
+  background: var(--adm-primary);
+  color: #ffffff;
+}
+
+.staff-quick-link-card:hover > svg {
+  color: var(--adm-primary);
+  transform: translateX(2px);
 }
 
 /* ==========================================================================

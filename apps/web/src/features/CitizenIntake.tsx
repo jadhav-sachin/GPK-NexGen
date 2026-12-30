@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, Check, CheckCircle2, Mic, Send, Square, X } from 'lucide-react'
-import { language, priority, routes, type RouteResponse } from '@nivaran/contracts'
+import { ArrowRight, Camera, Check, CheckCircle2, Image as ImageIcon, Loader2, Lock, Mic, RotateCcw, Send, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react'
+import { language, routes, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { Field } from '../components/Field'
 import { StatePanel } from '../components/StatePanel'
@@ -16,6 +16,14 @@ import {
   type BrowserSpeechRecognition,
   type SpeechErrorKind,
 } from '../lib/speech'
+import { sanitizeSpeechText } from '../lib/tts'
+import { useSpeechSynthesis } from '../lib/useSpeechSynthesis'
+import {
+  formatFileSizeKb,
+  prepareIntakeImage,
+  type ImageValidationError,
+  type PreparedIntakeImage,
+} from '../lib/image-intake'
 
 type DraftReply = RouteResponse<'messages'>['data']
 type Draft = DraftReply['draft']
@@ -25,7 +33,7 @@ type Submission = RouteResponse<'confirm'>['data']
 type ChatTurn = {
   id: string
   sender: 'citizen' | 'assistant'
-  source?: 'text' | 'transcript'
+  source?: 'text' | 'transcript' | 'image'
   text: string
 }
 
@@ -70,6 +78,7 @@ function writeStoredPendingIntake(value: StoredPendingIntake | null) {
 }
 
 const EMPTY_DRAFT: Draft = {
+  title: null,
   description: null,
   categoryId: null,
   location: null,
@@ -78,6 +87,7 @@ const EMPTY_DRAFT: Draft = {
 
 function normalizeDraft(input: Draft): Draft {
   return {
+    title: input.title?.trim() ? input.title.trim() : null,
     description: input.description?.trim() ? input.description.trim() : null,
     categoryId: input.categoryId || null,
     location: input.location?.trim() ? input.location.trim() : null,
@@ -89,6 +99,7 @@ function draftsEqual(a: Draft, b: Draft): boolean {
   const na = normalizeDraft(a)
   const nb = normalizeDraft(b)
   return (
+    na.title === nb.title &&
     na.description === nb.description &&
     na.categoryId === nb.categoryId &&
     na.location === nb.location &&
@@ -145,13 +156,27 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
 
   const [speechState, setSpeechState] = useState<'idle' | 'recording' | 'ready' | 'error'>('idle')
   const [speechError, setSpeechError] = useState<SpeechErrorKind | null>(null)
+  const [interimTranscript, setInterimTranscript] = useState('')
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null)
   const cancelledRef = useRef(false)
   const speechSupported = getSpeechRecognitionCtor() !== null
+  const tts = useSpeechSynthesis(speechState === 'recording')
+  const { stop: stopTts } = tts
+  const currentLang = language.safeParse(i18n.language).data ?? 'en'
+  const latestSpeakableAssistantTurn = [...turns]
+    .reverse()
+    .find(turn => turn.sender === 'assistant' && sanitizeSpeechText(turn.text).length > 0) ?? null
 
   const voiceBtnRef = useRef<HTMLButtonElement | null>(null)
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null)
   const draftPanelRef = useRef<HTMLElement | null>(null)
+  const cameraInputRef = useRef<HTMLInputElement | null>(null)
+  const galleryInputRef = useRef<HTMLInputElement | null>(null)
+
+  const [attachedImage, setAttachedImage] = useState<PreparedIntakeImage | null>(null)
+  const [imageMenuOpen, setImageMenuOpen] = useState(false)
+  const [preparingImage, setPreparingImage] = useState(false)
+  const [imageError, setImageError] = useState<ImageValidationError | null>(null)
 
   const [draftVersion, setDraftVersion] = useState<number>(1)
   const [draft, setDraft] = useState<Draft>({ ...EMPTY_DRAFT })
@@ -181,6 +206,9 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
 
   const isDraftDirty = !draftsEqual(draft, savedDraft)
   const currentStep: 1 | 2 | 3 = submission ? 3 : savedDraft.description ? 2 : 1
+  const matchedCategory = draft.categoryId
+    ? categories.find(c => c.categoryId === draft.categoryId) ?? null
+    : null
 
   const focusPreferredInput = useCallback(() => {
     const pref = preferredInputRef.current
@@ -229,6 +257,15 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     }
   }, [])
 
+  // Stop any active speech when UI language changes or after submission completes.
+  useEffect(() => {
+    stopTts(false)
+  }, [i18n.language, stopTts])
+
+  useEffect(() => {
+    if (submission) stopTts(false)
+  }, [submission, stopTts])
+
   function stopVoice(cancel: boolean) {
     cancelledRef.current = cancel
     const active = recognitionRef.current
@@ -241,6 +278,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       setSpeechState('idle')
       setSpeechError(null)
     }
+    setInterimTranscript('')
   }
 
   function startVoice() {
@@ -250,28 +288,35 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       setSpeechError('unsupported')
       return
     }
+    // Always stop TTS before opening microphone to prevent feedback loops.
+    stopTts(false)
     stopVoice(true)
     cancelledRef.current = false
     setSpeechError(null)
+    setInterimTranscript('')
     const recognition = new Ctor()
     const lng = language.safeParse(i18n.language).data ?? 'en'
     recognition.lang = speechLocaleMap[lng]
     recognition.continuous = false
-    recognition.interimResults = false
+    recognition.interimResults = true
     let capturedFinal = false
 
     recognition.onresult = event => {
       if (cancelledRef.current) return
-      const chunks: string[] = []
+      const finalChunks: string[] = []
+      const interimChunks: string[] = []
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i]
-        if (result?.isFinal && result[0]?.transcript) {
-          chunks.push(result[0].transcript.trim())
-        }
+        const text = result?.[0]?.transcript?.trim()
+        if (!text) continue
+        if (result?.isFinal) finalChunks.push(text)
+        else interimChunks.push(text)
       }
-      const transcript = chunks.filter(Boolean).join(' ').trim()
+      setInterimTranscript(interimChunks.join(' ').trim())
+      const transcript = finalChunks.filter(Boolean).join(' ').trim()
       if (transcript) {
         capturedFinal = true
+        setInterimTranscript('')
         setMessageText(prev => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript))
         setMessageSource('transcript')
         setSpeechState('ready')
@@ -280,6 +325,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
 
     recognition.onerror = event => {
       if (cancelledRef.current) return
+      setInterimTranscript('')
       setSpeechError(mapSpeechError(event.error))
       setSpeechState('error')
       recognitionRef.current = null
@@ -287,6 +333,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
 
     recognition.onend = () => {
       recognitionRef.current = null
+      setInterimTranscript('')
       if (cancelledRef.current) return
       setSpeechState(prev => {
         if (prev === 'error') return 'error'
@@ -335,7 +382,9 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       state.messages.map(m => ({
         id: m.messageId,
         sender: m.role,
-        ...(m.role === 'citizen' ? { source: m.source === 'transcript' ? 'transcript' : 'text' } : {}),
+        ...(m.role === 'citizen'
+          ? { source: m.source === 'transcript' ? 'transcript' : m.source === 'image' ? 'image' : 'text' }
+          : {}),
         text: m.content,
       })),
     )
@@ -403,13 +452,64 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     }
   }, [reloadConversation, t])
 
+  async function handleImageSelected(file: File | null) {
+    setImageMenuOpen(false)
+    if (!file) return
+    setPreparingImage(true)
+    setImageError(null)
+    setError(null)
+    const result = await prepareIntakeImage(file)
+    setPreparingImage(false)
+    if (!result.ok) {
+      setImageError(result.error)
+      return
+    }
+    setAttachedImage(result.image)
+  }
+
+  function clearAttachedImage() {
+    setAttachedImage(null)
+    setImageError(null)
+    if (cameraInputRef.current) cameraInputRef.current.value = ''
+    if (galleryInputRef.current) galleryInputRef.current.value = ''
+  }
+
+  function resetCurrentIntake() {
+    stopVoice(true)
+    stopTts(false)
+    clearAttachedImage()
+    setImageMenuOpen(false)
+    writeStoredPendingIntake(null)
+    setPendingOffline(false)
+    setSubmission(null)
+    setConversationId(null)
+    setTurns([])
+    setMessageText('')
+    setMessageSource('text')
+    setInterimTranscript('')
+    setSpeechState('idle')
+    setSpeechError(null)
+    setDraftVersion(1)
+    setDraft({ ...EMPTY_DRAFT })
+    setSavedDraft({ ...EMPTY_DRAFT })
+    setMissingFields(['description', 'location', 'urgency'])
+    setConfirmKey(crypto.randomUUID())
+    setError(null)
+    setInfoNotice(null)
+    setReloadRetry(null)
+    window.history.replaceState(null, '', '/citizen/new')
+  }
+
   async function sendMessage(e: FormEvent) {
     e.preventDefault()
-    if (!accessToken || !conversationId || sending) return
+    if (!accessToken || !conversationId || sending || preparingImage) return
     const trimmed = messageText.trim()
+    const effectiveSource: 'text' | 'transcript' | 'image' =
+      attachedImage && !trimmed ? 'image' : messageSource
     const parsed = routes.messages.input.safeParse({
       text: trimmed,
-      source: messageSource,
+      source: effectiveSource,
+      ...(attachedImage ? { image: { mimeType: attachedImage.mimeType, dataBase64: attachedImage.dataBase64 } } : {}),
       expectedVersion: draftVersion,
       idempotencyKey: crypto.randomUUID(),
     })
@@ -421,6 +521,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSending(true)
     setError(null)
     setInfoNotice(null)
+    const sentImage = Boolean(attachedImage)
     const res = await callApi({
       route: 'messages',
       params: { id: conversationId },
@@ -438,20 +539,35 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       return
     }
     const reply = res.data.data
+    const usedVoiceInput = messageSource === 'transcript'
+    const assistantTurnId = crypto.randomUUID()
     setTurns(prev => [
       ...prev,
-      { id: crypto.randomUUID(), sender: 'citizen', source: messageSource, text: trimmed },
-      { id: crypto.randomUUID(), sender: 'assistant', text: reply.reply },
+      {
+        id: crypto.randomUUID(),
+        sender: 'citizen',
+        source: effectiveSource,
+        text: trimmed || t('imageSourceBadge'),
+      },
+      { id: assistantTurnId, sender: 'assistant', text: reply.reply },
     ])
     setMessageText('')
     setMessageSource('text')
     setSpeechState('idle')
     setSpeechError(null)
+    if (sentImage) clearAttachedImage()
     setDraft(reply.draft)
     setSavedDraft(reply.draft)
     setDraftVersion(reply.draftVersion)
     setMissingFields(reply.missingFields)
     setConfirmKey(crypto.randomUUID())
+    // Always speak AI replies when the speaker toggle is enabled (unmuted),
+    // regardless of whether the citizen typed, spoke, or uploaded a photo.
+    tts.speak(reply.reply, {
+      id: assistantTurnId,
+      preferredLanguage: currentLang,
+      delayMs: usedVoiceInput ? 140 : 60,
+    })
   }
 
   async function saveDraftChanges(e: FormEvent) {
@@ -646,6 +762,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               variant="secondary"
               onClick={() => {
                 stopVoice(true)
+                stopTts(false)
                 setSubmission(null)
                 setConversationId(null)
                 setTurns([])
@@ -755,25 +872,124 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       ) : (
         <div className="intake-grid">
           <section className="intake-panel" aria-labelledby="chat-heading">
-            <h2 id="chat-heading">{t('conversationHeading')}</h2>
+            <div className="chat-panel-header">
+              <h2 id="chat-heading">{t('conversationHeading')}</h2>
+              {tts.supported && (
+                <div className="tts-toolbar" role="group" aria-label={t('ttsControlsLabel')}>
+                  <button
+                    type="button"
+                    className={`tts-icon-btn ${tts.muted ? 'is-muted' : ''}`}
+                    aria-pressed={tts.muted}
+                    aria-label={tts.muted ? t('ttsUnmute') : t('ttsMute')}
+                    title={tts.muted ? t('ttsUnmute') : t('ttsMute')}
+                    onClick={tts.toggleMute}
+                  >
+                    {tts.muted ? <VolumeX size={16} aria-hidden /> : <Volume2 size={16} aria-hidden />}
+                  </button>
+                  {tts.speakingId !== null && (
+                    <button
+                      type="button"
+                      className="tts-icon-btn is-speaking"
+                      aria-label={t('ttsStop')}
+                      title={t('ttsStop')}
+                      onClick={() => tts.stop(true)}
+                    >
+                      <Square size={14} aria-hidden />
+                    </button>
+                  )}
+                  {latestSpeakableAssistantTurn && (
+                    <button
+                      type="button"
+                      className="tts-icon-btn"
+                      aria-label={t('ttsReplayLatest')}
+                      title={t('ttsReplayLatest')}
+                      disabled={speechState === 'recording'}
+                      onClick={() => {
+                        tts.speak(latestSpeakableAssistantTurn.text, {
+                          id: latestSpeakableAssistantTurn.id,
+                          preferredLanguage: currentLang,
+                          bypassMute: true,
+                        })
+                      }}
+                    >
+                      <RotateCcw size={15} aria-hidden />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {!tts.supported && (
+              <p role="status" className="tts-status-note">{t('ttsUnsupported')}</p>
+            )}
+            {tts.supported && tts.statusKind === 'speaking' && (
+              <p role="status" className="tts-status-note is-speaking">
+                <span className="tts-mini-wave" aria-hidden="true"><i /><i /><i /></span>
+                <span>{t('ttsSpeaking')}</span>
+              </p>
+            )}
+            {tts.supported && tts.statusKind === 'stopped' && (
+              <p role="status" className="tts-status-note">{t('ttsStopped')}</p>
+            )}
+            {tts.supported && tts.statusKind === 'voiceUnavailable' && tts.unavailableLocale && (
+              <p role="status" className="tts-status-note is-warn">
+                {t('ttsVoiceUnavailable', { locale: tts.unavailableLocale })}
+              </p>
+            )}
+            {tts.supported && tts.statusKind === 'error' && (
+              <p role="status" className="tts-status-note is-warn">{t('ttsError')}</p>
+            )}
             {turns.length > 0 && (
               <ol className="chat-thread">
-                {turns.map(turn => (
-                  <li key={turn.id} className={`chat-turn ${turn.sender}`}>
-                    {turn.sender === 'assistant' && (
-                      <img src="/nivaran.webp" alt="" width="24" height="24" className="chat-avatar" />
-                    )}
-                    <div className="chat-bubble">
-                      <p>{turn.text}</p>
-                      {turn.sender === 'citizen' && turn.source === 'transcript' && (
-                        <span className="chat-source-note">{t('voiceSourceBadge')}</span>
+                {turns.map(turn => {
+                  const canSpeakTurn = turn.sender === 'assistant' && tts.supported && sanitizeSpeechText(turn.text).length > 0
+                  const isSpeakingThis = tts.speakingId === turn.id
+                  return (
+                    <li key={turn.id} className={`chat-turn ${turn.sender}`}>
+                      {turn.sender === 'assistant' && (
+                        <img src="/nivaran.webp" alt="" width="24" height="24" className="chat-avatar" />
                       )}
-                    </div>
-                  </li>
-                ))}
+                      <div className="chat-bubble">
+                        {turn.sender === 'assistant' && canSpeakTurn ? (
+                          <div className="chat-bubble-assistant-row">
+                            <p>{turn.text}</p>
+                            <button
+                              type="button"
+                              className={`chat-speak-btn ${isSpeakingThis ? 'is-speaking' : ''}`}
+                              aria-label={isSpeakingThis ? t('ttsStopMessage') : t('ttsSpeakMessage')}
+                              title={isSpeakingThis ? t('ttsStopMessage') : t('ttsSpeakMessage')}
+                              aria-pressed={isSpeakingThis}
+                              disabled={!isSpeakingThis && speechState === 'recording'}
+                              onClick={() => {
+                                if (isSpeakingThis) {
+                                  tts.stop(true)
+                                } else {
+                                  tts.speak(turn.text, {
+                                    id: turn.id,
+                                    preferredLanguage: currentLang,
+                                    bypassMute: true,
+                                  })
+                                }
+                              }}
+                            >
+                              {isSpeakingThis ? <Square size={13} aria-hidden /> : <Volume2 size={15} aria-hidden />}
+                            </button>
+                          </div>
+                        ) : (
+                          <p>{turn.text}</p>
+                        )}
+                        {turn.sender === 'citizen' && turn.source === 'transcript' && (
+                          <span className="chat-source-note">{t('voiceSourceBadge')}</span>
+                        )}
+                        {turn.sender === 'citizen' && turn.source === 'image' && (
+                          <span className="chat-source-note">{t('imageSourceBadge')}</span>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
               </ol>
             )}
-            <form onSubmit={sendMessage} noValidate>
+            <form className="intake-chat-form" onSubmit={sendMessage} noValidate>
               <div className="voice-box" data-recording={speechState === 'recording'} aria-labelledby="voice-heading">
                 <div className="voice-header">
                   <h3 id="voice-heading">{t('voiceHeading')}</h3>
@@ -783,25 +999,58 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                 </div>
                 <p className="voice-note">{t('voiceConsentNote')}</p>
                 {speechState === 'recording' && (
-                  <div className="waveform" aria-hidden="true">
-                    <i /><i /><i /><i /><i /><i />
+                  <div className="voice-live-stage" aria-hidden="true">
+                    <span className="voice-mic-pulse">
+                      <Mic size={18} />
+                    </span>
+                    <div className="waveform waveform-live">
+                      <i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i />
+                    </div>
                   </div>
                 )}
+                {speechState === 'recording' && interimTranscript && (
+                  <p className="voice-interim-preview" aria-live="polite">“{interimTranscript}”</p>
+                )}
                 {!speechSupported ? (
-                  <p role="status" className="voice-feedback">{t('voiceUnsupported')}</p>
+                  <div className="voice-controls">
+                    <p role="status" className="voice-feedback">{t('voiceUnsupported')}</p>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      aria-expanded={imageMenuOpen}
+                      disabled={sending || preparingImage}
+                      onClick={() => setImageMenuOpen(prev => !prev)}
+                    >
+                      <Camera size={16} aria-hidden />
+                      <span>{t('imageCameraBtn')}</span>
+                    </button>
+                  </div>
                 ) : (
                   <div className="voice-controls">
                     {speechState !== 'recording' ? (
-                      <button
-                        ref={voiceBtnRef}
-                        type="button"
-                        className="secondary-btn"
-                        onClick={startVoice}
-                        disabled={sending}
-                      >
-                        <Mic size={16} aria-hidden />
-                        {speechState === 'error' ? t('voiceRetry') : t('voiceStart')}
-                      </button>
+                      <>
+                        <button
+                          ref={voiceBtnRef}
+                          type="button"
+                          className="secondary-btn"
+                          onClick={startVoice}
+                          disabled={sending || preparingImage}
+                        >
+                          <Mic size={16} aria-hidden />
+                          {speechState === 'error' ? t('voiceRetry') : t('voiceStart')}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          aria-expanded={imageMenuOpen}
+                          aria-label={t('imageCameraBtn')}
+                          disabled={sending || preparingImage}
+                          onClick={() => setImageMenuOpen(prev => !prev)}
+                        >
+                          <Camera size={16} aria-hidden />
+                          <span>{t('imageCameraBtn')}</span>
+                        </button>
+                      </>
                     ) : (
                       <>
                         <ActionButton onClick={() => stopVoice(false)}>
@@ -815,6 +1064,106 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                       </>
                     )}
                   </div>
+                )}
+
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  className="sr-only"
+                  aria-label={t('imageTakePhoto')}
+                  onChange={e => void handleImageSelected(e.target.files?.[0] ?? null)}
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  aria-label={t('imageUploadGallery')}
+                  onChange={e => void handleImageSelected(e.target.files?.[0] ?? null)}
+                />
+
+                {imageMenuOpen && (
+                  <div className="image-source-picker" role="group" aria-label={t('imageCameraBtn')}>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => cameraInputRef.current?.click()}
+                    >
+                      <Camera size={15} aria-hidden />
+                      <span>{t('imageTakePhoto')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => galleryInputRef.current?.click()}
+                    >
+                      <ImageIcon size={15} aria-hidden />
+                      <span>{t('imageUploadGallery')}</span>
+                    </button>
+                  </div>
+                )}
+
+                {preparingImage && (
+                  <p role="status" className="voice-feedback image-status-row">
+                    <Loader2 size={15} className="spin-icon" aria-hidden />
+                    <span>{t('imagePreparing')}</span>
+                  </p>
+                )}
+
+                {imageError && (
+                  <p role="alert" className="voice-feedback error">
+                    {t(
+                      imageError === 'unsupportedType'
+                        ? 'imageErrType'
+                        : imageError === 'tooLarge'
+                          ? 'imageErrSize'
+                          : 'imageErrInvalid',
+                    )}
+                  </p>
+                )}
+
+                {attachedImage && (
+                  <div className="image-preview-card">
+                    <img
+                      src={attachedImage.previewUrl}
+                      alt={t('imagePreviewAlt')}
+                      className="image-preview-thumb"
+                    />
+                    <div className="image-preview-meta">
+                      <span className="image-preview-size tabular">
+                        {formatFileSizeKb(attachedImage.compressedBytes)} · {t('imageMetaStripped')}
+                      </span>
+                      <div className="image-preview-actions">
+                        <button
+                          type="button"
+                          className="secondary-btn image-mini-btn"
+                          disabled={sending || preparingImage}
+                          onClick={() => cameraInputRef.current?.click()}
+                        >
+                          <Camera size={14} aria-hidden />
+                          <span>{t('imageRetake')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger-ghost image-mini-btn"
+                          disabled={sending || preparingImage}
+                          onClick={clearAttachedImage}
+                        >
+                          <Trash2 size={14} aria-hidden />
+                          <span>{t('imageRemove')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {sending && attachedImage && (
+                  <p role="status" className="voice-feedback image-analyzing-note">
+                    <Loader2 size={15} className="spin-icon" aria-hidden />
+                    <span>{t('imageAnalyzing')}</span>
+                  </p>
                 )}
                 {speechState === 'recording' && (
                   <p role="status" className="voice-feedback recording">{t('voiceRecording')}</p>
@@ -852,13 +1201,14 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                 />
               </Field>
               <div className="composer-actions">
-                <ActionButton type="submit" disabled={sending || speechState === 'recording'}>
+                <ActionButton type="submit" fullWidth disabled={sending || speechState === 'recording'}>
                   <Send size={15} aria-hidden />
                   <span>{sending ? t('sendingMessage') : t('sendMessage')}</span>
                 </ActionButton>
                 {savedDraft.description && (
                   <ActionButton
                     variant="secondary"
+                    fullWidth
                     className="mobile-review-jump"
                     onClick={() => draftPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   >
@@ -898,7 +1248,17 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               <span className="version-tag tabular">{t('draftVersionLabel')} · {draftVersion}</span>
             </div>
 
-            <form onSubmit={saveDraftChanges} noValidate>
+            <form className="intake-review-form" onSubmit={saveDraftChanges} noValidate>
+              <Field htmlFor="draft-title" label={t('fieldTitle')} hint={t('fieldTitleHint')}>
+                <input
+                  id="draft-title"
+                  type="text"
+                  maxLength={160}
+                  placeholder={t('fieldTitlePlaceholder')}
+                  value={draft.title ?? ''}
+                  onChange={e => setDraft(prev => ({ ...prev, title: e.target.value || null }))}
+                />
+              </Field>
               <Field htmlFor="draft-description" label={t('fieldDescription')}>
                 <textarea
                   id="draft-description"
@@ -915,52 +1275,66 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                   onChange={e => setDraft(prev => ({ ...prev, location: e.target.value || null }))}
                 />
               </Field>
-              <Field htmlFor="draft-category" label={t('fieldCategory')}>
-                <select
-                  id="draft-category"
-                  value={draft.categoryId ?? ''}
-                  onChange={e => setDraft(prev => ({ ...prev, categoryId: e.target.value || null }))}
-                >
-                  <option value="">{t('selectCategory')}</option>
-                  {categories.map(c => (
-                    <option key={c.categoryId} value={c.categoryId}>
-                      {c.category} — {c.subcategory}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field htmlFor="draft-urgency" label={t('fieldUrgency')}>
-                <select
-                  id="draft-urgency"
-                  value={draft.urgency ?? ''}
-                  onChange={e =>
-                    setDraft(prev => ({
-                      ...prev,
-                      urgency: e.target.value ? priority.parse(e.target.value) : null,
-                    }))
-                  }
-                >
-                  <option value="">{t('selectUrgency')}</option>
-                  {priority.options.map(p => (
-                    <option key={p} value={p}>{t(`priority_${p}`)}</option>
-                  ))}
-                </select>
-              </Field>
-              <ActionButton type="submit" variant="secondary" disabled={savingDraft || confirming}>
-                {savingDraft ? t('savingDraft') : t('saveDraft')}
-              </ActionButton>
+
+              <div className="ai-readonly-section">
+                <div className="ai-readonly-header">
+                  <Lock size={14} aria-hidden />
+                  <span>{t('aiAssignedBadge')}</span>
+                </div>
+                <div className="ai-readonly-grid">
+                  <div className="ai-readonly-field" aria-label={t('fieldCategory')}>
+                    <span className="ai-readonly-label">{t('fieldCategory')}</span>
+                    <strong className={`ai-readonly-value ${matchedCategory ? '' : 'is-pending'}`}>
+                      {matchedCategory
+                        ? `${matchedCategory.category} — ${matchedCategory.subcategory}`
+                        : t('aiPendingCategory')}
+                    </strong>
+                  </div>
+                  <div className="ai-readonly-field" aria-label={t('fieldUrgency')}>
+                    <span className="ai-readonly-label">{t('fieldUrgency')}</span>
+                    <strong className={`ai-readonly-value ${draft.urgency ? '' : 'is-pending'}`}>
+                      {draft.urgency ? (
+                        <span className="ai-urgency-inline">
+                          <span className="ai-urgency-dot" data-priority={draft.urgency} aria-hidden="true" />
+                          <span>{t(`priority_${draft.urgency}`)}</span>
+                        </span>
+                      ) : (
+                        t('aiPendingUrgency')
+                      )}
+                    </strong>
+                  </div>
+                </div>
+                <p className="ai-readonly-hint">{t('aiDeterminedHint')}</p>
+              </div>
+
+              <div className="intake-save-row">
+                <ActionButton type="submit" variant="secondary" fullWidth disabled={savingDraft || confirming}>
+                  {savingDraft ? t('savingDraft') : t('saveDraft')}
+                </ActionButton>
+              </div>
             </form>
 
             <div className={isDraftDirty ? 'confirm-box dirty' : 'confirm-box'}>
               <h3>{t('confirmHeading')}</h3>
               <p className="confirm-notice">{isDraftDirty ? t('saveDraftFirst') : t('confirmWarning')}</p>
-              <ActionButton
-                fullWidth
-                onClick={() => void confirmSubmission()}
-                disabled={confirming || savingDraft || isDraftDirty || !savedDraft.description}
-              >
-                {confirming ? t('confirmingSubmit') : t('confirmSubmit')}
-              </ActionButton>
+              <div className="confirm-action-row">
+                <ActionButton
+                  type="button"
+                  variant="secondary"
+                  fullWidth
+                  onClick={resetCurrentIntake}
+                  disabled={confirming || savingDraft || sending}
+                >
+                  {t('resetDraftBtn')}
+                </ActionButton>
+                <ActionButton
+                  fullWidth
+                  onClick={() => void confirmSubmission()}
+                  disabled={confirming || savingDraft || sending || isDraftDirty || !savedDraft.description}
+                >
+                  {confirming ? t('confirmingSubmit') : t('confirmBtnShort')}
+                </ActionButton>
+              </div>
             </div>
           </section>
         </div>

@@ -1,13 +1,15 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Language, RouteResponse } from '@nivaran/contracts'
 import {
   EMPTY_DRAFT,
   computeMissingFields,
   localizedDraftReply,
   normalizeExtractionConfidence,
+  validateIntakeImage,
   type ExtractFallbackReason,
   type IntakeDraft,
   type IntakeExtractor,
+  type IntakeImageInput,
 } from '../../ai/intake/index.js'
 import { deriveStepKey, type AssignmentCheckpoint, type RunStore, type RunTx } from '../../ai/workflow/index.js'
 import type { TraceBoundary } from '../../ai/tracing/index.js'
@@ -118,7 +120,7 @@ export function createIntakeService(deps: {
         language: r.language,
         status: r.status,
         draftVersion: r.draftVersion,
-        summaryPreview: r.draft.description ? r.draft.description.trim().slice(0, 120) : null,
+        summaryPreview: (r.draft.title?.trim() || r.draft.description?.trim() || '').slice(0, 120) || null,
         updatedAt: r.updatedAt,
       }))
     },
@@ -164,13 +166,35 @@ export function createIntakeService(deps: {
       conversationId: string,
       input: {
         text: string
-        source: 'text' | 'transcript'
+        source: 'text' | 'transcript' | 'image'
         expectedVersion: number
         idempotencyKey: string
+        image?: IntakeImageInput | undefined
       },
     ): Promise<DraftReplyDto> {
       const citizenId = assertCitizenOwner(caller)
-      const requestHash = hashRequestPayload(input)
+      const trimmedText = input.text.trim()
+      let validatedImage: IntakeImageInput | undefined
+      let imageDigest: string | null = null
+      if (input.image) {
+        const checked = validateIntakeImage(input.image)
+        if (!checked.ok) {
+          throw new DomainError('VALIDATION', checked.reason)
+        }
+        validatedImage = { mimeType: input.image.mimeType, dataBase64: checked.dataBase64 }
+        imageDigest = createHash('sha256').update(Buffer.from(checked.dataBase64, 'base64')).digest('hex')
+      }
+      if (!trimmedText && !validatedImage) {
+        throw new DomainError('VALIDATION', 'Message text or image is required')
+      }
+      // Hash only the SHA-256 digest of any attached image; raw base64 is never persisted or logged.
+      const requestHash = hashRequestPayload({
+        text: trimmedText,
+        source: input.source,
+        expectedVersion: input.expectedVersion,
+        idempotencyKey: input.idempotencyKey,
+        imageDigest,
+      })
 
       // Check idempotency BEFORE calling the external model provider to avoid duplicate quota spend.
       const replay = await store.withTransaction(async tx => {
@@ -199,15 +223,16 @@ export function createIntakeService(deps: {
         requestId: caller.requestId,
         conversationId,
         language: precheck.language,
-        source: input.source,
+        source: input.source === 'image' ? 'text' : input.source,
       })
       let extracted
       try {
         extracted = await extractor.extract({
           language: precheck.language,
-          message: input.text,
+          message: trimmedText,
           currentDraft: precheck.draft,
           categories,
+          ...(validatedImage ? { image: validatedImage } : {}),
         })
       } catch (error) {
         const errorCode =
@@ -271,12 +296,13 @@ export function createIntakeService(deps: {
         )
         if (!updated) throw new DomainError('CONFLICT', 'Concurrent draft update')
 
+        const messageContent = trimmedText || '[Photo attached]'
         await tx.insertMessage({
           messageId: randomUUID(),
           conversationId,
           role: 'citizen',
           source: input.source,
-          content: input.text,
+          content: messageContent,
           createdAt: at,
         })
         await tx.insertMessage({
@@ -345,11 +371,19 @@ export function createIntakeService(deps: {
         }
 
         const at = now().toISOString()
+        // Category and urgency are strictly AI-determined from the dataset; citizens may edit title, description, and location.
+        const mergedDraft: IntakeDraft = {
+          title: sanitizedDraft.title?.trim() || null,
+          description: sanitizedDraft.description,
+          location: sanitizedDraft.location,
+          categoryId: current.draft.categoryId,
+          urgency: current.draft.urgency,
+        }
         // Manual citizen draft edits clear AI extraction confidence so edited drafts fail closed to HUMAN_REVIEW.
         const updated = await tx.updateDraftVersioned(
           conversationId,
           current.draftVersion,
-          sanitizedDraft,
+          mergedDraft,
           at,
           null,
         )
@@ -424,7 +458,7 @@ export function createIntakeService(deps: {
           categoryId: current.draft.categoryId,
           broadLocation: current.draft.location,
           priority: current.draft.urgency,
-          summary: current.draft.description.trim().slice(0, 140),
+          summary: (current.draft.title?.trim() || current.draft.description.trim()).slice(0, 140),
         }
 
         // Delegate grievance persistence exclusively to T06 inside the SAME DB transaction when available.

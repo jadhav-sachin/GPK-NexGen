@@ -170,6 +170,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
         data: {
           reply: 'Draft updated.',
           draft: {
+            title: 'Park water pipe leak',
             description: 'Water pipe leaking near the park',
             categoryId: 'CAT-01',
             location: 'Shivaji Nagar',
@@ -232,22 +233,24 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await expect(page.getByText('Please confirm the broad locality and urgency.')).toBeVisible()
   await expect(page.getByText(`${dictionaries.en.draftVersionLabel} · 2`)).toBeVisible()
 
-  // Edit draft -> Confirm disabled while dirty until saved (version 3)
+  // Edit draft -> Confirm disabled while dirty until saved (version 3); category & urgency are read-only AI fields
+  await page.getByLabel(dictionaries.en.fieldTitle).fill('Park water pipe leak')
   await page.getByLabel(dictionaries.en.fieldLocation).fill('Shivaji Nagar')
-  await page.getByLabel(dictionaries.en.fieldUrgency).selectOption('HIGH')
-  await expect(page.getByRole('button', { name: dictionaries.en.confirmSubmit })).toBeDisabled()
+  await expect(page.getByText(dictionaries.en.aiAssignedBadge)).toBeVisible()
+  await expect(page.getByRole('button', { name: dictionaries.en.resetDraftBtn })).toBeVisible()
+  await expect(page.getByRole('button', { name: dictionaries.en.confirmBtnShort })).toBeDisabled()
   await expect(page.getByText(dictionaries.en.saveDraftFirst)).toBeVisible()
   await page.getByRole('button', { name: dictionaries.en.saveDraft }).click()
   await expect(page.getByText(`${dictionaries.en.draftVersionLabel} · 3`)).toBeVisible()
   expect(currentDraftVersion).toBe(3)
-  await expect(page.getByRole('button', { name: dictionaries.en.confirmSubmit })).toBeEnabled()
+  await expect(page.getByRole('button', { name: dictionaries.en.confirmBtnShort })).toBeEnabled()
 
   // First confirm -> 409 stale conflict triggers GET reload and honest message
-  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflictReloaded)
 
   // Second confirm -> 202 honest receipt displayed (no internal correlation runId exposed as live run)
-  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.receiptTitle)
   await expect(page.getByText('GRV-2026-0042')).toBeVisible()
   await expect(page.getByText(RUN_ID)).toHaveCount(0)

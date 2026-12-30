@@ -115,6 +115,7 @@ export function createApp({ database, tracing, auth, profiles, dbPool, domain, r
     if (domain) {
       app.use(`${apiPrefix}/admin/policy-live`, express.json({ limit: '2mb' }))
       app.use(`${apiPrefix}/grievances/:id/field-evidence`, express.json({ limit: '8mb' }))
+      app.use(`${apiPrefix}/conversations/:id/messages`, express.json({ limit: '6mb' }))
       app.use(apiPrefix, express.json({ limit: '64kb' }))
       app.use(routes.history.path, limiters.history.middleware(onRateLimited('history_search_rate_limit')))
       app.use(`${apiPrefix}/conversations/:id/messages`, limiters.messages.middleware(onRateLimited('conversation_message_rate_limit')))

@@ -9,7 +9,9 @@ import {
   CircleAlert,
   Clock,
   Copy,
+  History,
   Info,
+  X,
 } from 'lucide-react'
 import { id as idSchema, priority as priorityEnum, status as statusEnum, type FieldVerificationRecord, type Grievance, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
@@ -119,6 +121,20 @@ export function GrievanceDetailView({
   const [departments, setDepartments] = useState<Map<string, string>>(() => new Map())
   const [categories, setCategories] = useState<Map<string, string>>(() => new Map())
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const [timelineOpen, setTimelineOpen] = useState(false)
+  const timelineTriggerRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!timelineOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTimelineOpen(false)
+        timelineTriggerRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [timelineOpen])
 
   // Citizen feedback state
   const [feedbackComment, setFeedbackComment] = useState('')
@@ -588,6 +604,23 @@ export function GrievanceDetailView({
             {copyState === 'copied' ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
             <span>{t('copyReference')}</span>
           </ActionButton>
+          <button
+            ref={timelineTriggerRef}
+            type="button"
+            className={`timeline-trigger-btn ${timelineError ? 'has-error' : ''}`}
+            aria-haspopup="dialog"
+            aria-expanded={timelineOpen}
+            onClick={() => setTimelineOpen(true)}
+          >
+            <History size={16} aria-hidden />
+            <span>{t('activityHistoryTitle')}</span>
+            {events.length > 0 && (
+              <span className="timeline-count-badge tabular">{events.length}</span>
+            )}
+            {timelineError && events.length === 0 && (
+              <span className="timeline-alert-dot" aria-hidden="true" />
+            )}
+          </button>
           {copyState !== 'idle' && (
             <span className="detail-copy-status" data-state={copyState} role="status">
               {copyState === 'copied' ? t('referenceCopied') : t('copyFailed')}
@@ -1098,80 +1131,120 @@ export function GrievanceDetailView({
             <p className="detail-prose">{detail.description}</p>
           </details>
         </div>
-
-        <aside className="detail-card detail-timeline-card" aria-labelledby="timeline-heading">
-          <h2 id="timeline-heading">{t('activityHistoryTitle')}</h2>
-
-          {loadingEvents && <LoadingState label={t('loadingTimeline')} rows={2} />}
-
-          {!loadingEvents && timelineError && events.length === 0 && (
-            <StatePanel
-              tone="error"
-              message={t(timelineError.key)}
-              requestId={timelineError.requestId}
-              referenceLabel={t('reference')}
-              action={<ActionButton onClick={() => void loadTimeline()}>{t('retry')}</ActionButton>}
-            />
-          )}
-
-          {!loadingEvents && !timelineError && events.length === 0 && (
-            <p className="detail-empty-timeline">{t('activityEmpty')}</p>
-          )}
-
-          {!loadingEvents && events.length > 0 && (
-            <ol className="timeline-list">
-              {events.map(ev => (
-                <li key={ev.eventId} className="timeline-item" data-tone={toneForGrievanceStatus(ev.status)}>
-                  <span className="timeline-dot" aria-hidden>
-                    {ev.status === 'CLOSED' ? <CheckCircle2 size={14} /> : <Clock size={14} />}
-                  </span>
-                  <div className="timeline-content">
-                    <time className="timeline-time tabular" dateTime={ev.at}>
-                      {dateTimeFormatter.format(new Date(ev.at))}
-                    </time>
-                    <p className="timeline-status">
-                      {ev.previous ? (
-                        <>
-                          <span>{t(`status_${ev.previous}`)}</span>
-                          <ArrowRight size={13} aria-hidden />
-                          <strong>{t(`status_${ev.status}`)}</strong>
-                        </>
-                      ) : (
-                        <strong>{t('timelineInitial')} · {t(`status_${ev.status}`)}</strong>
-                      )}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          {timelineError && events.length > 0 && (
-            <StatePanel
-              tone="error"
-              message={t(timelineError.key)}
-              requestId={timelineError.requestId}
-              referenceLabel={t('reference')}
-              action={
-                <ActionButton onClick={() => void loadTimeline(nextCursor ?? undefined)}>
-                  {t('retry')}
-                </ActionButton>
-              }
-            />
-          )}
-
-          {nextCursor && (
-            <ActionButton
-              variant="secondary"
-              disabled={loadingMoreEvents}
-              fullWidth
-              onClick={() => void loadTimeline(nextCursor)}
-            >
-              {loadingMoreEvents ? t('loadingMoreCases') : t('loadMoreTimeline')}
-            </ActionButton>
-          )}
-        </aside>
       </div>
+
+      {timelineOpen && (
+        <div
+          className="detail-timeline-backdrop"
+          role="presentation"
+          onClick={() => {
+            setTimelineOpen(false)
+            timelineTriggerRef.current?.focus()
+          }}
+        >
+          <aside
+            className="detail-timeline-drawer detail-timeline-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="timeline-heading"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="detail-timeline-drawer-head">
+              <div className="detail-timeline-drawer-title">
+                <span className="timeline-drawer-icon" aria-hidden="true">
+                  <History size={17} />
+                </span>
+                <div>
+                  <h2 id="timeline-heading">{t('activityHistoryTitle')}</h2>
+                  <span className="case-ref tabular">{detail.reference}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="secondary-btn timeline-close-btn"
+                aria-label={t('closeDrawer')}
+                onClick={() => {
+                  setTimelineOpen(false)
+                  timelineTriggerRef.current?.focus()
+                }}
+              >
+                <X size={18} aria-hidden />
+              </button>
+            </div>
+
+            <div className="detail-timeline-drawer-body">
+              {loadingEvents && <LoadingState label={t('loadingTimeline')} rows={2} />}
+
+              {!loadingEvents && timelineError && events.length === 0 && (
+                <StatePanel
+                  tone="error"
+                  message={t(timelineError.key)}
+                  requestId={timelineError.requestId}
+                  referenceLabel={t('reference')}
+                  action={<ActionButton onClick={() => void loadTimeline()}>{t('retry')}</ActionButton>}
+                />
+              )}
+
+              {!loadingEvents && !timelineError && events.length === 0 && (
+                <p className="detail-empty-timeline">{t('activityEmpty')}</p>
+              )}
+
+              {!loadingEvents && events.length > 0 && (
+                <ol className="timeline-list">
+                  {events.map(ev => (
+                    <li key={ev.eventId} className="timeline-item" data-tone={toneForGrievanceStatus(ev.status)}>
+                      <span className="timeline-dot" aria-hidden>
+                        {ev.status === 'CLOSED' ? <CheckCircle2 size={14} /> : <Clock size={14} />}
+                      </span>
+                      <div className="timeline-content">
+                        <time className="timeline-time tabular" dateTime={ev.at}>
+                          {dateTimeFormatter.format(new Date(ev.at))}
+                        </time>
+                        <p className="timeline-status">
+                          {ev.previous ? (
+                            <>
+                              <span>{t(`status_${ev.previous}`)}</span>
+                              <ArrowRight size={13} aria-hidden />
+                              <strong>{t(`status_${ev.status}`)}</strong>
+                            </>
+                          ) : (
+                            <strong>{t('timelineInitial')} · {t(`status_${ev.status}`)}</strong>
+                          )}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {timelineError && events.length > 0 && (
+                <StatePanel
+                  tone="error"
+                  message={t(timelineError.key)}
+                  requestId={timelineError.requestId}
+                  referenceLabel={t('reference')}
+                  action={
+                    <ActionButton onClick={() => void loadTimeline(nextCursor ?? undefined)}>
+                      {t('retry')}
+                    </ActionButton>
+                  }
+                />
+              )}
+
+              {nextCursor && (
+                <ActionButton
+                  variant="secondary"
+                  disabled={loadingMoreEvents}
+                  fullWidth
+                  onClick={() => void loadTimeline(nextCursor)}
+                >
+                  {loadingMoreEvents ? t('loadingMoreCases') : t('loadMoreTimeline')}
+                </ActionButton>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   )
 }
