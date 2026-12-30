@@ -1,4 +1,5 @@
 import { encodeTimeCursor, type PolicyRepository } from '../policy/index.js'
+import { resolveDisplaySummary } from './service.js'
 import type {
   AuditEventDto,
   AuditListFilters,
@@ -48,7 +49,7 @@ function toDtoGrievance(g: StoredGrievance) {
     priority: g.priority,
     categoryId: g.categoryId,
     departmentId: g.departmentId,
-    summary: g.summary,
+    summary: resolveDisplaySummary(g.summary, g.description),
     submittedAt: g.submittedAt,
     dueAt: g.dueAt,
     version: g.version,

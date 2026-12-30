@@ -954,4 +954,38 @@ describe('T06 HTTP routes & authorization enforcement', () => {
     const ids = [...page1.items, ...page2.items].map(e => e.eventId)
     expect(new Set(ids).size).toBe(3)
   })
+
+  it('preserves citizen grievance title instead of internal policy strings in DTOs and assessAndGate', async () => {
+    const { grievances, store } = setupHarness()
+    const citizen = makeHuman(profilesList[0]!)
+    const created = await grievances.createGrievance(citizen, {
+      idempotencyKey: randomUUID(),
+      description: 'Large pothole near Vishnupuri Nanded bus stop.',
+      broadLocation: 'Haveli',
+      categoryId: routinePolicyV1.categoryId,
+      priority: 'HIGH',
+      summary: 'Large pothole near Vishnupuri bus stop',
+    })
+    const sysCaller = makeSystem('assess_and_gate')
+    const assessed = await grievances.assessAndGate(sysCaller, {
+      grievanceId: created.grievanceId,
+      categoryId: routinePolicyV1.categoryId,
+      confidence: 0.95,
+      conflictingEvidence: false,
+      expectedVersion: created.version,
+      idempotencyKey: randomUUID(),
+      summary: 'Eligible routine case under policy aaf21603209cd6eb8898b36f593cb19efef0e04b71272b1fc3bb866f1682ef58',
+    })
+    expect(assessed.summary).toBe('Large pothole near Vishnupuri bus stop')
+
+    // Even if a legacy row has an internal policy string in summary, DTO resolves to citizen description title.
+    await store.withTransaction(tx =>
+      tx.updateGrievanceVersioned(created.grievanceId, assessed.version, {
+        summary: 'Policy requires human review (UNKNOWN_JURISDICTION)',
+        updatedAt: new Date().toISOString(),
+      }),
+    )
+    const detail = await grievances.getGrievanceDetail(citizen, created.grievanceId)
+    expect(detail.summary).toBe('Large pothole near Vishnupuri Nanded bus stop')
+  })
 })
