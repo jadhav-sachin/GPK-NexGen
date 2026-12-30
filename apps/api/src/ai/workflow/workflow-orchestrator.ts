@@ -579,13 +579,17 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         }
       }
 
-      // Step 5: Permitted Routine Auto-Resolution -> RESOLVED (NEVER CLOSED)
+      // Step 5: Autonomous routing / work-order creation does NOT constitute
+      // completed fieldwork or operational resolution. Leave physical and
+      // newly dispatched grievances in ASSIGNED until an authorized officer
+      // completes the task and submits required evidence.
+      const dispatchCompleted = false
       const resolveAuth = authorizeToolAction({
         actor: 'AI_SYSTEM',
         tool: 'resolve_routine_grievance',
         policy: activeCategory,
       })
-      if (activeCategory.autoResolutionAllowed && resolveAuth.allowed) {
+      if (dispatchCompleted && activeCategory.autoResolutionAllowed && resolveAuth.allowed) {
         if (options.gemini) {
           await toolSelector.selectTool({
             requestId: run.requestId,
