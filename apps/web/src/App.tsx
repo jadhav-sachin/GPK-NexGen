@@ -16,6 +16,12 @@ import {
 } from './features/AuthPages'
 import './features/citizen-theme.css'
 
+const CitizenProfileView = lazy(() =>
+  import('./features/CitizenProfile').then(m => ({ default: m.CitizenProfileView })),
+)
+const CitizenCompleteProfileView = lazy(() =>
+  import('./features/CitizenCompleteProfile').then(m => ({ default: m.CitizenCompleteProfileView })),
+)
 const AccountPreferencesView = lazy(() =>
   import('./features/AccountPreferences').then(m => ({ default: m.AccountPreferencesView })),
 )
@@ -58,10 +64,18 @@ const PolicyLivePanel = lazy(() =>
 const ReviewsCenterView = lazy(() =>
   import('./features/ReviewsCenter').then(m => ({ default: m.ReviewsCenterView })),
 )
+const ReviewDetailView = lazy(() =>
+  import('./features/ReviewDetail').then(m => ({ default: m.ReviewDetailView })),
+)
 
-function matchGrievanceDetailId(
+function matchDetailId(
   path: string,
-  prefix: '/citizen/grievances/' | '/officer/grievances/' | '/admin/grievances/',
+  prefix:
+    | '/citizen/grievances/'
+    | '/officer/grievances/'
+    | '/admin/grievances/'
+    | '/officer/reviews/'
+    | '/admin/reviews/',
 ): string | null {
   if (!path.startsWith(prefix)) return null
   const rest = path.slice(prefix.length)
@@ -111,20 +125,28 @@ function Shell() {
   const [unreadCount, setUnreadCount] = useState(0)
   const menuWrapRef = useRef<HTMLDivElement | null>(null)
 
-  const citizenDetailId = matchGrievanceDetailId(path, '/citizen/grievances/')
-  const officerDetailId = matchGrievanceDetailId(path, '/officer/grievances/')
-  const adminDetailId = matchGrievanceDetailId(path, '/admin/grievances/')
+  const citizenDetailId = matchDetailId(path, '/citizen/grievances/')
+  const officerDetailId = matchDetailId(path, '/officer/grievances/')
+  const adminDetailId = matchDetailId(path, '/admin/grievances/')
+  const officerReviewId = matchDetailId(path, '/officer/reviews/')
+  const adminReviewId = matchDetailId(path, '/admin/reviews/')
   const isCitizenRoute =
     path === '/citizen' ||
     path === '/citizen/new' ||
     path === '/citizen/grievances' ||
     path === '/citizen/notifications' ||
+    path === '/citizen/profile' ||
+    path === '/citizen/complete-profile' ||
     path === '/citizen/account' ||
     Boolean(citizenDetailId)
   const isOfficerRoute = path === '/officer' || path.startsWith('/officer/')
   const isOfficerRailView = Boolean(
     session?.profile.role === 'officer' &&
-      (path === '/officer' || path === '/officer/reviews' || path === '/officer/incidents' || path === '/officer/alerts'),
+      (path === '/officer' ||
+        path === '/officer/reviews' ||
+        Boolean(officerReviewId) ||
+        path === '/officer/incidents' ||
+        path === '/officer/alerts'),
   )
   const isAdminRoute = path === '/admin' || path.startsWith('/admin/')
   const isIntelligenceRoute = path === '/intelligence'
@@ -136,8 +158,10 @@ function Shell() {
         path === '/admin/departments' ||
         path === '/admin/employees' ||
         path === '/admin/reviews' ||
+        Boolean(adminReviewId) ||
         path === '/admin/incidents' ||
         path === '/admin/alerts' ||
+        path === '/admin/activity' ||
         path === '/admin/policy'),
   )
   const isIntelligenceRailView = Boolean(
@@ -159,8 +183,16 @@ function Shell() {
     if (isProtected && !session) {
       const returnTo = encodeURIComponent(window.location.pathname + window.location.search)
       navigate(`/sign-in?returnTo=${returnTo}`, true)
+      return
     }
-  }, [ready, isProtected, session, navigate])
+    if (
+      session?.profile.role === 'citizen' &&
+      session.profile.profileComplete === false &&
+      (path === '/citizen/new' || path === '/citizen/profile' || path === '/citizen/account')
+    ) {
+      navigate('/citizen/complete-profile', true)
+    }
+  }, [ready, isProtected, session, path, navigate])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -185,17 +217,26 @@ function Shell() {
       setUnreadCount(0)
       return
     }
-    const controller = new AbortController()
-    void callApi({
-      route: 'notifications',
-      token: accessToken,
-      input: { limit: 50 },
-      signal: controller.signal,
-    }).then(res => {
-      if (controller.signal.aborted || !res.ok) return
-      setUnreadCount(res.data.data.filter(n => n.readAt === null).length)
-    })
-    return () => controller.abort()
+    let activeController = new AbortController()
+    const fetchUnread = () => {
+      activeController.abort()
+      activeController = new AbortController()
+      void callApi({
+        route: 'notifications',
+        token: accessToken,
+        input: { limit: 50 },
+        signal: activeController.signal,
+      }).then(res => {
+        if (activeController.signal.aborted || !res.ok) return
+        setUnreadCount(res.data.data.filter(n => n.readAt === null).length)
+      })
+    }
+    fetchUnread()
+    window.addEventListener('nivaran:notifications-updated', fetchUnread)
+    return () => {
+      activeController.abort()
+      window.removeEventListener('nivaran:notifications-updated', fetchUnread)
+    }
   }, [ready, session, accessToken, path])
 
   async function handleSignOut() {
@@ -219,7 +260,12 @@ function Shell() {
         if (path === '/citizen') return <CitizenCasesView mode="home" navigate={navigate} />
         if (path === '/citizen/grievances') return <CitizenCasesView mode="list" navigate={navigate} />
         if (path === '/citizen/notifications') return <CitizenNotificationsView navigate={navigate} />
-        if (path === '/citizen/account') return <AccountPreferencesView navigate={navigate} onSignOut={handleSignOut} />
+        if (path === '/citizen/complete-profile') {
+          return <CitizenCompleteProfileView navigate={navigate} onSignOut={handleSignOut} />
+        }
+        if (path === '/citizen/profile' || path === '/citizen/account') {
+          return <CitizenProfileView navigate={navigate} onSignOut={handleSignOut} />
+        }
         if (citizenDetailId) {
           return <GrievanceDetailView grievanceId={citizenDetailId} role="citizen" navigate={navigate} />
         }
@@ -229,6 +275,9 @@ function Shell() {
         if (role !== 'officer') return <FallbackView kind="forbidden" navigate={navigate} />
         if (path === '/officer') return <OfficerQueueView role="officer" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/officer/reviews') return <ReviewsCenterView role="officer" navigate={navigate} onSignOut={handleSignOut} />
+        if (officerReviewId) {
+          return <ReviewDetailView reviewId={officerReviewId} role="officer" navigate={navigate} onSignOut={handleSignOut} />
+        }
         if (path === '/officer/incidents') return <IncidentsCenterView role="officer" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/officer/alerts') return <AlertsCenterView role="officer" navigate={navigate} onSignOut={handleSignOut} />
         if (officerDetailId) {
@@ -243,8 +292,12 @@ function Shell() {
         if (path === '/admin/departments') return <AdminDepartmentsView navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/employees') return <AdminEmployeesView navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/reviews') return <ReviewsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
+        if (adminReviewId) {
+          return <ReviewDetailView reviewId={adminReviewId} role="admin" navigate={navigate} onSignOut={handleSignOut} />
+        }
         if (path === '/admin/incidents') return <IncidentsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/alerts') return <AlertsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
+        if (path === '/admin/activity') return <IntelligenceCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/policy') return <PolicyLivePanel navigate={navigate} onSignOut={handleSignOut} />
         if (adminDetailId) {
           return <GrievanceDetailView grievanceId={adminDetailId} role="admin" navigate={navigate} />
@@ -277,6 +330,7 @@ function Shell() {
 
   if (showCitizenNav && ready && session) {
     const unreadLabel = unreadCount > 99 ? '99+' : String(unreadCount)
+    const isProfileActive = path === '/citizen/profile' || path === '/citizen/account'
 
     return (
       <div className="citizen-shell has-bottom-nav">
@@ -318,50 +372,16 @@ function Shell() {
 
             <div className="citizen-header-actions">
               <LocaleMenu />
-              <div ref={menuWrapRef} className="citizen-avatar-wrap">
-                <button
-                  type="button"
-                  className="citizen-avatar-btn"
-                  aria-expanded={menuOpen}
-                  aria-haspopup="menu"
-                  aria-label={t('profileMenuLabel')}
-                  onClick={() => setMenuOpen(prev => !prev)}
-                >
-                  <User size={18} aria-hidden="true" />
-                </button>
-                {menuOpen && (
-                  <div role="menu" className="citizen-profile-menu">
-                    <div className="citizen-profile-header">
-                      <span className="citizen-profile-role">{t('roleCitizenLabel')}</span>
-                      <span className="citizen-profile-id tabular">
-                        {session.profile.userId.slice(0, 8)}…
-                      </span>
-                    </div>
-                    <AppLink
-                      to="/citizen/account"
-                      navigate={to => {
-                        setMenuOpen(false)
-                        navigate(to)
-                      }}
-                      className="citizen-profile-item"
-                    >
-                      <User size={16} aria-hidden />
-                      <span>{t('navAccount')}</span>
-                    </AppLink>
-                    <button
-                      type="button"
-                      className="citizen-profile-item is-danger"
-                      onClick={() => {
-                        setMenuOpen(false)
-                        void handleSignOut()
-                      }}
-                    >
-                      <LogOut size={16} aria-hidden />
-                      <span>{t('signOut')}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+              <AppLink
+                to="/citizen/profile"
+                navigate={navigate}
+                current={isProfileActive}
+                className={isProfileActive ? 'citizen-avatar-btn is-active' : 'citizen-avatar-btn'}
+                aria-label={t('navProfile')}
+                title={t('navProfile')}
+              >
+                <User size={18} aria-hidden="true" />
+              </AppLink>
             </div>
           </div>
         </header>

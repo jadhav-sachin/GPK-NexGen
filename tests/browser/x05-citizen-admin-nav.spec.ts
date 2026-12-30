@@ -162,24 +162,23 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
     await page.goto('/citizen')
 
     await expect(page.getByRole('link', { name: 'My Grievances' }).first()).toBeVisible()
-    await expect(page.getByText('Unread updates')).toBeVisible()
-    await expect(page.getByText('Unfinished drafts')).toBeVisible()
-    await expect(page.getByText('Silence never counts as agreement or closure.')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your Voice. Your District. Real Progress.')
 
-    // Resume unfinished draft
-    await page.getByRole('link', { name: 'Resume draft' }).click()
+    // Go to Report an issue and resume unfinished draft via compact Resume draft control
+    await page.goto('/citizen/new')
+    await page.getByRole('button', { name: /Resume draft/ }).click()
+    await page.getByRole('menuitem', { name: /Broken streetlight near Station Road/ }).click()
     await expect(page.getByText('Draft saved')).toBeVisible()
 
     // Confirm -> connection drops -> Pending (offline) -> Retry reconciles existing submission
-    await page.getByRole('button', { name: 'Confirm and submit' }).click()
+    await page.getByRole('button', { name: 'Confirm & Submit' }).click()
     await expect(page.getByText('Pending (offline)')).toBeVisible()
     await page.getByRole('button', { name: 'Retry submission' }).click()
     await expect(page.getByText('NV-600001')).toBeVisible()
 
-    // Account & Preferences via profile menu
-    await page.getByRole('button', { name: 'Account menu' }).click()
-    await page.getByRole('link', { name: 'Account & Preferences' }).click()
-    await expect(page.getByRole('heading', { name: 'Account & Preferences' })).toBeVisible()
+    // My Profile via direct top-right profile link
+    await page.getByRole('link', { name: 'My Profile' }).click()
+    await expect(page.getByRole('heading', { name: 'My Profile' })).toBeVisible()
 
     const a11y = await new AxeBuilder({ page }).analyze()
     expect(a11y.violations).toEqual([])
@@ -225,14 +224,14 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/admin')
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Operations overview' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'District Overview' })).toBeVisible()
     await expect(page.getByText('300', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('14', { exact: true })).toBeVisible()
-    await expect(page.locator('.staff-workload-list').getByText('Public Works')).toBeVisible()
+    await expect(page.locator('.staff-panel .data-table').getByText('Public Works')).toBeVisible()
 
     // Open mobile StaffShell menu and verify all 7 admin routes are reachable
     await page.getByRole('button', { name: 'Open navigation menu' }).click()
     await expect(page.getByRole('link', { name: 'Intelligence' }).first()).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Live Policy' }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Policies' }).first()).toBeVisible()
   })
 })

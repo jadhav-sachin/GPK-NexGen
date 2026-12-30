@@ -16,6 +16,64 @@ export type IncidentThresholds = {
   readonly minKeywordOverlap: number
   readonly requireCompatibleCategory: boolean
   readonly maxCandidatesPerGrievance: number
+  readonly autoGroupScore?: number
+  readonly reviewScore?: number
+}
+
+export type GroupingWeights = {
+  readonly semantic: number
+  readonly geographic: number
+  readonly category: number
+  readonly temporal: number
+  readonly asset: number
+}
+
+export const DEFAULT_GROUPING_WEIGHTS: GroupingWeights = Object.freeze({
+  semantic: 0.35,
+  geographic: 0.30,
+  category: 0.15,
+  temporal: 0.10,
+  asset: 0.10,
+})
+
+export type CategoryMatchProfile = {
+  readonly label: string
+  readonly duplicateWindowDays: number
+  readonly recurrenceWindowDays: number
+  readonly approximateRadiusMeters: number | null
+  readonly requireAssetMatchWhenPresent: boolean
+}
+
+/**
+ * Category-aware matching rules keyed to real IDs from `data/source/grievance_category_master.csv`.
+ */
+export const CATEGORY_MATCH_PROFILES: Readonly<Record<string, CategoryMatchProfile>> = Object.freeze({
+  C001: { label: 'Pothole / damaged road', duplicateWindowDays: 7, recurrenceWindowDays: 90, approximateRadiusMeters: 50, requireAssetMatchWhenPresent: false },
+  C002: { label: 'Footpath / sidewalk damage', duplicateWindowDays: 7, recurrenceWindowDays: 90, approximateRadiusMeters: 50, requireAssetMatchWhenPresent: false },
+  C003: { label: 'Pipeline leakage', duplicateWindowDays: 3, recurrenceWindowDays: 60, approximateRadiusMeters: 50, requireAssetMatchWhenPresent: true },
+  C004: { label: 'Irregular water supply', duplicateWindowDays: 1, recurrenceWindowDays: 30, approximateRadiusMeters: null, requireAssetMatchWhenPresent: false },
+  C005: { label: 'Water quality concern', duplicateWindowDays: 2, recurrenceWindowDays: 45, approximateRadiusMeters: null, requireAssetMatchWhenPresent: false },
+  C006: { label: 'Missed waste collection', duplicateWindowDays: 2, recurrenceWindowDays: 30, approximateRadiusMeters: 50, requireAssetMatchWhenPresent: false },
+  C007: { label: 'Open dumping / litter', duplicateWindowDays: 2, recurrenceWindowDays: 30, approximateRadiusMeters: 50, requireAssetMatchWhenPresent: false },
+  C008: { label: 'Blocked drainage', duplicateWindowDays: 3, recurrenceWindowDays: 60, approximateRadiusMeters: 50, requireAssetMatchWhenPresent: false },
+  C009: { label: 'Streetlight not working', duplicateWindowDays: 7, recurrenceWindowDays: 90, approximateRadiusMeters: 30, requireAssetMatchWhenPresent: true },
+  C027: { label: 'Localised flooding / storm damage', duplicateWindowDays: 2, recurrenceWindowDays: 60, approximateRadiusMeters: null, requireAssetMatchWhenPresent: false },
+})
+
+export type GroupingDecisionBand = 'AUTO_GROUP_ELIGIBLE' | 'HUMAN_REVIEW_RECOMMENDED' | 'KEEP_SEPARATE'
+
+export type MultiFactorScoreResult = {
+  readonly compositeScore: number
+  readonly band: GroupingDecisionBand
+  readonly weights: GroupingWeights
+  readonly signals: {
+    readonly semantic: number
+    readonly geographic: number
+    readonly category: number
+    readonly temporal: number
+    readonly asset: number
+  }
+  readonly heuristicOnly: true
 }
 
 export const DEFAULT_INCIDENT_THRESHOLDS: IncidentThresholds = {
@@ -25,6 +83,8 @@ export const DEFAULT_INCIDENT_THRESHOLDS: IncidentThresholds = {
   minKeywordOverlap: 0.5,
   requireCompatibleCategory: true,
   maxCandidatesPerGrievance: 20,
+  autoGroupScore: 0.90,
+  reviewScore: 0.75,
 }
 
 export type GrievanceEmbeddingRecord = {
@@ -51,6 +111,8 @@ export type OperationalGrievance = {
   readonly description: string
   readonly status: GrievanceStatus
   readonly identityHiding: boolean
+  readonly sensitive?: boolean
+  readonly assetIds?: readonly string[]
   readonly submittedAt: string
   readonly embedding?: {
     readonly model: string
@@ -64,6 +126,9 @@ export type NonMatchReason =
   | 'MISSING_LOCATION'
   | 'DIFFERENT_LOCATION'
   | 'CATEGORY_MISMATCH'
+  | 'RELATED_CAUSE'
+  | 'CONTRADICTORY_ASSET'
+  | 'SENSITIVE_PROTECTED'
   | 'OUTSIDE_WINDOW'
   | 'LOW_SIMILARITY'
 
@@ -125,7 +190,7 @@ export type StoredIncidentWithMembers = StoredIncident & {
 
 export type CandidateProposalSummary = {
   readonly grievanceId: string
-  readonly skippedReason: 'MISSING_LOCATION' | null
+  readonly skippedReason: 'MISSING_LOCATION' | 'SENSITIVE_PROTECTED' | null
   readonly evaluatedCount: number
   readonly rejectedSkippedCount: number
   readonly proposedIncidents: readonly Incident[]

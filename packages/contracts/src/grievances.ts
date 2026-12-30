@@ -20,10 +20,28 @@ export const resolutionRecord = z.strictObject({
   policyVersion: sourceId,
   createdAt: timestamp,
 })
+export const feedbackOutcome = z.enum([
+  'COMPLETELY_RESOLVED',
+  'PARTIALLY_RESOLVED',
+  'NOT_RESOLVED',
+])
+export const dissatisfactionReason = z.enum([
+  'PROBLEM_STILL_EXISTS',
+  'WORK_INCOMPLETE',
+  'RECURRED',
+  'WRONG_LOCATION',
+  'INCORRECT_INFO',
+  'EVIDENCE_MISMATCH',
+  'OTHER',
+])
 export const feedbackRecord = z.strictObject({
   feedbackId: id,
   resolutionVersion: version,
   decision: z.enum(['CONFIRM', 'DISPUTE']),
+  outcome: feedbackOutcome.nullable().optional(),
+  rating: z.int().min(1).max(5).nullable().optional(),
+  dissatisfactionReason: dissatisfactionReason.nullable().optional(),
+  dissatisfactionNote: text.nullable().optional(),
   comment: text.nullable(),
   createdAt: timestamp,
 })
@@ -57,9 +75,17 @@ export const grievanceEvent = z.strictObject({
   eventId: id, grievanceId: id, previous: status.nullable(), status, at: timestamp,
 })
 export const feedback = z.strictObject({
-  resolutionVersion: version, decision: z.enum(['CONFIRM', 'DISPUTE']),
-  comment: text.optional(), idempotencyKey: id,
+  resolutionVersion: version,
+  decision: z.enum(['CONFIRM', 'DISPUTE']),
+  outcome: feedbackOutcome.optional(),
+  rating: z.int().min(1).max(5).nullable().optional(),
+  dissatisfactionReason: dissatisfactionReason.nullable().optional(),
+  dissatisfactionNote: text.nullable().optional(),
+  comment: text.optional(),
+  idempotencyKey: id,
 })
+export type FeedbackOutcome = z.infer<typeof feedbackOutcome>
+export type DissatisfactionReason = z.infer<typeof dissatisfactionReason>
 export const review = z.strictObject({ reviewId: id, grievance, reason: reviewReason, version })
 export const reviewDecision = mutation.extend({
   decision: z.enum(['APPROVE', 'REJECT_RECOMMENDATION']), reason: text,

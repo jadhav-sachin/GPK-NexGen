@@ -34,6 +34,9 @@ function route<const M extends 'GET' | 'POST' | 'PATCH', const P extends string,
 // Declaration order is registration order. Only health is mounted by the foundation.
 export const routes = {
   authSession: route('GET', '/auth/session', empty, success(auth.session)),
+  authProfile: route('GET', '/auth/profile', empty, success(auth.citizenProfileDetails)),
+  updateProfile: route('PATCH', '/auth/profile', auth.updateProfileBody, success(auth.citizenProfileDetails)),
+  changePassword: route('POST', '/auth/password', auth.changePasswordBody, z.undefined(), 204),
   signUp: { ...route('POST', '/auth/sign-up', auth.signUpBody, success(auth.signedUp), 201), confirmationStatus: 202 },
   signIn: route('POST', '/auth/sign-in', auth.signInBody, success(auth.signedIn)),
   signOut: route('POST', '/auth/sign-out', empty, z.undefined(), 204),

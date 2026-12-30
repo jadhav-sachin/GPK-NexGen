@@ -568,4 +568,23 @@ describe('T05a HTTP intake flow, isolation, stale confirmation & T06 delegation'
       server.close()
     }
   })
+
+  it('does not treat a greeting like "hello" or "नमस्ते" as grievance title or description', async () => {
+    const extractor = createFallbackIntakeExtractor()
+    const emptyDraft = { title: null, description: null, categoryId: null, location: null, urgency: null }
+
+    for (const greeting of ['hello', 'Hi!', 'नमस्ते', 'नमस्कार']) {
+      const res = await extractor.extract({
+        language: 'en',
+        message: greeting,
+        currentDraft: emptyDraft,
+        categories: [testCategory],
+      })
+      expect(res.draft.title).toBeNull()
+      expect(res.draft.description).toBeNull()
+      expect(res.draft.categoryId).toBeNull()
+      expect(res.draft.location).toBeNull()
+      expect(res.draft.urgency).toBeNull()
+    }
+  })
 })

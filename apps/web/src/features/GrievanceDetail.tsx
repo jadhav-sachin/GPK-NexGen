@@ -11,9 +11,10 @@ import {
   Copy,
   History,
   Info,
+  Star,
   X,
 } from 'lucide-react'
-import { id as idSchema, priority as priorityEnum, status as statusEnum, type FieldVerificationRecord, type Grievance, type RouteResponse } from '@nivaran/contracts'
+import { id as idSchema, priority as priorityEnum, status as statusEnum, type DissatisfactionReason, type FeedbackOutcome, type FieldVerificationRecord, type Grievance, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { DepartmentTasksPanel } from '../components/DepartmentTasksPanel'
 import { Field } from '../components/Field'
@@ -138,6 +139,10 @@ export function GrievanceDetailView({
 
   // Citizen feedback state
   const [feedbackComment, setFeedbackComment] = useState('')
+  const [feedbackOutcome, setFeedbackOutcome] = useState<FeedbackOutcome | null>(null)
+  const [feedbackRating, setFeedbackRating] = useState<number | null>(null)
+  const [dissatisfactionReason, setDissatisfactionReason] = useState<DissatisfactionReason | ''>('')
+  const [dissatisfactionNote, setDissatisfactionNote] = useState('')
   const [feedbackBusy, setFeedbackBusy] = useState(false)
   const [feedbackNotice, setFeedbackNotice] = useState<{ tone: 'info' | 'error'; key: LocaleKey; requestId?: string | undefined } | null>(null)
 
@@ -323,7 +328,17 @@ export function GrievanceDetailView({
   async function submitFeedback(decision: 'CONFIRM' | 'DISPUTE') {
     if (!accessToken || !detail || detail.resolutionVersion === null || feedbackBusy) return
     const comment = feedbackComment.trim()
-    const cacheKey = `fb:${detail.grievanceId}:${detail.resolutionVersion}:${decision}:${comment}`
+    const effectiveOutcome: FeedbackOutcome =
+      feedbackOutcome ?? (decision === 'CONFIRM' ? 'COMPLETELY_RESOLVED' : 'NOT_RESOLVED')
+    if (decision === 'DISPUTE' && feedbackOutcome !== null && !dissatisfactionReason) {
+      setFeedbackNotice({ tone: 'error', key: 'fbReasonRequired' })
+      return
+    }
+    if (decision === 'DISPUTE' && dissatisfactionReason === 'OTHER' && !dissatisfactionNote.trim() && !comment) {
+      setFeedbackNotice({ tone: 'error', key: 'fbOtherNoteRequired' })
+      return
+    }
+    const cacheKey = `fb:${detail.grievanceId}:${detail.resolutionVersion}:${decision}:${effectiveOutcome}:${feedbackRating ?? ''}:${dissatisfactionReason}:${dissatisfactionNote.trim()}:${comment}`
     const idempotencyKey = stableKey(cacheKey)
     setFeedbackBusy(true)
     setFeedbackNotice(null)
@@ -335,6 +350,10 @@ export function GrievanceDetailView({
       input: {
         resolutionVersion: detail.resolutionVersion,
         decision,
+        ...(feedbackOutcome ? { outcome: effectiveOutcome } : {}),
+        ...(feedbackRating !== null ? { rating: feedbackRating } : {}),
+        ...(decision === 'DISPUTE' && dissatisfactionReason ? { dissatisfactionReason } : {}),
+        ...(decision === 'DISPUTE' && dissatisfactionNote.trim() ? { dissatisfactionNote: dissatisfactionNote.trim() } : {}),
         ...(comment ? { comment } : {}),
         idempotencyKey,
       },
@@ -358,6 +377,10 @@ export function GrievanceDetailView({
     }
     retryKeysRef.current.delete(cacheKey)
     setFeedbackComment('')
+    setFeedbackOutcome(null)
+    setFeedbackRating(null)
+    setDissatisfactionReason('')
+    setDissatisfactionNote('')
     setFeedbackNotice({
       tone: 'info',
       key: decision === 'CONFIRM' ? 'feedbackConfirmedNotice' : 'feedbackDisputedNotice',
@@ -584,6 +607,433 @@ export function GrievanceDetailView({
     ? (categories.get(detail.categoryId) ?? t('categoryUnknown'))
     : t('categoryUnknown')
   const stages = progressStages(detail.status)
+  const latestEventsFirst = [...events].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+
+  if (role === 'citizen') {
+    const currentVersion = detail.resolutionVersion
+    const confirmedCurrent = Boolean(
+      currentVersion !== null &&
+        detail.feedback?.some(fb => fb.resolutionVersion === currentVersion && fb.decision === 'CONFIRM'),
+    )
+    const disputedCurrent = Boolean(
+      currentVersion !== null &&
+        detail.feedback?.some(fb => fb.resolutionVersion === currentVersion && fb.decision === 'DISPUTE'),
+    )
+
+    return (
+      <div className="detail-page">
+        {backLink}
+
+        <header className="cz-card cz-detail-header">
+          <div className="detail-title-row">
+            <h1>{detail.summary ?? detail.description.slice(0, 100)}</h1>
+            <StatusLabel label={t(`status_${detail.status}`)} tone={toneForGrievanceStatus(detail.status)} />
+          </div>
+          <div className="detail-ref-row">
+            <span className="case-ref tabular">{detail.reference}</span>
+            <button
+              type="button"
+              className="cz-copy-mini"
+              aria-label={t('copyReference')}
+              title={copyState === 'copied' ? t('referenceCopied') : t('copyReference')}
+              onClick={() => void handleCopyReference(detail.reference)}
+            >
+              {copyState === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            </button>
+            <span className="cz-case-meta-item tabular">
+              <Clock size={14} aria-hidden />
+              <span>{t('submittedOn')} {dateTimeFormatter.format(new Date(detail.submittedAt))}</span>
+            </span>
+            {detail.dueAt && detail.status !== 'CLOSED' && (
+              <span className="cz-case-meta-item tabular">
+                <Clock size={14} aria-hidden />
+                <span>{t('deadlineLabel')}: {dateTimeFormatter.format(new Date(detail.dueAt))}</span>
+              </span>
+            )}
+            {copyState !== 'idle' && (
+              <span className="detail-copy-status" data-state={copyState} role="status">
+                {copyState === 'copied' ? t('referenceCopied') : t('copyFailed')}
+              </span>
+            )}
+          </div>
+        </header>
+
+        {/* Visual Progress Tracker */}
+        <section aria-labelledby="progress-heading">
+          <h2 id="progress-heading" className="sr-only">{t('progressTitle')}</h2>
+          <ol className="cz-stepper">
+            {stages.map((stage, index) => {
+              const stepCls =
+                stage.state === 'completed'
+                  ? 'cz-step is-done'
+                  : stage.state === 'current'
+                    ? 'cz-step is-active'
+                    : stage.state === 'paused'
+                      ? 'cz-step is-paused'
+                      : stage.state === 'reopened'
+                        ? 'cz-step is-reopened'
+                        : 'cz-step'
+              return (
+                <li key={stage.key} className={stepCls} aria-current={stage.state === 'current' ? 'step' : undefined}>
+                  <span className="cz-step-circle tabular" aria-hidden="true">
+                    {stage.state === 'completed' ? (
+                      <Check size={16} />
+                    ) : stage.state === 'paused' || stage.state === 'reopened' ? (
+                      <CircleAlert size={16} />
+                    ) : (
+                      index + 1
+                    )}
+                  </span>
+                  <span className="cz-step-label">{t(stage.key)}</span>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+
+        {/* 65% Left / 35% Right Main Content */}
+        <div className="cz-detail-grid">
+          <div className="cz-detail-main">
+            {feedbackNotice && (
+              <StatePanel
+                tone={feedbackNotice.tone}
+                message={t(feedbackNotice.key)}
+                requestId={feedbackNotice.requestId}
+                referenceLabel={t('reference')}
+              />
+            )}
+
+            {currentVersion !== null && (detail.status === 'RESOLVED' || detail.status === 'CLOSED') && (
+              <section className="cz-card fb-card" aria-labelledby="feedback-heading">
+                <h2 id="feedback-heading">{t('fbQuestionTitle')}</h2>
+                <p className="detail-sim-note" style={{ margin: 0 }}>
+                  {t('feedbackCurrentVersionNote', { version: currentVersion })}
+                </p>
+                {confirmedCurrent && !disputedCurrent && (
+                  <StatePanel tone="info" message={t('feedbackAlreadyConfirmed')} />
+                )}
+                {disputedCurrent && (
+                  <StatePanel tone="info" message={t('feedbackAlreadyDisputed')} />
+                )}
+
+                <div className="fb-outcomes" role="radiogroup" aria-label={t('fbQuestionTitle')}>
+                  {([
+                    { value: 'COMPLETELY_RESOLVED' as const, label: t('fbOutcomeResolved'), tone: 'ok' },
+                    { value: 'PARTIALLY_RESOLVED' as const, label: t('fbOutcomePartial'), tone: 'warn' },
+                    { value: 'NOT_RESOLVED' as const, label: t('fbOutcomeUnresolved'), tone: 'danger' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={feedbackOutcome === opt.value}
+                      className={`fb-outcome-btn is-${opt.tone} ${feedbackOutcome === opt.value ? 'is-selected' : ''}`}
+                      onClick={() => setFeedbackOutcome(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="fb-rating-wrap">
+                  <span className="fb-rating-label">{t('fbRateTitle')}</span>
+                  <div className="fb-stars" role="group" aria-label={t('fbRateTitle')}>
+                    {[1, 2, 3, 4, 5].map(star => (
+                      <button
+                        key={star}
+                        type="button"
+                        className={`fb-star-btn ${feedbackRating !== null && star <= feedbackRating ? 'is-filled' : ''}`}
+                        aria-label={`${star} - ${t(`fbStar_${star}` as LocaleKey)}`}
+                        aria-pressed={feedbackRating === star}
+                        onClick={() => setFeedbackRating(prev => (prev === star ? null : star))}
+                      >
+                        <Star size={20} fill={feedbackRating !== null && star <= feedbackRating ? 'currentColor' : 'none'} aria-hidden />
+                      </button>
+                    ))}
+                    {feedbackRating !== null && (
+                      <span className="fb-star-caption">{t(`fbStar_${feedbackRating}` as LocaleKey)}</span>
+                    )}
+                  </div>
+                </div>
+
+                {(feedbackOutcome === 'PARTIALLY_RESOLVED' || feedbackOutcome === 'NOT_RESOLVED') && (
+                  <div className="fb-reason-wrap">
+                    <Field htmlFor="fb-dissatisfaction-reason" label={`${t('fbReasonLabel')} *`}>
+                      <select
+                        id="fb-dissatisfaction-reason"
+                        value={dissatisfactionReason}
+                        onChange={e => setDissatisfactionReason(e.target.value as DissatisfactionReason | '')}
+                      >
+                        <option value="">{t('fbReasonSelect')}</option>
+                        {([
+                          'PROBLEM_STILL_EXISTS',
+                          'WORK_INCOMPLETE',
+                          'RECURRED',
+                          'WRONG_LOCATION',
+                          'INCORRECT_INFO',
+                          'EVIDENCE_MISMATCH',
+                          'OTHER',
+                        ] as const).map(code => (
+                          <option key={code} value={code}>{t(`fbReason_${code}` as LocaleKey)}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    {dissatisfactionReason === 'OTHER' && (
+                      <Field htmlFor="fb-dissatisfaction-note" label={`${t('fbOtherNoteLabel')} *`}>
+                        <input
+                          id="fb-dissatisfaction-note"
+                          type="text"
+                          maxLength={500}
+                          value={dissatisfactionNote}
+                          onChange={e => setDissatisfactionNote(e.target.value)}
+                        />
+                      </Field>
+                    )}
+                  </div>
+                )}
+
+                <Field htmlFor="citizen-feedback-comment" label={t('feedbackCommentLabel')}>
+                  <textarea
+                    id="citizen-feedback-comment"
+                    rows={2}
+                    placeholder={t('feedbackCommentPlaceholder')}
+                    value={feedbackComment}
+                    onChange={e => setFeedbackComment(e.target.value)}
+                  />
+                </Field>
+                <div className="ops-actions-row">
+                  {feedbackOutcome !== null ? (
+                    <ActionButton
+                      disabled={
+                        feedbackBusy ||
+                        (feedbackOutcome === 'COMPLETELY_RESOLVED'
+                          ? detail.status !== 'RESOLVED' || confirmedCurrent
+                          : disputedCurrent)
+                      }
+                      onClick={() =>
+                        void submitFeedback(feedbackOutcome === 'COMPLETELY_RESOLVED' ? 'CONFIRM' : 'DISPUTE')
+                      }
+                    >
+                      <span>{feedbackBusy ? t('feedbackSubmitting') : t('fbSubmitBtn')}</span>
+                    </ActionButton>
+                  ) : (
+                    <>
+                      {detail.status === 'RESOLVED' && !confirmedCurrent && (
+                        <ActionButton disabled={feedbackBusy} onClick={() => void submitFeedback('CONFIRM')}>
+                          <CheckCircle2 size={15} aria-hidden />
+                          <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackConfirmCta')}</span>
+                        </ActionButton>
+                      )}
+                      {!disputedCurrent && (
+                        <ActionButton
+                          variant="secondary"
+                          disabled={feedbackBusy}
+                          onClick={() => void submitFeedback('DISPUTE')}
+                        >
+                          <CircleAlert size={15} aria-hidden />
+                          <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackDisputeCta')}</span>
+                        </ActionButton>
+                      )}
+                    </>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {currentVersion !== null && (
+              <section className="cz-card" aria-labelledby="resolution-heading">
+                <div className="cz-card-head">
+                  <h2 id="resolution-heading">{t('resolutionTitle')}</h2>
+                  <span className="cz-count-pill tabular">v{currentVersion}</span>
+                </div>
+                {detail.resolution && <p className="detail-prose">{detail.resolution}</p>}
+                {detail.resolutionEvidence && (
+                  <div className="detail-evidence-block">
+                    <strong>{t('resolutionEvidenceLabel')}</strong>
+                    <p>{detail.resolutionEvidence}</p>
+                  </div>
+                )}
+                {detail.resolutions && detail.resolutions.length > 0 && (
+                  <div className="version-history-block">
+                    <h3>{t('resolutionHistoryTitle')}</h3>
+                    <ul className="version-history-list">
+                      {detail.resolutions.map(resItem => (
+                        <li key={resItem.resolutionVersion} className="version-history-item">
+                          <div className="ops-card-refs">
+                            <strong className="tabular">v{resItem.resolutionVersion}</strong>
+                            <span className="detail-priority-chip">{t(`resolutionActor_${resItem.actorKind}`)}</span>
+                            <time className="case-row-meta tabular" dateTime={resItem.createdAt}>
+                              {dateTimeFormatter.format(new Date(resItem.createdAt))}
+                            </time>
+                          </div>
+                          <p>{resItem.resolution}</p>
+                          <p className="detail-sim-note">{t('resolutionEvidenceLabel')}: {resItem.evidence}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {detail.feedback && detail.feedback.length > 0 && (
+                  <div className="version-history-block">
+                    <h3>{t('feedbackHistoryTitle')}</h3>
+                    <ul className="version-history-list">
+                      {detail.feedback.map(fb => (
+                        <li key={fb.feedbackId} className="version-history-item">
+                          <div className="ops-card-refs">
+                            <StatusLabel
+                              label={t(`feedbackDecision_${fb.decision}`)}
+                              tone={fb.decision === 'CONFIRM' ? 'success' : 'danger'}
+                            />
+                            {typeof fb.rating === 'number' && (
+                              <span className="case-row-meta tabular">{fb.rating}/5 ★</span>
+                            )}
+                            {fb.dissatisfactionReason && (
+                              <span className="detail-priority-chip">
+                                {t(`fbReason_${fb.dissatisfactionReason}` as LocaleKey)}
+                              </span>
+                            )}
+                            <span className="case-row-meta tabular">v{fb.resolutionVersion}</span>
+                            <time className="case-row-meta tabular" dateTime={fb.createdAt}>
+                              {dateTimeFormatter.format(new Date(fb.createdAt))}
+                            </time>
+                          </div>
+                          {fb.dissatisfactionNote && <p>{fb.dissatisfactionNote}</p>}
+                          {fb.comment && <p>{fb.comment}</p>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Activity Timeline (Latest updates first) */}
+            <section className="cz-card" aria-labelledby="timeline-heading">
+              <div className="cz-card-head">
+                <h2 id="timeline-heading">{t('activityHistoryTitle')}</h2>
+                {events.length > 0 && (
+                  <span className="cz-count-pill tabular">{events.length}</span>
+                )}
+              </div>
+
+              {loadingEvents && <LoadingState label={t('loadingTimeline')} rows={2} />}
+
+              {!loadingEvents && timelineError && events.length === 0 && (
+                <StatePanel
+                  tone="error"
+                  message={t(timelineError.key)}
+                  requestId={timelineError.requestId}
+                  referenceLabel={t('reference')}
+                  action={<ActionButton onClick={() => void loadTimeline()}>{t('retry')}</ActionButton>}
+                />
+              )}
+
+              {!loadingEvents && !timelineError && events.length === 0 && (
+                <p className="detail-empty-timeline">{t('activityEmpty')}</p>
+              )}
+
+              {!loadingEvents && latestEventsFirst.length > 0 && (
+                <ol className="timeline-list">
+                  {latestEventsFirst.map(ev => (
+                    <li key={ev.eventId} className="timeline-item" data-tone={toneForGrievanceStatus(ev.status)}>
+                      <span className="timeline-dot" aria-hidden>
+                        {ev.status === 'CLOSED' ? <CheckCircle2 size={14} /> : <Clock size={14} />}
+                      </span>
+                      <div className="timeline-content">
+                        <time className="timeline-time tabular" dateTime={ev.at}>
+                          {dateTimeFormatter.format(new Date(ev.at))}
+                        </time>
+                        <p className="timeline-status">
+                          {ev.previous ? (
+                            <>
+                              <span>{t(`status_${ev.previous}`)}</span>
+                              <ArrowRight size={13} aria-hidden />
+                              <strong>{t(`status_${ev.status}`)}</strong>
+                            </>
+                          ) : (
+                            <strong>{t('timelineInitial')} · {t(`status_${ev.status}`)}</strong>
+                          )}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {nextCursor && (
+                <ActionButton
+                  variant="secondary"
+                  disabled={loadingMoreEvents}
+                  fullWidth
+                  onClick={() => void loadTimeline(nextCursor)}
+                >
+                  {loadingMoreEvents ? t('loadingMoreCases') : t('loadMoreTimeline')}
+                </ActionButton>
+              )}
+            </section>
+          </div>
+
+          <aside className="cz-detail-aside">
+            <section className="cz-card" aria-labelledby="grievance-details-heading">
+              <h2 id="grievance-details-heading">{t('caseDetailsLabel')}</h2>
+              <p className="detail-prose" style={{ margin: 0 }}>{detail.description}</p>
+
+              <dl className="cz-detail-dl">
+                <div>
+                  <dt>{t('departmentLabel')}</dt>
+                  <dd>{deptLabel}</dd>
+                </div>
+                <div>
+                  <dt>{t('categoryLabel')}</dt>
+                  <dd>{categoryLabel}</dd>
+                </div>
+                <div>
+                  <dt>{t('fieldUrgency')}</dt>
+                  <dd>{t(`priority_${detail.priority}`)}</dd>
+                </div>
+                <div>
+                  <dt>{t('locationLabel')}</dt>
+                  <dd>{detail.location ?? t('locationUnknown')}</dd>
+                </div>
+                <div>
+                  <dt>{t('deadlineLabel')}</dt>
+                  <dd className="tabular">
+                    {detail.dueAt ? dateTimeFormatter.format(new Date(detail.dueAt)) : t('noDeadlineLabel')}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="detail-next-box">
+                <Info size={16} aria-hidden />
+                <div>
+                  <strong>{t('whatHappensNext')}</strong>
+                  <p>{t(nextKeyForStatus(detail.status))}</p>
+                  <p className="detail-sim-note">{t('demoActionNotice')}</p>
+                </div>
+              </div>
+
+              {detail.routingReceipt && (
+                <div className="detail-routing-box" aria-labelledby="routing-receipt-heading">
+                  <strong id="routing-receipt-heading">{t('routingReceiptTitle')}</strong>
+                  <dl className="detail-meta-grid">
+                    <div>
+                      <dt>{t('routingReceiptIdLabel')}</dt>
+                      <dd className="tabular">{detail.routingReceipt.receiptId}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('routingReceiptOutcomeLabel')}</dt>
+                      <dd>{detail.routingReceipt.outcome}</dd>
+                    </div>
+                  </dl>
+                  <p className="detail-sim-note">{t('routingReceiptNote')}</p>
+                </div>
+              )}
+            </section>
+          </aside>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="detail-page">
@@ -810,68 +1260,6 @@ export function GrievanceDetailView({
             </section>
           )}
 
-          {role === 'citizen' && feedbackNotice && (
-            <StatePanel
-              tone={feedbackNotice.tone}
-              message={t(feedbackNotice.key)}
-              requestId={feedbackNotice.requestId}
-              referenceLabel={t('reference')}
-            />
-          )}
-
-          {role === 'citizen' &&
-            detail.resolutionVersion !== null &&
-            (detail.status === 'RESOLVED' || detail.status === 'CLOSED') && (() => {
-              const currentVersion = detail.resolutionVersion
-              const confirmedCurrent = Boolean(
-                detail.feedback?.some(fb => fb.resolutionVersion === currentVersion && fb.decision === 'CONFIRM'),
-              )
-              const disputedCurrent = Boolean(
-                detail.feedback?.some(fb => fb.resolutionVersion === currentVersion && fb.decision === 'DISPUTE'),
-              )
-              return (
-                <section className="detail-card" aria-labelledby="feedback-heading">
-                  <h2 id="feedback-heading">{t('feedbackSectionTitle')}</h2>
-                  <p className="detail-sim-note">
-                    {t('feedbackCurrentVersionNote', { version: currentVersion })}
-                  </p>
-                  {confirmedCurrent && !disputedCurrent && (
-                    <StatePanel tone="info" message={t('feedbackAlreadyConfirmed')} />
-                  )}
-                  {disputedCurrent && (
-                    <StatePanel tone="info" message={t('feedbackAlreadyDisputed')} />
-                  )}
-                  <Field htmlFor="citizen-feedback-comment" label={t('feedbackCommentLabel')}>
-                    <textarea
-                      id="citizen-feedback-comment"
-                      rows={2}
-                      placeholder={t('feedbackCommentPlaceholder')}
-                      value={feedbackComment}
-                      onChange={e => setFeedbackComment(e.target.value)}
-                    />
-                  </Field>
-                  <div className="ops-actions-row">
-                    {detail.status === 'RESOLVED' && !confirmedCurrent && (
-                      <ActionButton disabled={feedbackBusy} onClick={() => void submitFeedback('CONFIRM')}>
-                        <CheckCircle2 size={15} aria-hidden />
-                        <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackConfirmCta')}</span>
-                      </ActionButton>
-                    )}
-                    {!disputedCurrent && (
-                      <ActionButton
-                        variant="secondary"
-                        disabled={feedbackBusy}
-                        onClick={() => void submitFeedback('DISPUTE')}
-                      >
-                        <CircleAlert size={15} aria-hidden />
-                        <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackDisputeCta')}</span>
-                      </ActionButton>
-                    )}
-                  </div>
-                </section>
-              )
-            })()}
-
           {isStaff && (
             <section className="detail-card" aria-labelledby="staff-actions-heading">
               <h2 id="staff-actions-heading">{t('staffActionsTitle')}</h2>
@@ -999,14 +1387,14 @@ export function GrievanceDetailView({
             </section>
           )}
 
-          {role !== 'citizen' && (
+          {isStaff && (
             <SimulatedClockControl accessToken={accessToken} onClockChanged={() => void loadDetail()} />
           )}
 
           <DepartmentTasksPanel
             grievanceId={detail.grievanceId}
             accessToken={accessToken}
-            canManage={role !== 'citizen'}
+            canManage={isStaff}
             departments={[...departments.entries()].map(([departmentId, departmentName]) => ({
               departmentId,
               departmentName,
@@ -1021,7 +1409,7 @@ export function GrievanceDetailView({
             grievanceId={detail.grievanceId}
             grievanceVersion={detail.version}
             accessToken={accessToken}
-            canManage={role !== 'citizen'}
+            canManage={isStaff}
             onUpdated={() => {
               void loadDetail()
               void loadTimeline()

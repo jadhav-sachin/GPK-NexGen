@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, Globe2 } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { language } from '@nivaran/contracts'
 import { labels } from '../lib/locale'
 
@@ -7,11 +7,18 @@ export function LocaleMenu() {
   const { t, i18n } = useTranslation()
   return (
     <label className="picker">
-      <Globe2 size={17} aria-hidden />
       <select
         aria-label={t('language')}
         value={i18n.language}
-        onChange={e => void i18n.changeLanguage(language.parse(e.target.value))}
+        onChange={e => {
+          const next = language.parse(e.target.value)
+          try {
+            localStorage.setItem('nivaran.locale', next)
+          } catch {
+            // Ignore storage failures
+          }
+          void i18n.changeLanguage(next)
+        }}
       >
         {language.options.map(code => (
           <option key={code} value={code} lang={code}>{labels[code]}</option>

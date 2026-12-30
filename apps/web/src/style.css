@@ -157,17 +157,10 @@ img, svg {
 .picker svg {
   position: absolute;
   top: 50%;
+  right: 10px;
   translate: 0 -50%;
   pointer-events: none;
   color: var(--nv-muted);
-}
-
-.picker svg:first-child {
-  left: 12px;
-}
-
-.picker svg:last-child {
-  right: 10px;
 }
 
 select,

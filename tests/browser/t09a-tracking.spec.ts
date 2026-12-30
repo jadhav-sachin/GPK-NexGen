@@ -3,6 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
 import { errorEnvelope, routes } from '@nivaran/contracts'
 import { dictionaries } from '../../apps/web/src/lib/locale.js'
+import { getStaffPortalStrings } from '../../apps/web/src/features/staff-portal-locale.js'
 
 const CITIZEN_ID = '11111111-1111-4111-8111-111111111111'
 const OFFICER_ID = '22222222-2222-4222-8222-222222222222'
@@ -157,6 +158,25 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await page.route(routes.authSession.path, route =>
     route.fulfill({ status: 200, json: routes.authSession.response.parse({ data: session }) }),
   )
+  await page.route(routes.authProfile.path, route =>
+    route.fulfill({
+      status: 200,
+      json: routes.authProfile.response.parse({
+        data: {
+          userId: CITIZEN_ID,
+          role: 'citizen',
+          displayName: null,
+          email: null,
+          emailVerified: false,
+          phone: null,
+          locality: null,
+          city: null,
+          preferredLanguage: 'en',
+          createdAt: null,
+        },
+      }),
+    }),
+  )
   await page.route(`${routes.departments.path}*`, route => route.fulfill({ status: 200, json: departmentsPayload }))
   await page.route(`${routes.categories.path}*`, route => route.fulfill({ status: 200, json: categoriesPayload }))
   await page.route(`${routes.listConversations.path}*`, route =>
@@ -167,6 +187,12 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   )
   await page.route(`${routes.silentReminders.path}*`, route =>
     route.fulfill({ status: 200, json: routes.silentReminders.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.reviews.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.reviews.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.alerts.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.alerts.response.parse({ data: [], meta: { nextCursor: null } }) }),
   )
   await page.route('/api/v1/grievances/*/tasks*', route =>
     route.fulfill({ status: 200, json: { data: [] } }),
@@ -286,9 +312,10 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
   await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
+  await expect(page).toHaveURL(/\/citizen\/new$/)
 
-  // Open detail from /citizen CaseRow link -> detail 503 retry succeeds -> timeline 503 retry succeeds
+  // Open detail from /citizen/grievances CaseRow link -> detail 503 retry succeeds -> timeline 503 retry succeeds
+  await page.goto('/citizen/grievances')
   await page.getByRole('link', { name: dictionaries.en.citizenTrackAction }).first().click()
   await expect(page).toHaveURL(new RegExp(`/citizen/grievances/${GRIEVANCE_ID}$`))
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)
@@ -303,10 +330,10 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await expect(page.getByText(dictionaries.en.routingReceiptNote)).toBeVisible()
   await expect(page.getByRole('heading', { name: dictionaries.en.resolutionTitle })).toHaveCount(0)
 
-  // Open Activity history symbol drawer -> Timeline error -> retry -> newest event first -> load earlier updates appends older event
-  await page.getByRole('button', { name: new RegExp(dictionaries.en.activityHistoryTitle) }).click()
-  await expect(page.locator('.detail-timeline-card').getByRole('alert')).toContainText(dictionaries.en.unavailable)
-  await page.locator('.detail-timeline-card').getByRole('button', { name: dictionaries.en.retry }).click()
+  // Activity history inline -> Timeline error -> retry -> newest event first -> load earlier updates appends older event
+  const timelineSection = page.getByRole('region', { name: dictionaries.en.activityHistoryTitle })
+  await expect(timelineSection.getByRole('alert')).toContainText(dictionaries.en.unavailable)
+  await timelineSection.getByRole('button', { name: dictionaries.en.retry }).click()
   await expect(page.locator('.timeline-item')).toHaveCount(1)
   await page.getByRole('button', { name: dictionaries.en.loadMoreTimeline }).click()
   await expect(page.locator('.timeline-item')).toHaveCount(2)
@@ -314,7 +341,6 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   const secondTimelineText = await page.locator('.timeline-item').nth(1).textContent()
   expect(firstTimelineText).toContain(dictionaries.en.status_ASSIGNED)
   expect(secondTimelineText).toContain(dictionaries.en.timelineInitial)
-  await page.keyboard.press('Escape')
 
   // Copy reference: success announces once; failure uses error styling
   await page.getByRole('button', { name: dictionaries.en.copyReference }).click()
@@ -324,8 +350,7 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await expect(page.locator('.detail-copy-status')).toHaveAttribute('data-state', 'failed')
   await expect(page.locator('.detail-copy-status')).toHaveText(dictionaries.en.copyFailed)
 
-  // Expand preserved original grievance disclosure.
-  await page.getByText(dictionaries.en.originalGrievanceTitle).click()
+  // Preserved original grievance description is visible in details card.
   await expect(page.getByText(sampleDetail.description)).toBeVisible()
 
   // Reload preserves detail view cleanly and passes strict axe
@@ -363,8 +388,8 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await page.getByRole('combobox', { name: dictionaries.mr.language }).selectOption('en')
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/citizen/grievances/${REVIEW_GRIEVANCE_ID}`)
-  await expect(page.locator('.progress-steps')).toContainText(dictionaries.en.stageHumanReview)
-  await expect(page.locator('.progress-step[data-state="paused"]')).not.toContainText(dictionaries.en.stageAssigned)
+  await expect(page.locator('.cz-stepper')).toContainText(dictionaries.en.stageHumanReview)
+  await expect(page.locator('.cz-step.is-paused')).not.toContainText(dictionaries.en.stageAssigned)
 
   // Forbidden cross-account read renders safe denial without leaking record data.
   await page.goto(`/citizen/grievances/${OTHER_GRIEVANCE_ID}`)
@@ -395,6 +420,25 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   await page.route(routes.authSession.path, route =>
     route.fulfill({ status: 200, json: routes.authSession.response.parse({ data: session }) }),
   )
+  await page.route(routes.authProfile.path, route =>
+    route.fulfill({
+      status: 200,
+      json: routes.authProfile.response.parse({
+        data: {
+          userId: CITIZEN_ID,
+          role: 'citizen',
+          displayName: null,
+          email: null,
+          emailVerified: false,
+          phone: null,
+          locality: null,
+          city: null,
+          preferredLanguage: 'en',
+          createdAt: null,
+        },
+      }),
+    }),
+  )
   await page.route(`${routes.departments.path}*`, route => route.fulfill({ status: 200, json: departmentsPayload }))
   await page.route(`${routes.categories.path}*`, route => route.fulfill({ status: 200, json: categoriesPayload }))
   await page.route(`${routes.listConversations.path}*`, route =>
@@ -405,6 +449,12 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   )
   await page.route(`${routes.silentReminders.path}*`, route =>
     route.fulfill({ status: 200, json: routes.silentReminders.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.reviews.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.reviews.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.alerts.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.alerts.response.parse({ data: [], meta: { nextCursor: null } }) }),
   )
   await page.route('/api/v1/grievances/*/tasks*', route =>
     route.fulfill({ status: 200, json: { data: [] } }),
@@ -535,7 +585,7 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   await page.getByLabel(dictionaries.en.searchLabel).fill('pipeline')
   await expect(page).toHaveURL(/priority=HIGH/)
   await expect(page).toHaveURL(/search=pipeline/)
-  await page.getByRole('link', { name: dictionaries.en.openFullCase }).first().click()
+  await page.locator('.ops-view-btn').first().click()
   await expect(page).toHaveURL(new RegExp(`/officer/grievances/${GRIEVANCE_ID}\\?.*priority=HIGH`))
   await expect(page.getByText(dictionaries.en.staffActionsSubtitle)).toBeVisible()
   await expect(page.getByText(dictionaries.en.routingReceiptTitle)).toBeVisible()
@@ -569,10 +619,10 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   await page.setViewportSize({ width: 360, height: 800 })
   await page.locator('.staff-mobile-header select').selectOption('mr')
   await expect(page.locator('.staff-mobile-header .staff-rail-brand')).toBeVisible()
-  await expect(page.getByText(dictionaries.mr.demoActionNotice)).toBeVisible()
+  await expect(page.getByText(getStaffPortalStrings('mr').footerDisclaimer)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('t09a-officer-queue-mobile.png'), fullPage: true })
-  await page.locator('.officer-card-select').first().click()
+  await page.locator('.ops-view-btn').first().click()
   await expect(page).toHaveURL(new RegExp(`/officer/grievances/${GRIEVANCE_ID}$`))
   expect(errors).toEqual([])
 })
@@ -586,6 +636,25 @@ test('intake confirmation receipt tracks directly to /citizen/grievances/:id', a
   await page.route(routes.authSession.path, route =>
     route.fulfill({ status: 200, json: routes.authSession.response.parse({ data: session }) }),
   )
+  await page.route(routes.authProfile.path, route =>
+    route.fulfill({
+      status: 200,
+      json: routes.authProfile.response.parse({
+        data: {
+          userId: CITIZEN_ID,
+          role: 'citizen',
+          displayName: null,
+          email: null,
+          emailVerified: false,
+          phone: null,
+          locality: null,
+          city: null,
+          preferredLanguage: 'en',
+          createdAt: null,
+        },
+      }),
+    }),
+  )
   await page.route(`${routes.departments.path}*`, route => route.fulfill({ status: 200, json: departmentsPayload }))
   await page.route(`${routes.categories.path}*`, route => route.fulfill({ status: 200, json: categoriesPayload }))
   await page.route(`${routes.listConversations.path}*`, route =>
@@ -596,6 +665,12 @@ test('intake confirmation receipt tracks directly to /citizen/grievances/:id', a
   )
   await page.route(`${routes.silentReminders.path}*`, route =>
     route.fulfill({ status: 200, json: routes.silentReminders.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.reviews.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.reviews.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.alerts.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.alerts.response.parse({ data: [], meta: { nextCursor: null } }) }),
   )
   await page.route('/api/v1/grievances/*/tasks*', route =>
     route.fulfill({ status: 200, json: { data: [] } }),
@@ -690,7 +765,6 @@ test('intake confirmation receipt tracks directly to /citizen/grievances/:id', a
   )
 
   await page.goto('/citizen/new')
-  await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
   await page.getByLabel(dictionaries.en.messageLabel).fill('Pipeline leak in Nanded')
   await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
   await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()

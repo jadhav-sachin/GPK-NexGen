@@ -268,51 +268,61 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
     },
 
       async insertGrievance(record: CreateGrievanceRecord) {
-        const res = await client.query<GrievanceRow>(
-          `INSERT INTO public.grievances (
-             grievance_id, reference, citizen_id, category_id, department_id, assignee,
-             broad_location, description, summary, priority, policy_version, policy_snapshot,
-             sensitive, identity_hiding, status, due_at, submitted_at, updated_at
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $17)
-           RETURNING *`,
-          [
-            record.grievanceId,
-            record.reference,
-            record.citizenId,
-            record.categoryId,
-            record.departmentId,
-            record.assignee,
-            record.broadLocation,
-            record.description,
-            record.summary,
-            record.priority,
-            record.policyVersion,
-            record.policySnapshot ? JSON.stringify(record.policySnapshot) : null,
-            record.sensitive,
-            record.identityHiding,
-            record.status,
-            record.dueAt,
-            record.submittedAt,
-          ],
-        )
-        if (record.identity) {
-          await client.query(
-            `INSERT INTO public.grievance_identity
-               (grievance_id, citizen_id, identity_hiding, contact_name, contact_channel, exact_location, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
+        // Use a savepoint so a unique-reference collision (23505) can be safely
+        // retried by the caller without aborting the outer PostgreSQL transaction (25P02).
+        await client.query('SAVEPOINT sp_insert_grievance')
+        try {
+          const res = await client.query<GrievanceRow>(
+            `INSERT INTO public.grievances (
+               grievance_id, reference, citizen_id, category_id, department_id, assignee,
+               broad_location, description, summary, priority, policy_version, policy_snapshot,
+               sensitive, identity_hiding, status, due_at, submitted_at, updated_at
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $17)
+             RETURNING *`,
             [
               record.grievanceId,
+              record.reference,
               record.citizenId,
+              record.categoryId,
+              record.departmentId,
+              record.assignee,
+              record.broadLocation,
+              record.description,
+              record.summary,
+              record.priority,
+              record.policyVersion,
+              record.policySnapshot ? JSON.stringify(record.policySnapshot) : null,
+              record.sensitive,
               record.identityHiding,
-              record.identity.contactName ?? null,
-              record.identity.contactChannel ?? null,
-              record.identity.exactLocation ?? null,
+              record.status,
+              record.dueAt,
               record.submittedAt,
             ],
           )
+          if (record.identity) {
+            await client.query(
+              `INSERT INTO public.grievance_identity
+                 (grievance_id, citizen_id, identity_hiding, contact_name, contact_channel, exact_location, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
+              [
+                record.grievanceId,
+                record.citizenId,
+                record.identityHiding,
+                record.identity.contactName ?? null,
+                record.identity.contactChannel ?? null,
+                record.identity.exactLocation ?? null,
+                record.submittedAt,
+              ],
+            )
+          }
+          await client.query('RELEASE SAVEPOINT sp_insert_grievance')
+          return mapGrievance(res.rows[0]!, false)
+        } catch (error) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_insert_grievance').catch(() => {})
+          await client.query('RELEASE SAVEPOINT sp_insert_grievance').catch(() => {})
+          throw error
         }
-        return mapGrievance(res.rows[0]!, false)
       },
 
       async updateGrievanceVersioned(grievanceId, expectedVersion, patch: UpdateGrievancePatch) {
@@ -508,23 +518,58 @@ export function createPgGrievanceTx(client: PoolClient): GrievanceTx {
       },
 
       async insertFeedback(entry) {
-        await client.query(
-          `INSERT INTO public.feedback (
-             feedback_id, grievance_id, citizen_id, resolution_version,
-             decision, comment, idempotency_key, created_at
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            entry.feedbackId,
-            entry.grievanceId,
-            entry.citizenId,
-            entry.resolutionVersion,
-            entry.decision,
-            entry.comment,
-            entry.idempotencyKey,
-            entry.at,
-          ],
-        )
+        await client.query('SAVEPOINT sp_insert_feedback')
+        try {
+          await client.query(
+            `INSERT INTO public.feedback (
+               feedback_id, grievance_id, citizen_id, resolution_version,
+               decision, outcome, rating, dissatisfaction_reason, dissatisfaction_note,
+               comment, idempotency_key, created_at
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [
+              entry.feedbackId,
+              entry.grievanceId,
+              entry.citizenId,
+              entry.resolutionVersion,
+              entry.decision,
+              entry.outcome ?? null,
+              entry.rating ?? null,
+              entry.dissatisfactionReason ?? null,
+              entry.dissatisfactionNote ?? null,
+              entry.comment,
+              entry.idempotencyKey,
+              entry.at,
+            ],
+          )
+          await client.query('RELEASE SAVEPOINT sp_insert_feedback')
+        } catch (error) {
+          await client.query('ROLLBACK TO SAVEPOINT sp_insert_feedback').catch(() => {})
+          await client.query('RELEASE SAVEPOINT sp_insert_feedback').catch(() => {})
+          const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
+          if (code === '42703') {
+            // Undefined column fallback when Phase 02 migration has not been applied yet.
+            await client.query(
+              `INSERT INTO public.feedback (
+                 feedback_id, grievance_id, citizen_id, resolution_version,
+                 decision, comment, idempotency_key, created_at
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+              [
+                entry.feedbackId,
+                entry.grievanceId,
+                entry.citizenId,
+                entry.resolutionVersion,
+                entry.decision,
+                entry.comment,
+                entry.idempotencyKey,
+                entry.at,
+              ],
+            )
+            return
+          }
+          throw error
+        }
       },
 
       async getReviewForUpdate(reviewId) {
@@ -913,29 +958,63 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
     },
 
     async listFeedback(grievanceId) {
-      const res = await pool.query<{
+      type FeedbackRow = {
         feedback_id: string
         grievance_id: string
         citizen_id: string
         resolution_version: number
         decision: 'CONFIRM' | 'DISPUTE'
+        outcome?: 'COMPLETELY_RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED' | null
+        rating?: number | null
+        dissatisfaction_reason?:
+          | 'PROBLEM_STILL_EXISTS'
+          | 'WORK_INCOMPLETE'
+          | 'RECURRED'
+          | 'WRONG_LOCATION'
+          | 'INCORRECT_INFO'
+          | 'EVIDENCE_MISMATCH'
+          | 'OTHER'
+          | null
+        dissatisfaction_note?: string | null
         comment: string | null
         idempotency_key: string
         created_at: Date | string
-      }>(
-        `SELECT feedback_id, grievance_id, citizen_id, resolution_version,
-                decision, comment, idempotency_key, created_at
-         FROM public.feedback
-         WHERE grievance_id = $1
-         ORDER BY created_at ASC, feedback_id ASC`,
-        [grievanceId],
-      )
-      return res.rows.map(r => ({
+      }
+      let rows: FeedbackRow[]
+      try {
+        const res = await pool.query<FeedbackRow>(
+          `SELECT feedback_id, grievance_id, citizen_id, resolution_version,
+                  decision, outcome, rating, dissatisfaction_reason, dissatisfaction_note,
+                  comment, idempotency_key, created_at
+           FROM public.feedback
+           WHERE grievance_id = $1
+           ORDER BY created_at ASC, feedback_id ASC`,
+          [grievanceId],
+        )
+        rows = res.rows
+      } catch (error) {
+        const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
+        if (code !== '42703') throw error
+        const res = await pool.query<FeedbackRow>(
+          `SELECT feedback_id, grievance_id, citizen_id, resolution_version,
+                  decision, comment, idempotency_key, created_at
+           FROM public.feedback
+           WHERE grievance_id = $1
+           ORDER BY created_at ASC, feedback_id ASC`,
+          [grievanceId],
+        )
+        rows = res.rows
+      }
+      return rows.map(r => ({
         feedbackId: r.feedback_id,
         grievanceId: r.grievance_id,
         citizenId: r.citizen_id,
         resolutionVersion: r.resolution_version,
         decision: r.decision,
+        outcome: r.outcome ?? null,
+        rating: r.rating ?? null,
+        dissatisfactionReason: r.dissatisfaction_reason ?? null,
+        dissatisfactionNote: r.dissatisfaction_note ?? null,
         comment: r.comment,
         idempotencyKey: r.idempotency_key,
         createdAt: iso(r.created_at),
