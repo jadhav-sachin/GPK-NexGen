@@ -1,8 +1,10 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { language, type Language } from '@nivaran/contracts'
+import { extEn, extHi, extMr } from './extensions-locale.js'
 
 const en = {
+  ...extEn,
   language: 'Language',
   title: 'Report a problem.',
   titleAccent: 'Track every step.',
@@ -562,6 +564,7 @@ const en = {
 }
 
 const hi: typeof en = {
+  ...extHi,
   language: 'भाषा',
   title: 'समस्या दर्ज करें।',
   titleAccent: 'हर कदम पर नज़र रखें।',
@@ -1113,6 +1116,7 @@ const hi: typeof en = {
 }
 
 const mr: typeof en = {
+  ...extMr,
   language: 'भाषा',
   title: 'समस्या नोंदवा.',
   titleAccent: 'प्रत्येक टप्प्याचा मागोवा घ्या.',

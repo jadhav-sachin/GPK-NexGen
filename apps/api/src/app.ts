@@ -12,6 +12,13 @@ import { createPolicyRouter, type PolicyRepository } from './modules/policy/inde
 import { createReviewsRouter } from './modules/reviews/index.js'
 import { createRunsRouter } from './modules/runs/index.js'
 import { createSlaRouter, type SlaService } from './modules/sla/index.js'
+import {
+  createExtensionsRouter,
+  type EscalationsService,
+  type ExtensionStore,
+  type SimulatedClock,
+  type TasksService,
+} from './modules/extensions/index.js'
 import type { RunStore } from './ai/workflow/index.js'
 
 type Options = {
@@ -26,6 +33,12 @@ type Options = {
     incidents?: IncidentService | undefined
     sla?: SlaService | undefined
     runs?: RunStore | undefined
+    extensions?: {
+      store: ExtensionStore
+      tasks: TasksService
+      escalations: EscalationsService
+      clock: SimulatedClock
+    } | undefined
   } | undefined
 }
 
@@ -83,6 +96,19 @@ export function createApp({ database, tracing, auth, domain }: Options = {}) {
       }
       if (domain.sla) {
         app.use(createSlaRouter(auth, domain.sla))
+      }
+      if (domain.extensions && domain.sla) {
+        app.use(
+          createExtensionsRouter({
+            auth,
+            store: domain.extensions.store,
+            policies: domain.policies,
+            tasks: domain.extensions.tasks,
+            escalations: domain.extensions.escalations,
+            sla: domain.sla,
+            clock: domain.extensions.clock,
+          }),
+        )
       }
       if (domain.runs) {
         app.use(createRunsRouter(auth, domain.runs, domain.grievances))
