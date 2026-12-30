@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { pathParams, routes } from '@nivaran/contracts'
 import { getPrincipal, requireAuth, requireRole, type AuthService } from '../auth/index.js'
 import { makeHumanCaller } from '../grievances/index.js'
-import { handleDomainError, requestIdOf, sendDomainError } from '../policy/index.js'
+import { handleDomainError, parseQueryObject, requestIdOf, sendDomainError } from '../policy/index.js'
 import type { IntakeService } from './service.js'
 
 export function createIntakeRouter(
@@ -11,6 +11,21 @@ export function createIntakeRouter(
 ) {
   const router = Router()
   const citizen = [requireAuth(auth), requireRole(['citizen'])] as const
+
+  router.get(routes.listConversations.path, ...citizen, async (req, res) => {
+    const query = routes.listConversations.input.safeParse(parseQueryObject(req.query as Record<string, unknown>))
+    if (!query.success) return sendDomainError(res, 'VALIDATION', 'Invalid conversations query')
+    try {
+      const caller = makeHumanCaller(getPrincipal(res)!, requestIdOf(res))
+      const data = await service.listOpenConversations(caller, query.data.limit)
+      res.status(routes.listConversations.status).json(routes.listConversations.response.parse({
+        data,
+        meta: { nextCursor: null },
+      }))
+    } catch (error) {
+      handleDomainError(res, error)
+    }
+  })
 
   router.post(routes.conversations.path, ...citizen, async (req, res) => {
     const parsed = routes.conversations.input.safeParse(req.body)

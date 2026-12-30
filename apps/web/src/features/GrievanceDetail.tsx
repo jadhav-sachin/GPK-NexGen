@@ -1004,6 +1004,14 @@ export function GrievanceDetailView({
             <section className="detail-card" aria-labelledby="staff-ai-evidence-heading">
               <div className="detail-card-head">
                 <h2 id="staff-ai-evidence-heading">{t('staffAiEvidenceTitle')}</h2>
+                <AppLink
+                  to={`/intelligence?grievanceId=${encodeURIComponent(detail.grievanceId)}`}
+                  navigate={navigate}
+                  className="section-link"
+                >
+                  <span>{t('viewAiRunLink')}</span>
+                  <ArrowRight size={14} aria-hidden />
+                </AppLink>
               </div>
               <dl className="detail-meta-grid">
                 <div>

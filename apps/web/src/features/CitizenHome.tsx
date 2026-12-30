@@ -2,15 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowRight,
+  Bell,
   Clock,
   FileText,
   Inbox,
-  Mic,
-  PenLine,
   Plus,
   Search,
 } from 'lucide-react'
-import { status as statusEnum, type Grievance } from '@nivaran/contracts'
+import { status as statusEnum, type Grievance, type RouteResponse, type SilentReminder } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { CaseRow } from '../components/CaseRow'
 import { EmptyState } from '../components/EmptyState'
@@ -45,6 +44,9 @@ export function CitizenCasesView({
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<{ key: LocaleKey; requestId?: string | undefined; isAppend?: boolean } | null>(null)
   const [departments, setDepartments] = useState<Map<string, string>>(() => new Map())
+  const [drafts, setDrafts] = useState<RouteResponse<'listConversations'>['data']>([])
+  const [unreadNotifications, setUnreadNotifications] = useState(0)
+  const [reminders, setReminders] = useState<SilentReminder[]>([])
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -84,6 +86,22 @@ export function CitizenCasesView({
     })
     return () => controller.abort()
   }, [accessToken])
+
+  useEffect(() => {
+    if (mode !== 'home' || !accessToken) return
+    const controller = new AbortController()
+    void Promise.all([
+      callApi({ route: 'listConversations', token: accessToken, input: { limit: 5 }, signal: controller.signal }),
+      callApi({ route: 'notifications', token: accessToken, input: { limit: 20 }, signal: controller.signal }),
+      callApi({ route: 'silentReminders', token: accessToken, input: { limit: 10 }, signal: controller.signal }),
+    ]).then(([cRes, nRes, rRes]) => {
+      if (controller.signal.aborted) return
+      if (cRes.ok) setDrafts(cRes.data.data)
+      if (nRes.ok) setUnreadNotifications(nRes.data.data.filter(n => n.readAt === null).length)
+      if (rRes.ok) setReminders(rRes.data.data)
+    })
+    return () => controller.abort()
+  }, [mode, accessToken])
 
   const loadPage = useCallback(async (cursor?: string) => {
     if (!accessToken) return
@@ -178,26 +196,109 @@ export function CitizenCasesView({
       </div>
 
       {mode === 'home' && (
-        <section className="quick-report-card" aria-labelledby="quick-report-heading">
-          <div>
-            <h2 id="quick-report-heading">{t('quickReportTitle')}</h2>
-            <p>{t('quickReportHint')}</p>
+        <>
+          <section className="quick-report-card" aria-labelledby="quick-report-heading">
+            <div>
+              <h2 id="quick-report-heading">{t('quickReportTitle')}</h2>
+              <p>{t('quickReportHint')}</p>
+            </div>
+            <div className="quick-report-actions">
+              <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
+                <Plus size={16} aria-hidden />
+                <span>{t('newGrievanceCta')}</span>
+              </AppLink>
+            </div>
+          </section>
+
+          <div className="admin-kpi-grid" style={{ marginBottom: 16 }}>
+            <article className="admin-kpi-card">
+              <span className="admin-kpi-label">{t('citizenSummaryActive')}</span>
+              <strong className="admin-kpi-value tabular">
+                {cases.filter(c => c.status !== 'CLOSED' && c.status !== 'RESOLVED').length}
+              </strong>
+            </article>
+            <article className="admin-kpi-card">
+              <span className="admin-kpi-label">{t('citizenSummaryAwaiting')}</span>
+              <strong className="admin-kpi-value tabular">
+                {cases.filter(c => c.status === 'RESOLVED').length}
+              </strong>
+            </article>
+            <article className="admin-kpi-card">
+              <span className="admin-kpi-label">{t('citizenSummaryClosed')}</span>
+              <strong className="admin-kpi-value tabular">
+                {cases.filter(c => c.status === 'CLOSED').length}
+              </strong>
+            </article>
+            <article className="admin-kpi-card">
+              <span className="admin-kpi-label">{t('citizenSummaryUnread')}</span>
+              <strong className="admin-kpi-value tabular">{unreadNotifications}</strong>
+              <AppLink to="/citizen/notifications" navigate={navigate} className="section-link">
+                <Bell size={14} aria-hidden />
+                <span>{t('citizenOpenNotifications')}</span>
+              </AppLink>
+            </article>
           </div>
-          <div className="quick-report-actions">
-            <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
-              <Plus size={16} aria-hidden />
-              <span>{t('newGrievanceCta')}</span>
-            </AppLink>
-            <AppLink to="/citizen/new?input=voice" navigate={navigate} className="btn-link secondary">
-              <Mic size={16} aria-hidden />
-              <span>{t('voiceInputCta')}</span>
-            </AppLink>
-            <AppLink to="/citizen/new?input=text" navigate={navigate} className="btn-link secondary">
-              <PenLine size={16} aria-hidden />
-              <span>{t('textInputCta')}</span>
-            </AppLink>
-          </div>
-        </section>
+
+          {drafts.length > 0 && (
+            <section className="detail-card" aria-labelledby="saved-drafts-heading" style={{ marginBottom: 16 }}>
+              <h2 id="saved-drafts-heading">{t('savedDraftsTitle')}</h2>
+              <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'grid', gap: 8 }}>
+                {drafts.map(d => (
+                  <li
+                    key={d.conversationId}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle, #e4dff0)',
+                    }}
+                  >
+                    <span style={{ fontSize: 13 }}>
+                      {d.summaryPreview ?? t('noSummaryYet')} · v{d.draftVersion}
+                    </span>
+                    <AppLink
+                      to={`/citizen/new?conversation=${encodeURIComponent(d.conversationId)}`}
+                      navigate={navigate}
+                      className="btn-link secondary"
+                    >
+                      <span>{t('resumeDraftBtn')}</span>
+                      <ArrowRight size={14} aria-hidden />
+                    </AppLink>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {reminders.length > 0 && (
+            <section className="pending-action-card" aria-labelledby="silent-reminders-heading" style={{ marginBottom: 16 }}>
+              <div className="pending-action-copy">
+                <Clock size={18} aria-hidden />
+                <div>
+                  <h2 id="silent-reminders-heading">{t('silentRemindersTitle')}</h2>
+                  <p>{t('silentNeverClosesNote')}</p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {reminders.slice(0, 3).map(r => (
+                  <AppLink
+                    key={r.reminderId}
+                    to={`/citizen/grievances/${r.grievanceId}`}
+                    navigate={navigate}
+                    className="btn-link secondary"
+                  >
+                    <span>{r.reference}</span>
+                    <ArrowRight size={14} aria-hidden />
+                  </AppLink>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {!loading && !error && hasAwaitingConfirmation && (
@@ -329,7 +430,7 @@ export function CitizenCasesView({
                     navigate={navigate}
                     className="section-link"
                   >
-                    <span>{t('openCaseCta')}</span>
+                    <span>{t('citizenTrackAction')}</span>
                     <ArrowRight size={15} aria-hidden />
                   </AppLink>
                 }

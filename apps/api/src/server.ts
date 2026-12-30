@@ -3,6 +3,7 @@ import { createFallbackIntakeExtractor, createGeminiIntakeExtractor } from './ai
 import { createClients } from './ai/providers/clients.js'
 import { createPgRunStore, createWorkflowOrchestrator } from './ai/workflow/index.js'
 import { AI_SYSTEM_ACTOR, createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
+import { createAnalyticsService, createPgAnalyticsStore } from './modules/analytics/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
 import {
@@ -24,6 +25,7 @@ import { createPgPolicyRepository } from './modules/policy/index.js'
 import { createPgLivePolicyStore } from './modules/policy-live/index.js'
 import { createPgSecurityEventStore } from './modules/security/index.js'
 import { createPgSlaStore, createSlaScheduler, createSlaService } from './modules/sla/index.js'
+import { createPgSilentCitizenStore, createSilentCitizenService } from './modules/silent-citizens/index.js'
 import {
   createEscalationsService,
   createPgExtensionStore,
@@ -125,6 +127,13 @@ function start() {
       dispatchAdapter,
       now: () => clock.now(),
     })
+    const analytics = createAnalyticsService({
+      store: createPgAnalyticsStore(database.pool),
+    })
+    const silentCitizens = createSilentCitizenService({
+      store: createPgSilentCitizenStore(database.pool),
+      now: () => clock.now(),
+    })
     const slaScheduler = createSlaScheduler({
       scanFn: () => sla.scanOnce(),
       onError: error => {
@@ -220,6 +229,8 @@ function start() {
       hotspots,
       fieldVerification,
       sla,
+      analytics,
+      silentCitizens,
       runs,
       extensions: {
         store: extensionStore,

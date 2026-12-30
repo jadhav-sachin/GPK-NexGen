@@ -3,10 +3,12 @@ import { initReactI18next } from 'react-i18next'
 import { language, type Language } from '@nivaran/contracts'
 import { extEn, extHi, extMr } from './extensions-locale.js'
 import { x04x06En, x04x06Hi, x04x06Mr } from './x04-x06-locale.js'
+import { x05NavEn, x05NavHi, x05NavMr } from './x05-nav-locale.js'
 
 const en = {
   ...extEn,
   ...x04x06En,
+  ...x05NavEn,
   language: 'Language',
   title: 'Report a problem.',
   titleAccent: 'Track every step.',
@@ -568,6 +570,7 @@ const en = {
 const hi: typeof en = {
   ...extHi,
   ...x04x06Hi,
+  ...x05NavHi,
   language: 'भाषा',
   title: 'समस्या दर्ज करें।',
   titleAccent: 'हर कदम पर नज़र रखें।',
@@ -1121,6 +1124,7 @@ const hi: typeof en = {
 const mr: typeof en = {
   ...extMr,
   ...x04x06Mr,
+  ...x05NavMr,
   language: 'भाषा',
   title: 'समस्या नोंदवा.',
   titleAccent: 'प्रत्येक टप्प्याचा मागोवा घ्या.',

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Activity,
@@ -9,7 +9,9 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  Menu,
   ShieldCheck,
+  X,
 } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 import { LocaleMenu } from './LocaleMenu'
@@ -38,6 +40,7 @@ export function StaffShell({
   children: ReactNode
 }) {
   const { t, i18n } = useTranslation()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const policyStrings = getPolicyLiveStrings(i18n.language)
   const basePath = role === 'admin' ? '/admin' : '/officer'
   const navLabel = role === 'admin' ? t('adminNavLabel') : t('officerNavLabel')
@@ -117,6 +120,15 @@ export function StaffShell({
             <LocaleMenu />
             <button
               type="button"
+              className="secondary-btn"
+              aria-expanded={mobileMenuOpen}
+              aria-label={navLabel}
+              onClick={() => setMobileMenuOpen(prev => !prev)}
+            >
+              {mobileMenuOpen ? <X size={16} aria-hidden /> : <Menu size={16} aria-hidden />}
+            </button>
+            <button
+              type="button"
               className="secondary-btn signout-btn"
               aria-label={t('signOut')}
               onClick={() => void onSignOut()}
@@ -125,6 +137,29 @@ export function StaffShell({
             </button>
           </div>
         </header>
+
+        {mobileMenuOpen && (
+          <nav className="officer-mobile-drawer" aria-label={navLabel} style={{ display: 'grid', gap: 6, padding: '8px 16px 12px', borderBottom: '1px solid var(--border-subtle, #e4dff0)' }}>
+            {links.map(link => {
+              const Icon = link.icon
+              return (
+                <AppLink
+                  key={link.id}
+                  to={link.to}
+                  navigate={to => {
+                    setMobileMenuOpen(false)
+                    navigate(to)
+                  }}
+                  current={active === link.id}
+                  className="officer-nav-item"
+                >
+                  <Icon size={16} aria-hidden />
+                  <span>{link.label}</span>
+                </AppLink>
+              )
+            })}
+          </nav>
+        )}
 
         <nav className="staff-mobile-tabs" aria-label={navLabel}>
           {links.map(link => {

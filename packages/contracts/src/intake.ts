@@ -31,3 +31,11 @@ export const conversationState = z.strictObject({
   messages: z.array(conversationMessage).max(200),
   submission: submission.nullable(),
 })
+export const conversationSummary = z.strictObject({
+  conversationId: id,
+  language,
+  status: z.enum(['OPEN', 'CONFIRMED']),
+  draftVersion: version,
+  summaryPreview: z.string().max(160).nullable(),
+  updatedAt: timestamp,
+})
