@@ -142,6 +142,11 @@ export interface RunStore {
     readonly cursor?: { readonly at: string; readonly id: string } | null
     readonly limit: number
   }): Promise<{ readonly items: StoredAgentRun[]; readonly nextCursor: string | null }>
+  listRunsByDepartment?(filter: {
+    readonly departmentId: string
+    readonly cursor?: { readonly at: string; readonly id: string } | null
+    readonly limit: number
+  }): Promise<{ readonly items: StoredAgentRun[]; readonly nextCursor: string | null }>
   listRunEvents(runId: string): Promise<StoredRunEvent[]>
   listToolExecutions(runId: string): Promise<StoredToolExecution[]>
 }

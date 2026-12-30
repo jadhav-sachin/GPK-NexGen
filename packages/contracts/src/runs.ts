@@ -8,6 +8,9 @@ export const runState = z.enum(['PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'RE
 export const run = z.strictObject({
   runId: id, grievanceId: id.nullable(), conversationId: id.nullable(),
   state: runState, startedAt: timestamp, finishedAt: timestamp.nullable(),
+  traceId: z.string().regex(/^[0-9a-f]{32}$/).nullable().optional(),
+  traceUrl: z.string().url().max(300).nullable().optional(),
+  policyVersion: sourceId.nullable().optional(),
 }).refine(value => value.grievanceId !== null || value.conversationId !== null)
 export const runEvent = z.strictObject({
   eventId: id, runId: id, sequence: version, step, state: runState,

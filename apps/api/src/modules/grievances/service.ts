@@ -93,6 +93,7 @@ function toGrievanceDetailDto(
     routingReceipt?: GrievanceDetailDto['routingReceipt']
     resolutions?: GrievanceDetailDto['resolutions']
     feedback?: GrievanceDetailDto['feedback']
+    staffEvidence?: GrievanceDetailDto['staffEvidence']
   },
 ): GrievanceDetailDto {
   return grievanceDetail.parse({
@@ -107,6 +108,7 @@ function toGrievanceDetailDto(
     ...(extras?.routingReceipt !== undefined ? { routingReceipt: extras.routingReceipt } : {}),
     ...(extras?.resolutions !== undefined ? { resolutions: extras.resolutions } : {}),
     ...(extras?.feedback !== undefined ? { feedback: extras.feedback } : {}),
+    ...(extras?.staffEvidence !== undefined ? { staffEvidence: extras.staffEvidence } : {}),
   })
 }
 
@@ -1564,12 +1566,15 @@ export function createGrievanceService(deps: {
         identityHiding: base.identityHiding,
       })
       const full = identityAllowed ? await store.getGrievance(grievanceId, true) : base
-      const [routingReceiptRow, resolutions, feedbackRows] = await Promise.all([
+      const isStaff = caller.principal.profile.role === 'officer' || caller.principal.profile.role === 'admin'
+      const [routingReceiptRow, resolutions, feedbackRows, latestReview] = await Promise.all([
         store.getLatestRoutingReceipt ? store.getLatestRoutingReceipt(grievanceId) : Promise.resolve(undefined),
         store.listResolutions ? store.listResolutions(grievanceId) : Promise.resolve(undefined),
         store.listFeedback ? store.listFeedback(grievanceId) : Promise.resolve(undefined),
+        isStaff && store.getLatestReviewForGrievance ? store.getLatestReviewForGrievance(grievanceId) : Promise.resolve(null),
       ])
-      return toGrievanceDetailDto(full ?? base, {
+      const record = full ?? base
+      return toGrievanceDetailDto(record, {
         ...(routingReceiptRow !== undefined ? { routingReceipt: routingReceiptRow } : {}),
         ...(resolutions !== undefined
           ? {
@@ -1593,6 +1598,19 @@ export function createGrievanceService(deps: {
                 comment: f.comment,
                 createdAt: f.createdAt,
               })),
+            }
+          : {}),
+        ...(isStaff
+          ? {
+              staffEvidence: {
+                sentiment: record.sentiment,
+                confidence: record.confidence,
+                policyVersion: record.policyVersion,
+                reviewReason: latestReview?.reason ?? null,
+                sensitive: record.sensitive,
+                identityHiding: record.identityHiding,
+                identityProtected: record.identityHiding && !identityAllowed,
+              },
             }
           : {}),
       })

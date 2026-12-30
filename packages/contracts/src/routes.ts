@@ -13,6 +13,8 @@ import { auditEvent, run, runEvents } from './runs.js'
 import { analyticWindow, overview } from './analytics.js'
 import { answer, question } from './copilot.js'
 import * as extensions from './extensions.js'
+import * as fieldVerification from './field-verification.js'
+import * as hotspots from './hotspots.js'
 
 export const apiPrefix = '/api/v1'
 export const pathParams = z.strictObject({ id })
@@ -77,6 +79,12 @@ export const routes = {
   grievancePriority: route('GET', '/grievances/:id/priority', empty, success(priorityAssessment)),
   overrideGrievancePriority: route('POST', '/grievances/:id/priority/override', priorityOverride, success(extensions.priorityOverrideResult)),
   grievanceWorkOrders: route('GET', '/grievances/:id/work-orders', empty, success(z.array(extensions.workOrderHistoryItem))),
+  fieldEvidenceList: route('GET', '/grievances/:id/field-evidence', empty, success(z.array(fieldVerification.fieldVerificationRecord))),
+  submitFieldEvidence: route('POST', '/grievances/:id/field-evidence', fieldVerification.submitFieldEvidenceInput, success(fieldVerification.fieldVerificationRecord), 201),
+  reviewFieldEvidence: route('POST', '/grievances/:id/field-evidence/review', fieldVerification.reviewFieldEvidenceInput, success(fieldVerification.fieldVerificationRecord)),
+  hotspots: route('GET', '/incidents/hotspots', pagination, page(hotspots.recurringHotspot)),
+  analyzeHotspots: route('POST', '/incidents/hotspots/analyze', hotspots.analyzeHotspotsInput, success(z.array(hotspots.recurringHotspot))),
+  reviewHotspotRecommendation: route('POST', '/incidents/hotspots/recommendations/:id/decision', hotspots.reviewRecommendationInput, success(hotspots.preventiveRecommendation)),
 } as const
 
 export type RouteName = keyof typeof routes

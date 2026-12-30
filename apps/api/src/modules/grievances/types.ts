@@ -317,6 +317,7 @@ export interface GrievanceStore {
   listFeedback?(grievanceId: string): Promise<StoredFeedback[]>
   getLatestRoutingReceipt?(grievanceId: string): Promise<StoredRoutingReceipt | null>
   listReviews(filters: ReviewListFilters): Promise<{ items: ReviewDto[]; nextCursor: string | null }>
+  getLatestReviewForGrievance?(grievanceId: string): Promise<StoredReview | null>
   listNotifications(
     citizenId: string,
     cursor: { readonly at: string; readonly id: string } | null,

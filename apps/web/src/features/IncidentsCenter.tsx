@@ -6,6 +6,7 @@ import { ActionButton } from '../components/ActionButton'
 import { EmptyState } from '../components/EmptyState'
 import { Field } from '../components/Field'
 import { LoadingState } from '../components/LoadingState'
+import { RecurringHotspotsPanel } from '../components/RecurringHotspotsPanel'
 import { StaffShell } from '../components/StaffShell'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
@@ -199,6 +200,8 @@ export function IncidentsCenterView({
           referenceLabel={t('reference')}
         />
       )}
+
+      <RecurringHotspotsPanel basePath={basePath} navigate={navigate} />
 
       {loading && <LoadingState label={t('loadingIncidents')} rows={3} />}
 
