@@ -62,8 +62,29 @@ export function CitizenProfileView({
   const [showNewPw, setShowNewPw] = useState(false)
   const [showConfirmPw, setShowConfirmPw] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false)
   const [passwordNotice, setPasswordNotice] = useState<{ tone: 'info' | 'error'; message: string } | null>(null)
   const [signingOut, setSigningOut] = useState(false)
+
+  function closePasswordModal() {
+    setPasswordModalOpen(false)
+    setCurrentPassword('')
+    setNewPassword('')
+    setConfirmPassword('')
+    setShowCurrentPw(false)
+    setShowNewPw(false)
+    setShowConfirmPw(false)
+    setPasswordNotice(null)
+  }
+
+  useEffect(() => {
+    if (!passwordModalOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePasswordModal()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [passwordModalOpen])
 
   const currentLang = language.safeParse(i18n.language).success
     ? (i18n.language as Language)
@@ -450,86 +471,18 @@ export function CitizenProfileView({
                   </h2>
                 </div>
 
-                {passwordNotice && (
+                {passwordNotice && !passwordModalOpen && (
                   <StatePanel tone={passwordNotice.tone} message={passwordNotice.message} />
                 )}
 
-                <form className="cz-profile-form" onSubmit={e => void handlePasswordSubmit(e)} noValidate>
-                  <div className="field">
-                    <label htmlFor="profile-current-pw">{t('profileCurrentPasswordLabel')}</label>
-                    <div className="password-wrap">
-                      <input
-                        id="profile-current-pw"
-                        type={showCurrentPw ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={currentPassword}
-                        onChange={e => setCurrentPassword(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="password-toggle"
-                        aria-label={showCurrentPw ? t('hidePassword') : t('showPassword')}
-                        onClick={() => setShowCurrentPw(v => !v)}
-                      >
-                        {showCurrentPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="profile-new-pw">{t('newPasswordLabel')}</label>
-                    <div className="password-wrap">
-                      <input
-                        id="profile-new-pw"
-                        type={showNewPw ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        minLength={8}
-                        value={newPassword}
-                        onChange={e => setNewPassword(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="password-toggle"
-                        aria-label={showNewPw ? t('hidePassword') : t('showPassword')}
-                        onClick={() => setShowNewPw(v => !v)}
-                      >
-                        {showNewPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
-                      </button>
-                    </div>
-                    <span className="field-hint">{t('passwordHint')}</span>
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="profile-confirm-pw">{t('confirmPasswordLabel')}</label>
-                    <div className="password-wrap">
-                      <input
-                        id="profile-confirm-pw"
-                        type={showConfirmPw ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        minLength={8}
-                        value={confirmPassword}
-                        onChange={e => setConfirmPassword(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="password-toggle"
-                        aria-label={showConfirmPw ? t('hidePassword') : t('showPassword')}
-                        onClick={() => setShowConfirmPw(v => !v)}
-                      >
-                        {showConfirmPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="cz-profile-pw-actions">
-                    <ActionButton type="submit" variant="secondary" disabled={savingPassword}>
-                      {savingPassword ? t('updatingPassword') : t('profileUpdatePasswordBtn')}
-                    </ActionButton>
-                    <AppLink to="/forgot-password" navigate={navigate} className="cz-link-inline">
-                      {t('forgotLink')}
-                    </AppLink>
-                  </div>
-                </form>
+                <div className="cz-profile-pw-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                  <ActionButton type="button" variant="secondary" onClick={() => setPasswordModalOpen(true)}>
+                    {t('profileUpdatePasswordBtn')}
+                  </ActionButton>
+                  <AppLink to="/forgot-password" navigate={navigate} className="cz-link-inline">
+                    {t('forgotLink')}
+                  </AppLink>
+                </div>
               </section>
 
               {/* C. Notification Preferences */}
@@ -571,6 +524,126 @@ export function CitizenProfileView({
                 </div>
               </section>
             </aside>
+          </div>
+        </div>
+      )}
+
+      {passwordModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-pw-modal-title"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 60,
+            background: 'rgba(23, 32, 51, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={closePasswordModal}
+        >
+          <div
+            className="cz-card"
+            style={{ width: '100%', maxWidth: 440, padding: 24, display: 'grid', gap: 16 }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <h2 id="profile-pw-modal-title" style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>
+                {t('profileUpdatePasswordBtn')}
+              </h2>
+              <button
+                type="button"
+                className="secondary-btn"
+                aria-label="Close"
+                onClick={closePasswordModal}
+                style={{ padding: 6 }}
+              >
+                <X size={16} aria-hidden />
+              </button>
+            </div>
+
+            {passwordNotice && <StatePanel tone={passwordNotice.tone} message={passwordNotice.message} />}
+
+            <form className="cz-profile-form" onSubmit={e => void handlePasswordSubmit(e)} noValidate>
+              <div className="field">
+                <label htmlFor="profile-current-pw">{t('profileCurrentPasswordLabel')}</label>
+                <div className="password-wrap">
+                  <input
+                    id="profile-current-pw"
+                    type={showCurrentPw ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    autoFocus
+                    value={currentPassword}
+                    onChange={e => setCurrentPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showCurrentPw ? t('hidePassword') : t('showPassword')}
+                    onClick={() => setShowCurrentPw(v => !v)}
+                  >
+                    {showCurrentPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="profile-new-pw">{t('newPasswordLabel')}</label>
+                <div className="password-wrap">
+                  <input
+                    id="profile-new-pw"
+                    type={showNewPw ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    value={newPassword}
+                    onChange={e => setNewPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showNewPw ? t('hidePassword') : t('showPassword')}
+                    onClick={() => setShowNewPw(v => !v)}
+                  >
+                    {showNewPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+                  </button>
+                </div>
+                <span className="field-hint">{t('passwordHint')}</span>
+              </div>
+
+              <div className="field">
+                <label htmlFor="profile-confirm-pw">{t('confirmPasswordLabel')}</label>
+                <div className="password-wrap">
+                  <input
+                    id="profile-confirm-pw"
+                    type={showConfirmPw ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showConfirmPw ? t('hidePassword') : t('showPassword')}
+                    onClick={() => setShowConfirmPw(v => !v)}
+                  >
+                    {showConfirmPw ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <ActionButton type="button" variant="secondary" onClick={closePasswordModal}>
+                  Cancel
+                </ActionButton>
+                <ActionButton type="submit" disabled={savingPassword}>
+                  {savingPassword ? t('updatingPassword') : t('profileUpdatePasswordBtn')}
+                </ActionButton>
+              </div>
+            </form>
           </div>
         </div>
       )}

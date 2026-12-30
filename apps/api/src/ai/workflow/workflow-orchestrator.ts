@@ -579,17 +579,19 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
         }
       }
 
-      // Step 5: Autonomous routing / work-order creation does NOT constitute
-      // completed fieldwork or operational resolution. Leave physical and
-      // newly dispatched grievances in ASSIGNED until an authorized officer
-      // completes the task and submits required evidence.
-      const dispatchCompleted = false
+      // Step 5: A work-order dispatch receipt confirms routing/dispatch only,
+      // never completed fieldwork or operational fulfillment. Only invoke
+      // resolve_routine_grievance when the dispatch result carries an explicit
+      // verified completion signal AND policy permits auto-resolution.
+      const isVerifiedCompletion =
+        'completed' in dispatchRes.result &&
+        (dispatchRes.result as { completed?: unknown }).completed === true
       const resolveAuth = authorizeToolAction({
         actor: 'AI_SYSTEM',
         tool: 'resolve_routine_grievance',
         policy: activeCategory,
       })
-      if (dispatchCompleted && activeCategory.autoResolutionAllowed && resolveAuth.allowed) {
+      if (isVerifiedCompletion && activeCategory.autoResolutionAllowed && resolveAuth.allowed) {
         if (options.gemini) {
           await toolSelector.selectTool({
             requestId: run.requestId,
