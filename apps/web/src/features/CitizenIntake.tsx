@@ -922,7 +922,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               <p role="status" className="tts-status-note">{t('ttsUnsupported')}</p>
             )}
             {tts.supported && tts.statusKind === 'speaking' && (
-              <p role="status" className="tts-status-note is-speaking">
+              <p aria-live="polite" className="tts-status-note is-speaking">
                 <span className="tts-mini-wave" aria-hidden="true"><i /><i /><i /></span>
                 <span>{t('ttsSpeaking')}</span>
               </p>

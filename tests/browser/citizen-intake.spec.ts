@@ -210,7 +210,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
   await expect(page).toHaveURL(/\/citizen$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenHomeTitle)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenWelcomeTitle)
 
   // Sign out and sign in via unified mode switcher
   await page.getByRole('button', { name: dictionaries.en.profileMenuLabel }).click()
@@ -220,7 +220,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
   await expect(page).toHaveURL(/\/citizen$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenHomeTitle)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenWelcomeTitle)
 
   // Navigate to new grievance intake
   await page.getByRole('link', { name: dictionaries.en.newGrievanceCta }).first().click()
@@ -676,7 +676,7 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/citizen')
     await page.getByRole('combobox').selectOption(locale)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].citizenHomeTitle)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].citizenWelcomeTitle)
     await expect(page.getByRole('heading', { name: dictionaries[locale].pendingActionHeading })).toBeVisible()
     await expect(page.getByText('Electrical Department')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -729,7 +729,7 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
 
   await page.setViewportSize({ width: 360, height: 900 })
   await page.getByLabel(dictionaries.en.fieldLocation).fill('Station Road')
-  await expect(page.getByRole('button', { name: dictionaries.en.confirmSubmit })).toBeDisabled()
+  await expect(page.getByRole('button', { name: dictionaries.en.confirmBtnShort })).toBeDisabled()
   await expect(page.getByRole('button', { name: dictionaries.en.reviewDraftJump })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('citizen-s04-dirty-en-360.png'), fullPage: true })
@@ -982,15 +982,15 @@ test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scro
   // First confirm -> 409 + failed reload shows Retry button; click Retry reloads latest draft
   await page.getByLabel(dictionaries.en.messageLabel).fill('Water leak on main road')
   await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
-  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.errConflictReloadFailed)
   await page.getByRole('button', { name: dictionaries.en.retry }).click()
   await expect(page.getByRole('status')).toContainText(dictionaries.en.errConflictReloaded)
 
   // Second confirm -> network timeout preserves idempotencyKey; third confirm succeeds with same key
-  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByRole('status')).toContainText(dictionaries.en.offlinePendingNotice)
-  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByText('GRV-RETRY-1')).toBeVisible()
   expect(confirmKeys[1]).toBe(confirmKeys[2])
 })

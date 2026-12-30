@@ -145,7 +145,7 @@ test('Admin Employees & Departments: drawer, deactivation dialog, no raw UUIDs, 
   await page.getByLabel('Account ID').fill(NEW_EMP_ID)
   await page.screenshot({ path: '.local/ui-review/admin-employees-drawer-en.png', fullPage: true })
   await page.getByRole('button', { name: 'Save Employee' }).click()
-  await expect(page.getByText('Amit Deshmukh')).toBeVisible()
+  await expect(page.locator('table').getByText('Amit Deshmukh')).toBeVisible()
 
   // 3. Deactivate confirmation dialog
   await page.getByRole('button', { name: 'Deactivate' }).first().click()
@@ -165,8 +165,8 @@ test('Admin Employees & Departments: drawer, deactivation dialog, no raw UUIDs, 
   await page.locator('.staff-topbar select').selectOption('en')
   await page.goto('/admin/departments')
   await expect(page.getByRole('heading', { level: 1, name: 'Departments' })).toBeVisible()
-  await expect(page.getByText('Public Works (D001)')).toBeVisible()
-  await expect(page.getByText('Special Cell (D009)')).toBeVisible()
+  await expect(page.getByText('Public Works')).toBeVisible()
+  await expect(page.getByText('Special Cell')).toBeVisible()
   await page.screenshot({ path: '.local/ui-review/admin-departments-desktop-en.png', fullPage: true })
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 

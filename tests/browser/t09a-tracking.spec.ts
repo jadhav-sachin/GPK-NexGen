@@ -693,7 +693,7 @@ test('intake confirmation receipt tracks directly to /citizen/grievances/:id', a
   await page.getByRole('button', { name: dictionaries.en.startIntake }).click()
   await page.getByLabel(dictionaries.en.messageLabel).fill('Pipeline leak in Nanded')
   await page.getByRole('button', { name: dictionaries.en.sendMessage }).click()
-  await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
+  await page.getByRole('button', { name: dictionaries.en.confirmBtnShort }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.receiptTitle)
   await page.getByRole('link', { name: dictionaries.en.trackCaseCta }).click()
   await expect(page).toHaveURL(new RegExp(`/citizen/grievances/${GRIEVANCE_ID}$`))

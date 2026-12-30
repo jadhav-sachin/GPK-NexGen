@@ -276,7 +276,6 @@ function Shell() {
   }
 
   if (showCitizenNav && ready && session) {
-    const userInitials = session.profile.userId.replace(/-/g, '').slice(0, 2).toUpperCase() || 'CZ'
     const unreadLabel = unreadCount > 99 ? '99+' : String(unreadCount)
 
     return (
@@ -328,7 +327,7 @@ function Shell() {
                   aria-label={t('profileMenuLabel')}
                   onClick={() => setMenuOpen(prev => !prev)}
                 >
-                  {userInitials}
+                  <User size={18} aria-hidden="true" />
                 </button>
                 {menuOpen && (
                   <div role="menu" className="citizen-profile-menu">

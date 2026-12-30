@@ -335,6 +335,26 @@ export function CitizenCasesView({
           </AppLink>
         </div>
 
+        {!loading && !error && awaitingCount > 0 && (
+          <section className="pending-action-card" aria-labelledby="pending-action-heading" style={{ marginBottom: 18 }}>
+            <div className="pending-action-copy">
+              <Clock size={18} aria-hidden />
+              <div>
+                <h2 id="pending-action-heading">{t('pendingActionHeading')}</h2>
+                <p>{t('pendingActionBody')}</p>
+              </div>
+            </div>
+            <AppLink
+              to="/citizen/grievances?status=RESOLVED"
+              navigate={navigate}
+              className="btn-link secondary"
+            >
+              <span>{t('viewPendingCta')}</span>
+              <ArrowRight size={16} aria-hidden />
+            </AppLink>
+          </section>
+        )}
+
         {reminders.length > 0 && (
           <section className="pending-action-card" aria-labelledby="silent-reminders-heading" style={{ marginBottom: 18 }}>
             <div className="pending-action-copy">

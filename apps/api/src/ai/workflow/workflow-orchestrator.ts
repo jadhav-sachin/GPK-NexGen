@@ -318,7 +318,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           expectedVersion: grievance.version,
           idempotencyKey: deriveStepKey(run.runId, 'reopened_review'),
           reason: 'DISPUTE',
-          summary: 'Reopened grievance requires human review before further action',
+          summary: grievance.summary ?? grievance.description.slice(0, 140),
         })
         const at = now().toISOString()
         await runs.withTransaction(async tx => {
@@ -454,7 +454,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           conflictingEvidence: false,
           expectedVersion: grievance.version,
           idempotencyKey: deriveStepKey(run.runId, 'assess_eligible'),
-          summary: `Eligible routine case under policy ${activePolicyVersion}`,
+          summary: grievance.summary ?? grievance.description.slice(0, 140),
         })
         latestVersion = assessed.version
       }
@@ -526,7 +526,7 @@ export function createWorkflowOrchestrator(options: WorkflowOrchestratorOptions)
           grievanceId,
           reason: 'FAILED_ACTION',
           expectedVersion: latestVersion,
-          summary: dispatchRes.result.failureReason ?? 'Mock dispatch failed',
+          summary: grievance.summary ?? grievance.description.slice(0, 140),
           idempotencyKey: deriveStepKey(run.runId, 'failed_dispatch_review'),
         })
         runSpan?.recordToolCall({

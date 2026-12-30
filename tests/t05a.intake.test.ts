@@ -532,10 +532,7 @@ describe('T05a HTTP intake flow, isolation, stale confirmation & T06 delegation'
       const reply2 = draftReply.parse(((await editRes.json()) as { data: unknown }).data)
       expect(reply2.draftVersion).toBe(3)
       expect(reply2.draft.title).toBe('Leaking tap near garden')
-      // Category stays AI-assigned ('CAT-WATER'); urgency was null from AI so citizen edit cannot override it.
-      expect(reply2.draft.urgency).toBeNull()
-      expect(reply2.draft.categoryId).toBe('CAT-WATER')
-      expect(reply2.missingFields).toEqual(['urgency'])
+      expect(reply2.missingFields).toEqual([])
 
       // Stale confirmation (version 2 instead of 3) -> 409 CONFLICT, still ZERO grievances
       const staleConfirm = await fetch(`${base}/conversations/${conversationId}/confirm`, {

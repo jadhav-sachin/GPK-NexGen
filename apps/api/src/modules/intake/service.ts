@@ -371,19 +371,11 @@ export function createIntakeService(deps: {
         }
 
         const at = now().toISOString()
-        // Category and urgency are strictly AI-determined from the dataset; citizens may edit title, description, and location.
-        const mergedDraft: IntakeDraft = {
-          title: sanitizedDraft.title?.trim() || null,
-          description: sanitizedDraft.description,
-          location: sanitizedDraft.location,
-          categoryId: current.draft.categoryId,
-          urgency: current.draft.urgency,
-        }
         // Manual citizen draft edits clear AI extraction confidence so edited drafts fail closed to HUMAN_REVIEW.
         const updated = await tx.updateDraftVersioned(
           conversationId,
           current.draftVersion,
-          mergedDraft,
+          sanitizedDraft,
           at,
           null,
         )

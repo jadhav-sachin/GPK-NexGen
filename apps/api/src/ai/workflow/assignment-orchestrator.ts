@@ -474,7 +474,7 @@ export function createAssignmentOrchestrator(options: AssignmentOrchestratorOpti
         await grievances.routeFailedActionToReview(orderCaller, grievanceId, {
           expectedVersion: latest.version,
           idempotencyKey: deriveStepKey(run.runId, 'failed_dispatch_review'),
-          summary: `Simulated routing dispatch ended with status ${order.status}`,
+          summary: current.summary ?? current.description.slice(0, 140),
         })
       }
       const fenced = await runs.withTransaction(async tx => {
