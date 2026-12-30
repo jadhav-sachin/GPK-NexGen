@@ -1,13 +1,32 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, Camera, Check, CheckCircle2, Image as ImageIcon, Loader2, Lock, Mic, RotateCcw, Send, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react'
+import {
+  ArrowRight,
+  Bot,
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Lock,
+  Mic,
+  RotateCcw,
+  Send,
+  Square,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
 import { language, routes, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { Field } from '../components/Field'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel } from '../components/StatusLabel'
 import { callApi, errorKeyForCode } from '../lib/api'
-import { useAuth } from '../lib/auth'
+import { extractFirstName, useAuth } from '../lib/auth'
 import { AppLink } from '../lib/router'
 import {
   getSpeechRecognitionCtor,
@@ -35,6 +54,16 @@ type ChatTurn = {
   sender: 'citizen' | 'assistant'
   source?: 'text' | 'transcript' | 'image'
   text: string
+  imagePreviewUrl?: string | undefined
+}
+
+const GREETING_ONLY_RE =
+  /^(?:hi+|hello+|hey+|hii+|helo|namaste|namaskar|good\s+(?:morning|afternoon|evening|day)|greetings|thanks?|thank\s+you|ok|okay|yes|no|नमस्ते|नमस्कार|हॅलो|हेलो|धन्यवाद|ठीक\s+है|ठीक\s+आहे|हो|नाही)[!.,।\s]*$/i
+
+function isGreetingOnly(value: string | null | undefined): boolean {
+  const cleaned = value?.replace(/\s+/g, ' ').trim() ?? ''
+  if (!cleaned) return true
+  return GREETING_ONLY_RE.test(cleaned)
 }
 
 const PENDING_INTAKE_STORAGE_KEY = 'nivaran.intake.pending'
@@ -107,7 +136,7 @@ function draftsEqual(a: Draft, b: Draft): boolean {
   )
 }
 
-function IntakeStepper({ step }: { step: 1 | 2 | 3 }) {
+function IntakeStepper({ step, allDone = false }: { step: 1 | 2 | 3; allDone?: boolean }) {
   const { t } = useTranslation()
   const items = [
     { num: 1, label: t('stepDescribe') },
@@ -115,17 +144,17 @@ function IntakeStepper({ step }: { step: 1 | 2 | 3 }) {
     { num: 3, label: t('stepSubmit') },
   ] as const
   return (
-    <ol className="intake-stepper" aria-label={t('newTitle')}>
+    <ol className="cz-stepper" aria-label={t('newTitle')}>
       {items.map(item => {
-        const isDone = item.num < step
-        const isActive = item.num === step
-        const cls = isDone ? 'intake-step done' : isActive ? 'intake-step active' : 'intake-step'
+        const isDone = allDone || item.num < step
+        const isActive = !allDone && item.num === step
+        const cls = isDone ? 'cz-step is-done' : isActive ? 'cz-step is-active' : 'cz-step'
         return (
           <li key={item.num} className={cls} aria-current={isActive ? 'step' : undefined}>
-            <span className="step-num tabular">
-              {isDone ? <Check size={14} aria-hidden /> : item.num}
+            <span className="cz-step-circle tabular">
+              {isDone ? <Check size={16} aria-hidden /> : item.num}
             </span>
-            <span>{item.label}</span>
+            <span className="cz-step-label">{item.label}</span>
           </li>
         )
       })}
@@ -135,7 +164,8 @@ function IntakeStepper({ step }: { step: 1 | 2 | 3 }) {
 
 export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace?: boolean) => void }) {
   const { t, i18n } = useTranslation()
-  const { accessToken, clearAuth } = useAuth()
+  const { accessToken, profileDetails, clearAuth } = useAuth()
+  const firstName = extractFirstName(profileDetails)
 
   const initialStoredRef = useRef<StoredPendingIntake | null>(readStoredPendingIntake())
   const [conversationId, setConversationId] = useState<string | null>(() => {
@@ -202,10 +232,29 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const [error, setError] = useState<{ message: string; requestId?: string | undefined } | null>(null)
   const [infoNotice, setInfoNotice] = useState<string | null>(null)
   const [reloadRetry, setReloadRetry] = useState<{ preserveLocalDraft: boolean; reason: 'conflict' | 'restore' } | null>(null)
+  const [copiedReceiptRef, setCopiedReceiptRef] = useState(false)
+  const [sentAttachmentUrls, setSentAttachmentUrls] = useState<string[]>([])
+  const [hasSavedDraftOnce, setHasSavedDraftOnce] = useState(false)
   const reloadAbortRef = useRef<AbortController | null>(null)
+  const autoStartAttemptedRef = useRef(false)
 
   const isDraftDirty = !draftsEqual(draft, savedDraft)
-  const currentStep: 1 | 2 | 3 = submission ? 3 : savedDraft.description ? 2 : 1
+  const hasValidIntakeDetails = Boolean(
+    savedDraft.description &&
+    savedDraft.description.trim().length >= 8 &&
+    !isGreetingOnly(savedDraft.description) &&
+    (savedDraft.location || savedDraft.categoryId || missingFields.length <= 1),
+  )
+  const hasAnyDraftDetails = Boolean(
+    draft.title ||
+    draft.description ||
+    draft.location ||
+    draft.categoryId ||
+    draft.urgency ||
+    attachedImage ||
+    sentAttachmentUrls.length > 0,
+  )
+  const currentStep: 1 | 2 | 3 = submission ? 3 : hasValidIntakeDetails ? 2 : 1
   const matchedCategory = draft.categoryId
     ? categories.find(c => c.categoryId === draft.categoryId) ?? null
     : null
@@ -415,7 +464,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     })
   }, [conversationId, accessToken, submission, reloadConversation, t])
 
-  async function startConversation() {
+  const startConversation = useCallback(async () => {
     if (!accessToken || starting) return
     setStarting(true)
     setError(null)
@@ -437,7 +486,14 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setConversationId(newId)
     writeStoredPendingIntake({ conversationId: newId, confirmKey, pendingOffline: false })
     window.history.replaceState(null, '', `/citizen/new?conversation=${encodeURIComponent(newId)}`)
-  }
+  }, [accessToken, starting, i18n.language, handleAuthFailure, t, confirmKey])
+
+  useEffect(() => {
+    if (!conversationId && accessToken && !submission && !autoStartAttemptedRef.current) {
+      autoStartAttemptedRef.current = true
+      void startConversation()
+    }
+  }, [conversationId, accessToken, submission, startConversation])
 
   const handleConflict = useCallback(async (convId: string, requestId: string | undefined, preserveLocalDraft: boolean) => {
     const reloaded = await reloadConversation(convId, preserveLocalDraft)
@@ -493,10 +549,13 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setDraft({ ...EMPTY_DRAFT })
     setSavedDraft({ ...EMPTY_DRAFT })
     setMissingFields(['description', 'location', 'urgency'])
+    setSentAttachmentUrls([])
+    setHasSavedDraftOnce(false)
     setConfirmKey(crypto.randomUUID())
     setError(null)
     setInfoNotice(null)
     setReloadRetry(null)
+    autoStartAttemptedRef.current = false
     window.history.replaceState(null, '', '/citizen/new')
   }
 
@@ -522,6 +581,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setError(null)
     setInfoNotice(null)
     const sentImage = Boolean(attachedImage)
+    const sentImagePreviewUrl = attachedImage?.previewUrl
     const res = await callApi({
       route: 'messages',
       params: { id: conversationId },
@@ -541,6 +601,9 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     const reply = res.data.data
     const usedVoiceInput = messageSource === 'transcript'
     const assistantTurnId = crypto.randomUUID()
+    if (sentImagePreviewUrl) {
+      setSentAttachmentUrls(prev => [...prev, sentImagePreviewUrl])
+    }
     setTurns(prev => [
       ...prev,
       {
@@ -548,6 +611,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
         sender: 'citizen',
         source: effectiveSource,
         text: trimmed || t('imageSourceBadge'),
+        ...(sentImagePreviewUrl ? { imagePreviewUrl: sentImagePreviewUrl } : {}),
       },
       { id: assistantTurnId, sender: 'assistant', text: reply.reply },
     ])
@@ -607,6 +671,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSavedDraft(reply.draft)
     setDraftVersion(reply.draftVersion)
     setMissingFields(reply.missingFields)
+    setHasSavedDraftOnce(true)
     setConfirmKey(crypto.randomUUID())
   }
 
@@ -730,96 +795,96 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     await executeConfirm()
   }
 
+  async function copyReceiptReference(ref: string) {
+    try {
+      await navigator.clipboard.writeText(ref)
+      setCopiedReceiptRef(true)
+      window.setTimeout(() => setCopiedReceiptRef(false), 1800)
+    } catch {
+      setCopiedReceiptRef(false)
+    }
+  }
+
   if (submission) {
     return (
       <div className="intake-page">
-        <IntakeStepper step={3} />
-        <section className="intake-receipt" aria-labelledby="receipt-title">
-          <div className="receipt-status">
-            <CheckCircle2 size={20} aria-hidden />
-            <span>{t('status_SUBMITTED')}</span>
+        <IntakeStepper step={3} allDone />
+        <section className="cz-receipt-card" aria-labelledby="receipt-title">
+          <div className="cz-receipt-emblem" aria-hidden="true">
+            <CheckCircle2 size={30} />
           </div>
           <h1 id="receipt-title">{t('receiptTitle')}</h1>
-          <p>{t('receiptBody')}</p>
-          <dl className="receipt-meta">
-            <div>
-              <dt>{t('receiptReference')}</dt>
-              <dd>{submission.reference}</dd>
+          <p className="cz-receipt-body">{t('receiptBody')}</p>
+
+          <div className="cz-receipt-ref-box">
+            <div style={{ textAlign: 'left' }}>
+              <span className="cz-receipt-ref-label">{t('receiptReference')}</span>
+              <strong className="cz-receipt-ref-val tabular">{submission.reference}</strong>
             </div>
-          </dl>
-          <div className="receipt-actions">
+            <ActionButton
+              type="button"
+              variant="secondary"
+              onClick={() => void copyReceiptReference(submission.reference)}
+            >
+              {copiedReceiptRef ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
+              <span>{copiedReceiptRef ? t('referenceCopied') : t('copyReference')}</span>
+            </ActionButton>
+          </div>
+
+          <div className="cz-receipt-actions">
             <AppLink
               to={`/citizen/grievances/${submission.grievanceId}`}
               navigate={navigate}
-              className="btn-link"
+              className="cz-btn-primary"
             >
-              {t('trackCaseCta')}
+              <span>{t('trackCaseCta')}</span>
+              <ArrowRight size={16} aria-hidden />
             </AppLink>
             <AppLink to="/citizen/grievances" navigate={navigate} className="btn-link secondary">
               {t('viewMyCases')}
             </AppLink>
-            <ActionButton
-              variant="secondary"
-              onClick={() => {
-                stopVoice(true)
-                stopTts(false)
-                setSubmission(null)
-                setConversationId(null)
-                setTurns([])
-                setMessageText('')
-                setMessageSource('text')
-                setDraftVersion(1)
-                setDraft({ ...EMPTY_DRAFT })
-                setSavedDraft({ ...EMPTY_DRAFT })
-                setMissingFields(['description', 'location', 'urgency'])
-                setConfirmKey(crypto.randomUUID())
-                setError(null)
-                setInfoNotice(null)
-                window.history.replaceState(null, '', '/citizen/new')
-              }}
-            >
-              {t('submitAnother')}
-            </ActionButton>
           </div>
+
+          <button
+            type="button"
+            className="cz-link-inline"
+            onClick={() => {
+              resetCurrentIntake()
+            }}
+          >
+            {t('submitAnother')}
+          </button>
         </section>
       </div>
     )
   }
 
+  const greetingText = firstName
+    ? t('assistantGreetingNamed', { name: firstName })
+    : t('assistantGreetingAnon')
+
   return (
     <div className="intake-page">
-      <div className="view-header">
-        <div>
-          <h1>{t('newTitle')}</h1>
-          <p className="demo-banner">{t('newSubtitle')}</p>
-        </div>
-        {conversationId && (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <StatusLabel
-              tone={retryingOffline ? 'action' : pendingOffline ? 'warn' : 'neutral'}
-              label={
-                retryingOffline
-                  ? t('submissionStateRetrying')
-                  : pendingOffline
-                    ? t('submissionStatePending')
-                    : t('submissionStateSaved')
-              }
-            />
-            {pendingOffline && (
-              <ActionButton
-                type="button"
-                variant="secondary"
-                disabled={retryingOffline || confirming}
-                onClick={() => void retryPendingConfirmation()}
-              >
-                {retryingOffline ? t('submissionStateRetrying') : t('retrySubmissionBtn')}
-              </ActionButton>
-            )}
-          </div>
-        )}
-      </div>
-
       <IntakeStepper step={currentStep} />
+
+      {(pendingOffline || retryingOffline) && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+          <StatusLabel
+            tone={retryingOffline ? 'action' : 'warn'}
+            label={retryingOffline ? t('submissionStateRetrying') : t('submissionStatePending')}
+          />
+          {pendingOffline && (
+            <ActionButton
+              type="button"
+              variant="secondary"
+              disabled={retryingOffline || confirming}
+              onClick={() => void retryPendingConfirmation()}
+            >
+              {retryingOffline ? t('submissionStateRetrying') : t('retrySubmissionBtn')}
+            </ActionButton>
+          )}
+        </div>
+      )}
 
       {infoNotice && !error && <StatePanel tone="info" message={infoNotice} />}
       {error && (
@@ -846,6 +911,10 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               >
                 {t('retry')}
               </ActionButton>
+            ) : !conversationId ? (
+              <ActionButton variant="secondary" onClick={() => void startConversation()} disabled={starting}>
+                {t('retry')}
+              </ActionButton>
             ) : undefined
           }
         />
@@ -862,483 +931,517 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
         />
       )}
 
-      {!conversationId ? (
-        <section className="intake-start">
-          <p className="demo-banner">{t('privacy')}</p>
-          <ActionButton onClick={() => void startConversation()} disabled={starting}>
-            {starting ? t('startingIntake') : t('startIntake')}
-          </ActionButton>
-        </section>
-      ) : (
-        <div className="intake-grid">
-          <section className="intake-panel" aria-labelledby="chat-heading">
-            <div className="chat-panel-header">
-              <h2 id="chat-heading">{t('conversationHeading')}</h2>
-              {tts.supported && (
-                <div className="tts-toolbar" role="group" aria-label={t('ttsControlsLabel')}>
+      <div className="cz-intake-grid">
+        {/* LEFT CARD — NIVARAN AI ASSISTANT (55%) */}
+        <section className="cz-card cz-chat-card" aria-labelledby="chat-heading">
+          <div className="cz-chat-header">
+            <div className="cz-assistant-identity">
+              <span className="cz-assistant-avatar" aria-hidden="true">
+                <Bot size={18} />
+              </span>
+              <div>
+                <h1 id="chat-heading" className="cz-chat-title">{t('assistantName')}</h1>
+                <span className="cz-assistant-sub">{t('assistantRole')}</span>
+              </div>
+            </div>
+            {tts.supported && (
+              <div className="tts-toolbar" role="group" aria-label={t('ttsControlsLabel')}>
+                <button
+                  type="button"
+                  className={`tts-icon-btn ${tts.muted ? 'is-muted' : ''}`}
+                  aria-pressed={tts.muted}
+                  aria-label={tts.muted ? t('ttsUnmute') : t('ttsMute')}
+                  title={tts.muted ? t('ttsUnmute') : t('ttsMute')}
+                  onClick={tts.toggleMute}
+                >
+                  {tts.muted ? <VolumeX size={16} aria-hidden /> : <Volume2 size={16} aria-hidden />}
+                </button>
+                {tts.speakingId !== null && (
                   <button
                     type="button"
-                    className={`tts-icon-btn ${tts.muted ? 'is-muted' : ''}`}
-                    aria-pressed={tts.muted}
-                    aria-label={tts.muted ? t('ttsUnmute') : t('ttsMute')}
-                    title={tts.muted ? t('ttsUnmute') : t('ttsMute')}
-                    onClick={tts.toggleMute}
+                    className="tts-icon-btn is-speaking"
+                    aria-label={t('ttsStop')}
+                    title={t('ttsStop')}
+                    onClick={() => tts.stop(true)}
                   >
-                    {tts.muted ? <VolumeX size={16} aria-hidden /> : <Volume2 size={16} aria-hidden />}
+                    <Square size={14} aria-hidden />
                   </button>
-                  {tts.speakingId !== null && (
-                    <button
-                      type="button"
-                      className="tts-icon-btn is-speaking"
-                      aria-label={t('ttsStop')}
-                      title={t('ttsStop')}
-                      onClick={() => tts.stop(true)}
-                    >
-                      <Square size={14} aria-hidden />
-                    </button>
+                )}
+                {latestSpeakableAssistantTurn && (
+                  <button
+                    type="button"
+                    className="tts-icon-btn"
+                    aria-label={t('ttsReplayLatest')}
+                    title={t('ttsReplayLatest')}
+                    disabled={speechState === 'recording'}
+                    onClick={() => {
+                      tts.speak(latestSpeakableAssistantTurn.text, {
+                        id: latestSpeakableAssistantTurn.id,
+                        preferredLanguage: currentLang,
+                        bypassMute: true,
+                      })
+                    }}
+                  >
+                    <RotateCcw size={15} aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {tts.supported && tts.statusKind === 'speaking' && (
+            <p aria-live="polite" className="tts-status-note is-speaking">
+              <span className="tts-mini-wave" aria-hidden="true"><i /><i /><i /></span>
+              <span>{t('ttsSpeaking')}</span>
+            </p>
+          )}
+          {tts.supported && tts.statusKind === 'voiceUnavailable' && tts.unavailableLocale && (
+            <p role="status" className="tts-status-note is-warn">
+              {t('ttsVoiceUnavailable', { locale: tts.unavailableLocale })}
+            </p>
+          )}
+          {tts.supported && tts.statusKind === 'error' && (
+            <p role="status" className="tts-status-note is-warn">{t('ttsError')}</p>
+          )}
+
+          <ol className="cz-chat-thread" aria-live="polite">
+            <li className="chat-turn assistant">
+              <img src="/nivaran.webp" alt="" width="24" height="24" className="chat-avatar" />
+              <div className="chat-bubble">
+                <p>{greetingText}</p>
+              </div>
+            </li>
+
+            {turns.map(turn => {
+              const canSpeakTurn = turn.sender === 'assistant' && tts.supported && sanitizeSpeechText(turn.text).length > 0
+              const isSpeakingThis = tts.speakingId === turn.id
+              return (
+                <li key={turn.id} className={`chat-turn ${turn.sender}`}>
+                  {turn.sender === 'assistant' && (
+                    <img src="/nivaran.webp" alt="" width="24" height="24" className="chat-avatar" />
                   )}
-                  {latestSpeakableAssistantTurn && (
-                    <button
-                      type="button"
-                      className="tts-icon-btn"
-                      aria-label={t('ttsReplayLatest')}
-                      title={t('ttsReplayLatest')}
-                      disabled={speechState === 'recording'}
-                      onClick={() => {
-                        tts.speak(latestSpeakableAssistantTurn.text, {
-                          id: latestSpeakableAssistantTurn.id,
-                          preferredLanguage: currentLang,
-                          bypassMute: true,
-                        })
-                      }}
-                    >
-                      <RotateCcw size={15} aria-hidden />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            {!tts.supported && (
-              <p role="status" className="tts-status-note">{t('ttsUnsupported')}</p>
-            )}
-            {tts.supported && tts.statusKind === 'speaking' && (
-              <p aria-live="polite" className="tts-status-note is-speaking">
-                <span className="tts-mini-wave" aria-hidden="true"><i /><i /><i /></span>
-                <span>{t('ttsSpeaking')}</span>
-              </p>
-            )}
-            {tts.supported && tts.statusKind === 'stopped' && (
-              <p role="status" className="tts-status-note">{t('ttsStopped')}</p>
-            )}
-            {tts.supported && tts.statusKind === 'voiceUnavailable' && tts.unavailableLocale && (
-              <p role="status" className="tts-status-note is-warn">
-                {t('ttsVoiceUnavailable', { locale: tts.unavailableLocale })}
-              </p>
-            )}
-            {tts.supported && tts.statusKind === 'error' && (
-              <p role="status" className="tts-status-note is-warn">{t('ttsError')}</p>
-            )}
-            {turns.length > 0 && (
-              <ol className="chat-thread">
-                {turns.map(turn => {
-                  const canSpeakTurn = turn.sender === 'assistant' && tts.supported && sanitizeSpeechText(turn.text).length > 0
-                  const isSpeakingThis = tts.speakingId === turn.id
-                  return (
-                    <li key={turn.id} className={`chat-turn ${turn.sender}`}>
-                      {turn.sender === 'assistant' && (
-                        <img src="/nivaran.webp" alt="" width="24" height="24" className="chat-avatar" />
-                      )}
-                      <div className="chat-bubble">
-                        {turn.sender === 'assistant' && canSpeakTurn ? (
-                          <div className="chat-bubble-assistant-row">
-                            <p>{turn.text}</p>
-                            <button
-                              type="button"
-                              className={`chat-speak-btn ${isSpeakingThis ? 'is-speaking' : ''}`}
-                              aria-label={isSpeakingThis ? t('ttsStopMessage') : t('ttsSpeakMessage')}
-                              title={isSpeakingThis ? t('ttsStopMessage') : t('ttsSpeakMessage')}
-                              aria-pressed={isSpeakingThis}
-                              disabled={!isSpeakingThis && speechState === 'recording'}
-                              onClick={() => {
-                                if (isSpeakingThis) {
-                                  tts.stop(true)
-                                } else {
-                                  tts.speak(turn.text, {
-                                    id: turn.id,
-                                    preferredLanguage: currentLang,
-                                    bypassMute: true,
-                                  })
-                                }
-                              }}
-                            >
-                              {isSpeakingThis ? <Square size={13} aria-hidden /> : <Volume2 size={15} aria-hidden />}
-                            </button>
-                          </div>
-                        ) : (
-                          <p>{turn.text}</p>
-                        )}
-                        {turn.sender === 'citizen' && turn.source === 'transcript' && (
-                          <span className="chat-source-note">{t('voiceSourceBadge')}</span>
-                        )}
-                        {turn.sender === 'citizen' && turn.source === 'image' && (
-                          <span className="chat-source-note">{t('imageSourceBadge')}</span>
-                        )}
+                  <div className="chat-bubble">
+                    {turn.imagePreviewUrl && (
+                      <img
+                        src={turn.imagePreviewUrl}
+                        alt={t('imagePreviewAlt')}
+                        className="cz-bubble-thumb"
+                      />
+                    )}
+                    {turn.sender === 'assistant' && canSpeakTurn ? (
+                      <div className="chat-bubble-assistant-row">
+                        <p>{turn.text}</p>
+                        <button
+                          type="button"
+                          className={`chat-speak-btn ${isSpeakingThis ? 'is-speaking' : ''}`}
+                          aria-label={isSpeakingThis ? t('ttsStopMessage') : t('ttsSpeakMessage')}
+                          title={isSpeakingThis ? t('ttsStopMessage') : t('ttsSpeakMessage')}
+                          aria-pressed={isSpeakingThis}
+                          disabled={!isSpeakingThis && speechState === 'recording'}
+                          onClick={() => {
+                            if (isSpeakingThis) {
+                              tts.stop(true)
+                            } else {
+                              tts.speak(turn.text, {
+                                id: turn.id,
+                                preferredLanguage: currentLang,
+                                bypassMute: true,
+                              })
+                            }
+                          }}
+                        >
+                          {isSpeakingThis ? <Square size={13} aria-hidden /> : <Volume2 size={15} aria-hidden />}
+                        </button>
                       </div>
-                    </li>
-                  )
-                })}
-              </ol>
-            )}
-            <form className="intake-chat-form" onSubmit={sendMessage} noValidate>
-              <div className="voice-box" data-recording={speechState === 'recording'} aria-labelledby="voice-heading">
-                <div className="voice-header">
-                  <h3 id="voice-heading">{t('voiceHeading')}</h3>
-                  {messageSource === 'transcript' && (
-                    <span className="version-tag">{t('voiceSourceBadge')}</span>
-                  )}
-                </div>
-                <p className="voice-note">{t('voiceConsentNote')}</p>
-                {speechState === 'recording' && (
-                  <div className="voice-live-stage" aria-hidden="true">
-                    <span className="voice-mic-pulse">
-                      <Mic size={18} />
-                    </span>
-                    <div className="waveform waveform-live">
-                      <i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i />
-                    </div>
-                  </div>
-                )}
-                {speechState === 'recording' && interimTranscript && (
-                  <p className="voice-interim-preview" aria-live="polite">“{interimTranscript}”</p>
-                )}
-                {!speechSupported ? (
-                  <div className="voice-controls">
-                    <p role="status" className="voice-feedback">{t('voiceUnsupported')}</p>
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      aria-expanded={imageMenuOpen}
-                      disabled={sending || preparingImage}
-                      onClick={() => setImageMenuOpen(prev => !prev)}
-                    >
-                      <Camera size={16} aria-hidden />
-                      <span>{t('imageCameraBtn')}</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="voice-controls">
-                    {speechState !== 'recording' ? (
-                      <>
-                        <button
-                          ref={voiceBtnRef}
-                          type="button"
-                          className="secondary-btn"
-                          onClick={startVoice}
-                          disabled={sending || preparingImage}
-                        >
-                          <Mic size={16} aria-hidden />
-                          {speechState === 'error' ? t('voiceRetry') : t('voiceStart')}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          aria-expanded={imageMenuOpen}
-                          aria-label={t('imageCameraBtn')}
-                          disabled={sending || preparingImage}
-                          onClick={() => setImageMenuOpen(prev => !prev)}
-                        >
-                          <Camera size={16} aria-hidden />
-                          <span>{t('imageCameraBtn')}</span>
-                        </button>
-                      </>
                     ) : (
-                      <>
-                        <ActionButton onClick={() => stopVoice(false)}>
-                          <Square size={16} aria-hidden />
-                          {t('voiceStop')}
-                        </ActionButton>
-                        <ActionButton variant="secondary" onClick={() => stopVoice(true)}>
-                          <X size={16} aria-hidden />
-                          {t('voiceCancel')}
-                        </ActionButton>
-                      </>
+                      <p>{turn.text}</p>
+                    )}
+                    {turn.sender === 'citizen' && turn.source === 'transcript' && (
+                      <span className="chat-source-note">{t('voiceSourceBadge')}</span>
+                    )}
+                    {turn.sender === 'citizen' && turn.source === 'image' && (
+                      <span className="chat-source-note">{t('imageSourceBadge')}</span>
                     )}
                   </div>
+                </li>
+              )
+            })}
+
+            {sending && (
+              <li className="chat-turn assistant">
+                <img src="/nivaran.webp" alt="" width="24" height="24" className="chat-avatar" />
+                <div className="chat-bubble cz-typing-bubble">
+                  <Loader2 size={14} className="spin-icon" aria-hidden />
+                  <span>{attachedImage ? t('imageAnalyzing') : t('sendingMessage')}</span>
+                </div>
+              </li>
+            )}
+          </ol>
+
+          {dynamicQuestions.length > 0 && (
+            <div className="cz-clarify-box" role="status">
+              <strong>{t('dynamicPolicyFollowUps')}</strong>
+              <ul>
+                {dynamicQuestions.map(q => (
+                  <li key={q.fieldId}>{q.prompt}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Contextual voice/image status & composer */}
+          <form className="cz-composer-wrap" onSubmit={sendMessage} noValidate>
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              className="sr-only"
+              aria-label={t('imageTakePhoto')}
+              onChange={e => void handleImageSelected(e.target.files?.[0] ?? null)}
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              aria-label={t('imageUploadGallery')}
+              onChange={e => void handleImageSelected(e.target.files?.[0] ?? null)}
+            />
+
+            {imageMenuOpen && (
+              <div className="image-source-picker" role="group" aria-label={t('imageCameraBtn')}>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <Camera size={15} aria-hidden />
+                  <span>{t('imageTakePhoto')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  <ImageIcon size={15} aria-hidden />
+                  <span>{t('imageUploadGallery')}</span>
+                </button>
+              </div>
+            )}
+
+            {preparingImage && (
+              <p role="status" className="voice-feedback image-status-row">
+                <Loader2 size={15} className="spin-icon" aria-hidden />
+                <span>{t('imagePreparing')}</span>
+              </p>
+            )}
+
+            {imageError && (
+              <p role="alert" className="voice-feedback error">
+                {t(
+                  imageError === 'unsupportedType'
+                    ? 'imageErrType'
+                    : imageError === 'tooLarge'
+                      ? 'imageErrSize'
+                      : 'imageErrInvalid',
                 )}
+              </p>
+            )}
 
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  className="sr-only"
-                  aria-label={t('imageTakePhoto')}
-                  onChange={e => void handleImageSelected(e.target.files?.[0] ?? null)}
+            {attachedImage && (
+              <div className="image-preview-card">
+                <img
+                  src={attachedImage.previewUrl}
+                  alt={t('imagePreviewAlt')}
+                  className="image-preview-thumb"
                 />
-                <input
-                  ref={galleryInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="sr-only"
-                  aria-label={t('imageUploadGallery')}
-                  onChange={e => void handleImageSelected(e.target.files?.[0] ?? null)}
-                />
-
-                {imageMenuOpen && (
-                  <div className="image-source-picker" role="group" aria-label={t('imageCameraBtn')}>
+                <div className="image-preview-meta">
+                  <span className="image-preview-size tabular">
+                    {formatFileSizeKb(attachedImage.compressedBytes)} · {t('imageMetaStripped')}
+                  </span>
+                  <div className="image-preview-actions">
                     <button
                       type="button"
-                      className="secondary-btn"
+                      className="secondary-btn image-mini-btn"
+                      disabled={sending || preparingImage}
                       onClick={() => cameraInputRef.current?.click()}
                     >
-                      <Camera size={15} aria-hidden />
-                      <span>{t('imageTakePhoto')}</span>
+                      <Camera size={14} aria-hidden />
+                      <span>{t('imageRetake')}</span>
                     </button>
                     <button
                       type="button"
-                      className="secondary-btn"
-                      onClick={() => galleryInputRef.current?.click()}
+                      className="btn-danger-ghost image-mini-btn"
+                      disabled={sending || preparingImage}
+                      onClick={clearAttachedImage}
                     >
-                      <ImageIcon size={15} aria-hidden />
-                      <span>{t('imageUploadGallery')}</span>
+                      <Trash2 size={14} aria-hidden />
+                      <span>{t('imageRemove')}</span>
                     </button>
                   </div>
-                )}
+                </div>
+              </div>
+            )}
 
-                {preparingImage && (
-                  <p role="status" className="voice-feedback image-status-row">
-                    <Loader2 size={15} className="spin-icon" aria-hidden />
-                    <span>{t('imagePreparing')}</span>
-                  </p>
-                )}
+            {speechState === 'recording' && (
+              <div className="cz-voice-active-bar" role="status">
+                <span className="voice-mic-pulse" aria-hidden="true">
+                  <Mic size={14} />
+                </span>
+                <span className="cz-voice-active-text">
+                  {interimTranscript ? `“${interimTranscript}”` : t('voiceRecording')}
+                </span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="cz-mini-pill-btn is-primary" onClick={() => stopVoice(false)}>
+                    <Square size={12} aria-hidden />
+                    <span>{t('voiceStop')}</span>
+                  </button>
+                  <button type="button" className="cz-mini-pill-btn" onClick={() => stopVoice(true)}>
+                    <X size={12} aria-hidden />
+                    <span>{t('voiceCancel')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
-                {imageError && (
-                  <p role="alert" className="voice-feedback error">
-                    {t(
-                      imageError === 'unsupportedType'
-                        ? 'imageErrType'
-                        : imageError === 'tooLarge'
-                          ? 'imageErrSize'
-                          : 'imageErrInvalid',
-                    )}
-                  </p>
+            {speechState === 'ready' && (
+              <p role="status" className="voice-feedback">{t('voiceReadyEdit')}</p>
+            )}
+            {speechState === 'error' && speechError && (
+              <p role="alert" className="voice-feedback error">
+                {t(
+                  speechError === 'denied'
+                    ? 'voiceDenied'
+                    : speechError === 'noSpeech'
+                      ? 'voiceNoSpeech'
+                      : speechError === 'unsupported'
+                        ? 'voiceUnsupported'
+                        : 'voiceFailed',
                 )}
+              </p>
+            )}
 
-                {attachedImage && (
-                  <div className="image-preview-card">
-                    <img
-                      src={attachedImage.previewUrl}
-                      alt={t('imagePreviewAlt')}
-                      className="image-preview-thumb"
-                    />
-                    <div className="image-preview-meta">
-                      <span className="image-preview-size tabular">
-                        {formatFileSizeKb(attachedImage.compressedBytes)} · {t('imageMetaStripped')}
-                      </span>
-                      <div className="image-preview-actions">
-                        <button
-                          type="button"
-                          className="secondary-btn image-mini-btn"
-                          disabled={sending || preparingImage}
-                          onClick={() => cameraInputRef.current?.click()}
-                        >
-                          <Camera size={14} aria-hidden />
-                          <span>{t('imageRetake')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-danger-ghost image-mini-btn"
-                          disabled={sending || preparingImage}
-                          onClick={clearAttachedImage}
-                        >
-                          <Trash2 size={14} aria-hidden />
-                          <span>{t('imageRemove')}</span>
-                        </button>
-                      </div>
+            <div className="cz-composer-bar">
+              <button
+                ref={voiceBtnRef}
+                type="button"
+                className={speechState === 'recording' ? 'cz-composer-icon is-recording' : 'cz-composer-icon'}
+                aria-label={speechState === 'recording' ? t('voiceStop') : speechState === 'error' ? t('voiceRetry') : t('voiceStart')}
+                title={t('voiceConsentNote')}
+                disabled={!speechSupported || sending || preparingImage || !conversationId}
+                onClick={() => {
+                  if (speechState === 'recording') stopVoice(false)
+                  else startVoice()
+                }}
+              >
+                {speechState === 'recording' ? <Square size={17} aria-hidden /> : <Mic size={18} aria-hidden />}
+              </button>
+
+              <button
+                type="button"
+                className="cz-composer-icon"
+                aria-expanded={imageMenuOpen}
+                aria-label={t('imageCameraBtn')}
+                title={t('imageCameraBtn')}
+                disabled={sending || preparingImage || !conversationId}
+                onClick={() => setImageMenuOpen(prev => !prev)}
+              >
+                <Camera size={18} aria-hidden />
+              </button>
+
+              <label htmlFor="intake-message" className="sr-only">{t('messageLabel')}</label>
+              <textarea
+                ref={messageInputRef}
+                id="intake-message"
+                rows={1}
+                className="cz-composer-input"
+                placeholder={t('messagePlaceholder')}
+                value={messageText}
+                onChange={e => {
+                  const next = e.target.value
+                  setMessageText(next)
+                  if (!next.trim()) setMessageSource('text')
+                  e.target.style.height = 'auto'
+                  e.target.style.height = `${Math.min(e.target.scrollHeight, 130)}px`
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    if (!sending && speechState !== 'recording' && conversationId && (messageText.trim() || attachedImage)) {
+                      e.currentTarget.form?.requestSubmit()
+                    }
+                  }
+                }}
+              />
+
+              <button
+                type="submit"
+                className="cz-composer-send"
+                aria-label={sending ? t('sendingMessage') : t('sendMessage')}
+                title={t('sendMessage')}
+                disabled={sending || speechState === 'recording' || !conversationId || (!messageText.trim() && !attachedImage)}
+              >
+                {sending ? <Loader2 size={17} className="spin-icon" aria-hidden /> : <Send size={17} aria-hidden />}
+              </button>
+            </div>
+
+            {speechSupported && (
+              <p className="cz-composer-privacy">{t('voiceConsentNote')}</p>
+            )}
+          </form>
+
+          {savedDraft.description && (
+            <ActionButton
+              variant="secondary"
+              fullWidth
+              className="mobile-review-jump"
+              onClick={() => draftPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              <span>{t('reviewDraftJump')}</span>
+              <ArrowRight size={15} aria-hidden />
+            </ActionButton>
+          )}
+        </section>
+
+        {/* RIGHT CARD — GRIEVANCE PREVIEW (45%) */}
+        <section ref={draftPanelRef} className="cz-card cz-preview-card" aria-labelledby="draft-heading">
+          <div className="cz-card-head">
+            <h2 id="draft-heading">{t('draftHeading')}</h2>
+            {(hasSavedDraftOnce || draftVersion > 1 || isDraftDirty) && (
+              <span className="cz-save-pill" data-state={isDraftDirty ? 'dirty' : 'saved'}>
+                {isDraftDirty ? t('unsavedChangesLabel') : t('citizenDraftSavedLabel')}
+              </span>
+            )}
+          </div>
+
+          {!hasAnyDraftDetails ? (
+            <div className="cz-preview-empty">
+              <span className="cz-preview-empty-icon" aria-hidden="true">
+                <FileText size={24} />
+              </span>
+              <p>{t('previewEmptyState')}</p>
+            </div>
+          ) : (
+            <>
+              <form className="intake-review-form" onSubmit={saveDraftChanges} noValidate>
+                <Field htmlFor="draft-title" label={t('fieldTitle')}>
+                  <input
+                    id="draft-title"
+                    type="text"
+                    maxLength={160}
+                    placeholder={t('fieldTitlePlaceholder')}
+                    value={draft.title ?? ''}
+                    onChange={e => setDraft(prev => ({ ...prev, title: e.target.value || null }))}
+                  />
+                </Field>
+                <Field htmlFor="draft-description" label={t('fieldDescription')}>
+                  <textarea
+                    id="draft-description"
+                    rows={3}
+                    value={draft.description ?? ''}
+                    onChange={e => setDraft(prev => ({ ...prev, description: e.target.value || null }))}
+                  />
+                </Field>
+                <Field htmlFor="draft-location" label={t('fieldLocation')}>
+                  <input
+                    id="draft-location"
+                    type="text"
+                    value={draft.location ?? ''}
+                    onChange={e => setDraft(prev => ({ ...prev, location: e.target.value || null }))}
+                  />
+                </Field>
+
+                <div className="ai-readonly-section">
+                  <div className="ai-readonly-header">
+                    <Lock size={14} aria-hidden />
+                    <span>{t('aiAssignedBadge')}</span>
+                  </div>
+                  <div className="ai-readonly-grid">
+                    <div className="ai-readonly-field" aria-label={t('fieldCategory')}>
+                      <span className="ai-readonly-label">{t('fieldCategory')}</span>
+                      <strong className={`ai-readonly-value ${matchedCategory ? '' : 'is-pending'}`}>
+                        {matchedCategory
+                          ? `${matchedCategory.category} — ${matchedCategory.subcategory}`
+                          : t('aiPendingCategory')}
+                      </strong>
+                    </div>
+                    <div className="ai-readonly-field" aria-label={t('fieldUrgency')}>
+                      <span className="ai-readonly-label">{t('fieldUrgency')}</span>
+                      <strong className={`ai-readonly-value ${draft.urgency ? '' : 'is-pending'}`}>
+                        {draft.urgency ? (
+                          <span className="ai-urgency-inline">
+                            <span className="ai-urgency-dot" data-priority={draft.urgency} aria-hidden="true" />
+                            <span>{t(`priority_${draft.urgency}`)}</span>
+                          </span>
+                        ) : (
+                          t('aiPendingUrgency')
+                        )}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {sentAttachmentUrls.length > 0 && (
+                  <div className="cz-preview-attachments">
+                    <span className="ai-readonly-label">{t('previewAttachmentsLabel')}</span>
+                    <div className="cz-preview-thumbs">
+                      {sentAttachmentUrls.map((url, idx) => (
+                        <img
+                          key={`${url}-${idx}`}
+                          src={url}
+                          alt={t('imagePreviewAlt')}
+                          className="cz-preview-thumb"
+                        />
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {sending && attachedImage && (
-                  <p role="status" className="voice-feedback image-analyzing-note">
-                    <Loader2 size={15} className="spin-icon" aria-hidden />
-                    <span>{t('imageAnalyzing')}</span>
-                  </p>
+                {missingFields.length > 0 && (
+                  <div className="cz-missing-pills" role="status">
+                    <span className="cz-missing-label">{t('missingDetailsHeading')}:</span>
+                    {missingFields.map(field => (
+                      <span key={field} className="cz-missing-chip">
+                        {t(`field${field.charAt(0).toUpperCase()}${field.slice(1)}` as 'fieldDescription')}
+                      </span>
+                    ))}
+                  </div>
                 )}
-                {speechState === 'recording' && (
-                  <p role="status" className="voice-feedback recording">{t('voiceRecording')}</p>
-                )}
-                {speechState === 'ready' && (
-                  <p role="status" className="voice-feedback">{t('voiceReadyEdit')}</p>
-                )}
-                {speechState === 'error' && speechError && (
-                  <p role="alert" className="voice-feedback error">
-                    {t(
-                      speechError === 'denied'
-                        ? 'voiceDenied'
-                        : speechError === 'noSpeech'
-                          ? 'voiceNoSpeech'
-                          : speechError === 'unsupported'
-                            ? 'voiceUnsupported'
-                            : 'voiceFailed',
-                    )}
-                  </p>
-                )}
-              </div>
 
-              <Field htmlFor="intake-message" label={t('messageLabel')}>
-                <textarea
-                  ref={messageInputRef}
-                  id="intake-message"
-                  rows={3}
-                  placeholder={t('messagePlaceholder')}
-                  value={messageText}
-                  onChange={e => {
-                    const next = e.target.value
-                    setMessageText(next)
-                    if (!next.trim()) setMessageSource('text')
-                  }}
-                />
-              </Field>
-              <div className="composer-actions">
-                <ActionButton type="submit" fullWidth disabled={sending || speechState === 'recording'}>
-                  <Send size={15} aria-hidden />
-                  <span>{sending ? t('sendingMessage') : t('sendMessage')}</span>
-                </ActionButton>
-                {savedDraft.description && (
+                {isDraftDirty && (
+                  <div className="intake-save-row">
+                    <ActionButton type="submit" variant="secondary" fullWidth disabled={savingDraft || confirming}>
+                      {savingDraft ? t('savingDraft') : t('saveDraft')}
+                    </ActionButton>
+                  </div>
+                )}
+              </form>
+
+              <div className={isDraftDirty ? 'confirm-box dirty' : 'confirm-box'}>
+                <p className="confirm-notice">{isDraftDirty ? t('saveDraftFirst') : t('confirmWarning')}</p>
+                <div className="confirm-action-row">
                   <ActionButton
+                    type="button"
                     variant="secondary"
-                    fullWidth
-                    className="mobile-review-jump"
-                    onClick={() => draftPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    onClick={resetCurrentIntake}
+                    disabled={confirming || savingDraft || sending}
                   >
-                    <span>{t('reviewDraftJump')}</span>
-                    <ArrowRight size={15} aria-hidden />
+                    {t('resetDraftBtn')}
                   </ActionButton>
-                )}
-              </div>
-            </form>
-
-            {missingFields.length > 0 && (
-              <div className="missing-box" role="status">
-                <h3>{t('missingDetailsHeading')}</h3>
-                <ul>
-                  {missingFields.map(field => (
-                    <li key={field}>{t(`field${field.charAt(0).toUpperCase()}${field.slice(1)}` as 'fieldDescription')}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {dynamicQuestions.length > 0 && (
-              <div className="missing-box" role="status" style={{ marginTop: 10 }}>
-                <h3>{t('dynamicPolicyTitle')}</h3>
-                <p className="field-hint" style={{ margin: '4px 0' }}>{t('dynamicPolicyFollowUps')}</p>
-                <ul>
-                  {dynamicQuestions.map(q => (
-                    <li key={q.fieldId}>{q.prompt}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
-
-          <section ref={draftPanelRef} className="intake-panel" aria-labelledby="draft-heading">
-            <div className="draft-header">
-              <h2 id="draft-heading">{t('draftHeading')}</h2>
-              <span className="version-tag tabular">{t('draftVersionLabel')} · {draftVersion}</span>
-            </div>
-
-            <form className="intake-review-form" onSubmit={saveDraftChanges} noValidate>
-              <Field htmlFor="draft-title" label={t('fieldTitle')} hint={t('fieldTitleHint')}>
-                <input
-                  id="draft-title"
-                  type="text"
-                  maxLength={160}
-                  placeholder={t('fieldTitlePlaceholder')}
-                  value={draft.title ?? ''}
-                  onChange={e => setDraft(prev => ({ ...prev, title: e.target.value || null }))}
-                />
-              </Field>
-              <Field htmlFor="draft-description" label={t('fieldDescription')}>
-                <textarea
-                  id="draft-description"
-                  rows={3}
-                  value={draft.description ?? ''}
-                  onChange={e => setDraft(prev => ({ ...prev, description: e.target.value || null }))}
-                />
-              </Field>
-              <Field htmlFor="draft-location" label={t('fieldLocation')}>
-                <input
-                  id="draft-location"
-                  type="text"
-                  value={draft.location ?? ''}
-                  onChange={e => setDraft(prev => ({ ...prev, location: e.target.value || null }))}
-                />
-              </Field>
-
-              <div className="ai-readonly-section">
-                <div className="ai-readonly-header">
-                  <Lock size={14} aria-hidden />
-                  <span>{t('aiAssignedBadge')}</span>
+                  <ActionButton
+                    fullWidth
+                    onClick={() => void confirmSubmission()}
+                    disabled={confirming || savingDraft || sending || isDraftDirty || !hasValidIntakeDetails}
+                  >
+                    {confirming ? t('confirmingSubmit') : t('confirmBtnShort')}
+                  </ActionButton>
                 </div>
-                <div className="ai-readonly-grid">
-                  <div className="ai-readonly-field" aria-label={t('fieldCategory')}>
-                    <span className="ai-readonly-label">{t('fieldCategory')}</span>
-                    <strong className={`ai-readonly-value ${matchedCategory ? '' : 'is-pending'}`}>
-                      {matchedCategory
-                        ? `${matchedCategory.category} — ${matchedCategory.subcategory}`
-                        : t('aiPendingCategory')}
-                    </strong>
-                  </div>
-                  <div className="ai-readonly-field" aria-label={t('fieldUrgency')}>
-                    <span className="ai-readonly-label">{t('fieldUrgency')}</span>
-                    <strong className={`ai-readonly-value ${draft.urgency ? '' : 'is-pending'}`}>
-                      {draft.urgency ? (
-                        <span className="ai-urgency-inline">
-                          <span className="ai-urgency-dot" data-priority={draft.urgency} aria-hidden="true" />
-                          <span>{t(`priority_${draft.urgency}`)}</span>
-                        </span>
-                      ) : (
-                        t('aiPendingUrgency')
-                      )}
-                    </strong>
-                  </div>
-                </div>
-                <p className="ai-readonly-hint">{t('aiDeterminedHint')}</p>
               </div>
-
-              <div className="intake-save-row">
-                <ActionButton type="submit" variant="secondary" fullWidth disabled={savingDraft || confirming}>
-                  {savingDraft ? t('savingDraft') : t('saveDraft')}
-                </ActionButton>
-              </div>
-            </form>
-
-            <div className={isDraftDirty ? 'confirm-box dirty' : 'confirm-box'}>
-              <h3>{t('confirmHeading')}</h3>
-              <p className="confirm-notice">{isDraftDirty ? t('saveDraftFirst') : t('confirmWarning')}</p>
-              <div className="confirm-action-row">
-                <ActionButton
-                  type="button"
-                  variant="secondary"
-                  fullWidth
-                  onClick={resetCurrentIntake}
-                  disabled={confirming || savingDraft || sending}
-                >
-                  {t('resetDraftBtn')}
-                </ActionButton>
-                <ActionButton
-                  fullWidth
-                  onClick={() => void confirmSubmission()}
-                  disabled={confirming || savingDraft || sending || isDraftDirty || !savedDraft.description}
-                >
-                  {confirming ? t('confirmingSubmit') : t('confirmBtnShort')}
-                </ActionButton>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
+            </>
+          )}
+        </section>
+      </div>
     </div>
   )
 }

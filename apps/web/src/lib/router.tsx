@@ -65,6 +65,8 @@ export function AppLink({
   navigate,
   className,
   current,
+  title,
+  'aria-label': ariaLabel,
   onClick,
   children,
 }: {
@@ -72,6 +74,8 @@ export function AppLink({
   navigate: (to: string) => void
   className?: string
   current?: boolean
+  title?: string | undefined
+  'aria-label'?: string | undefined
   onClick?: () => void
   children: ReactNode
 }) {
@@ -79,6 +83,8 @@ export function AppLink({
     <a
       href={to}
       className={className}
+      title={title}
+      aria-label={ariaLabel}
       aria-current={current ? 'page' : undefined}
       onClick={e => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return

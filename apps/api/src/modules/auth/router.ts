@@ -24,6 +24,65 @@ export function createAuthRouter(auth: AuthService) {
     res.json(routes.authSession.response.parse({ data: toSession(principal) }))
   })
 
+  router.get(routes.authProfile.path, requireAuth(auth), async (req, res) => {
+    const principal = getPrincipal(res)!
+    const token = extractBearerToken(req.headers.authorization) ?? ''
+    if (!auth.getProfileDetails) {
+      return res.json(routes.authProfile.response.parse({
+        data: {
+          userId: principal.profile.userId,
+          role: principal.profile.role,
+          displayName: principal.profile.displayName ?? null,
+          email: null,
+          emailVerified: false,
+          phone: null,
+          locality: null,
+          city: null,
+          preferredLanguage: principal.profile.preferredLanguage,
+          createdAt: null,
+        },
+      }))
+    }
+    try {
+      const details = await auth.getProfileDetails(principal, token)
+      res.json(routes.authProfile.response.parse({ data: details }))
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
+  router.patch(routes.updateProfile.path, requireAuth(auth), async (req, res) => {
+    const parsed = routes.updateProfile.input.safeParse(req.body)
+    if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid profile update request')
+    const principal = getPrincipal(res)!
+    const token = extractBearerToken(req.headers.authorization) ?? ''
+    if (!auth.updateOwnProfile) {
+      return sendError(res, 'DEPENDENCY_UNAVAILABLE', 'Profile update is unavailable')
+    }
+    try {
+      const updated = await auth.updateOwnProfile(principal, token, parsed.data)
+      res.json(routes.updateProfile.response.parse({ data: updated }))
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
+  router.post(routes.changePassword.path, requireAuth(auth), async (req, res) => {
+    const parsed = routes.changePassword.input.safeParse(req.body)
+    if (!parsed.success) return sendError(res, 'VALIDATION', 'Invalid password change request')
+    const principal = getPrincipal(res)!
+    const token = extractBearerToken(req.headers.authorization) ?? ''
+    if (!auth.changePassword) {
+      return sendError(res, 'DEPENDENCY_UNAVAILABLE', 'Password change is unavailable')
+    }
+    try {
+      await auth.changePassword(principal, token, parsed.data)
+      res.status(routes.changePassword.status).end()
+    } catch (error) {
+      handleServiceError(res, error)
+    }
+  })
+
   // Strict schema rejects any client-supplied role, departmentId, or privilege flags.
   router.post(routes.signUp.path, async (req, res) => {
     const parsed = routes.signUp.input.safeParse(req.body)

@@ -47,6 +47,25 @@ export type StaffUpdatePatch = {
   readonly preferredLanguage?: Language
 }
 
+export type OwnProfileDetails = {
+  readonly userId: string
+  readonly role: Role
+  readonly displayName: string | null
+  readonly phone: string | null
+  readonly locality: string | null
+  readonly city: string | null
+  readonly preferredLanguage: Language
+  readonly createdAt: string | null
+}
+
+export type OwnProfilePatch = {
+  readonly displayName?: string | null | undefined
+  readonly phone?: string | null | undefined
+  readonly locality?: string | null | undefined
+  readonly city?: string | null | undefined
+  readonly preferredLanguage?: Language | undefined
+}
+
 export interface ProfileRepository {
   findByUserId(userId: string): Promise<TrustedProfile | null>
   existsByUserId(userId: string): Promise<boolean>
@@ -56,6 +75,8 @@ export interface ProfileRepository {
   findActiveDepartmentOfficer?(departmentId: string, level: OperationalLevel): Promise<TrustedProfile | null>
   listStaffProfiles?(): Promise<StaffDirectoryEntry[]>
   updateStaffProfile?(actor: TrustedPrincipal, userId: string, patch: StaffUpdatePatch): Promise<StaffDirectoryEntry>
+  getOwnProfileDetails?(userId: string): Promise<OwnProfileDetails | null>
+  updateOwnProfile?(userId: string, patch: OwnProfilePatch): Promise<OwnProfileDetails>
 }
 
 type ProfileRow = {
@@ -64,6 +85,9 @@ type ProfileRow = {
   department_id: string | null
   operational_level?: string | null
   display_name?: string | null
+  phone?: string | null
+  locality?: string | null
+  city?: string | null
   can_review_unassigned: boolean
   can_access_protected_identity: boolean
   active: boolean
@@ -360,11 +384,94 @@ export function createPgProfileRepository(db: Queryable): ProfileRepository {
         updatedAt: row!.updated_at ? new Date(row!.updated_at).toISOString() : null,
       }
     },
+    async getOwnProfileDetails(userId: string): Promise<OwnProfileDetails | null> {
+      if (!uuidSchema.safeParse(userId).success) return null
+      let row: ProfileRow | undefined
+      try {
+        const result = await db.query<ProfileRow>(
+          `SELECT user_id, role, display_name, phone, locality, city, preferred_language, created_at
+           FROM public.profiles
+           WHERE user_id = $1 AND active = true`,
+          [userId],
+        )
+        row = result.rows[0]
+      } catch {
+        const result = await db.query<ProfileRow>(
+          `SELECT user_id, role, display_name, preferred_language, created_at
+           FROM public.profiles
+           WHERE user_id = $1 AND active = true`,
+          [userId],
+        )
+        row = result.rows[0]
+      }
+      if (!row) return null
+      const roleParsed = roleSchema.safeParse(row.role)
+      const langParsed = language.safeParse(row.preferred_language)
+      if (!roleParsed.success || !langParsed.success) return null
+      return {
+        userId: row.user_id,
+        role: roleParsed.data,
+        displayName: row.display_name ?? null,
+        phone: row.phone ?? null,
+        locality: row.locality ?? null,
+        city: row.city ?? null,
+        preferredLanguage: langParsed.data,
+        createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+      }
+    },
+    async updateOwnProfile(userId: string, patch: OwnProfilePatch): Promise<OwnProfileDetails> {
+      if (!uuidSchema.safeParse(userId).success) {
+        throw new AuthAuthorizationError('VALIDATION', 'Invalid user identifier')
+      }
+      const current = await this.getOwnProfileDetails!(userId)
+      if (!current) {
+        throw new AuthAuthorizationError('FORBIDDEN', 'Account is not active')
+      }
+      const nextDisplayName = patch.displayName !== undefined ? (patch.displayName?.trim() || null) : current.displayName
+      const nextPhone = patch.phone !== undefined ? (patch.phone?.trim() || null) : current.phone
+      const nextLocality = patch.locality !== undefined ? (patch.locality?.trim() || null) : current.locality
+      const nextCity = patch.city !== undefined ? (patch.city?.trim() || null) : current.city
+      const nextLang = patch.preferredLanguage ?? current.preferredLanguage
+      if (!language.safeParse(nextLang).success) {
+        throw new AuthAuthorizationError('VALIDATION', 'Invalid language')
+      }
+      try {
+        await db.query(
+          `UPDATE public.profiles
+           SET display_name = $2,
+               phone = $3,
+               locality = $4,
+               city = $5,
+               preferred_language = $6,
+               updated_at = transaction_timestamp()
+           WHERE user_id = $1 AND active = true`,
+          [userId, nextDisplayName, nextPhone, nextLocality, nextCity, nextLang],
+        )
+      } catch {
+        await db.query(
+          `UPDATE public.profiles
+           SET display_name = $2,
+               preferred_language = $3,
+               updated_at = transaction_timestamp()
+           WHERE user_id = $1 AND active = true`,
+          [userId, nextDisplayName, nextLang],
+        )
+      }
+      return {
+        ...current,
+        displayName: nextDisplayName,
+        phone: nextPhone,
+        locality: nextLocality,
+        city: nextCity,
+        preferredLanguage: nextLang,
+      }
+    },
   }
 }
 
 export function createInMemoryProfileRepository(initial: TrustedProfile[] = []): ProfileRepository {
   const store = new Map<string, TrustedProfile>(initial.map(p => [p.userId, p]))
+  const extraStore = new Map<string, { phone: string | null; locality: string | null; city: string | null }>()
 
   function buildStaff(input: StaffProvisionInput): TrustedProfile {
     const validated = validateStaffInput(input)
@@ -505,6 +612,48 @@ export function createInMemoryProfileRepository(initial: TrustedProfile[] = []):
         provisionedBy: 'approved_seed',
         createdAt: null,
         updatedAt: null,
+      }
+    },
+    async getOwnProfileDetails(userId: string): Promise<OwnProfileDetails | null> {
+      const p = store.get(userId)
+      if (!p || !p.active) return null
+      const extra = extraStore.get(userId)
+      return {
+        userId: p.userId,
+        role: p.role,
+        displayName: p.displayName ?? null,
+        phone: extra?.phone ?? null,
+        locality: extra?.locality ?? null,
+        city: extra?.city ?? null,
+        preferredLanguage: p.preferredLanguage,
+        createdAt: null,
+      }
+    },
+    async updateOwnProfile(userId: string, patch: OwnProfilePatch): Promise<OwnProfileDetails> {
+      const p = store.get(userId)
+      if (!p || !p.active) {
+        throw new AuthAuthorizationError('FORBIDDEN', 'Account is not active')
+      }
+      const extra = extraStore.get(userId) ?? { phone: null, locality: null, city: null }
+      const nextExtra = {
+        phone: patch.phone !== undefined ? (patch.phone?.trim() || null) : extra.phone,
+        locality: patch.locality !== undefined ? (patch.locality?.trim() || null) : extra.locality,
+        city: patch.city !== undefined ? (patch.city?.trim() || null) : extra.city,
+      }
+      extraStore.set(userId, nextExtra)
+      const updated: TrustedProfile = {
+        ...p,
+        displayName: patch.displayName !== undefined ? (patch.displayName?.trim() || null) : (p.displayName ?? null),
+        preferredLanguage: patch.preferredLanguage ?? p.preferredLanguage,
+      }
+      store.set(userId, updated)
+      return {
+        userId: updated.userId,
+        role: updated.role,
+        displayName: updated.displayName ?? null,
+        ...nextExtra,
+        preferredLanguage: updated.preferredLanguage,
+        createdAt: null,
       }
     },
   }

@@ -11,12 +11,14 @@ export const profile = z.discriminatedUnion('role', [
     role: z.literal('officer'),
     departmentId: sourceId,
     operationalLevel: operationalLevel.optional(),
+    displayName: z.string().nullable().optional(),
   }),
   z.strictObject({
     userId: id,
     role: z.literal('admin'),
     departmentId: sourceId.nullable(),
     operationalLevel: operationalLevel.optional(),
+    displayName: z.string().nullable().optional(),
   }),
 ])
 export const session = z.strictObject({ profile, expiresAt: timestamp })
@@ -44,3 +46,32 @@ export const signedUp = z.discriminatedUnion('confirmationRequired', [
   signedIn.extend({ confirmationRequired: z.literal(false) }),
   z.strictObject({ confirmationRequired: z.literal(true), session: z.null(), accessToken: z.null(), refreshToken: z.null() }),
 ])
+
+export const citizenProfileDetails = z.strictObject({
+  userId: id,
+  role,
+  displayName: z.string().trim().max(120).nullable(),
+  email: z.string().email().nullable(),
+  emailVerified: z.boolean(),
+  phone: z.string().trim().max(32).nullable(),
+  locality: z.string().trim().max(200).nullable(),
+  city: z.string().trim().max(120).nullable(),
+  preferredLanguage: language,
+  createdAt: timestamp.nullable(),
+})
+
+export const updateProfileBody = z.strictObject({
+  displayName: z.string().trim().min(1).max(120).nullable().optional(),
+  phone: z.string().trim().max(32).nullable().optional(),
+  locality: z.string().trim().max(200).nullable().optional(),
+  city: z.string().trim().max(120).nullable().optional(),
+  preferredLanguage: language.optional(),
+})
+
+export const changePasswordBody = z.strictObject({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: password,
+})
+
+export type CitizenProfileDetails = z.infer<typeof citizenProfileDetails>
+export type UpdateProfileBody = z.infer<typeof updateProfileBody>

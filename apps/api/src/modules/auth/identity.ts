@@ -34,7 +34,7 @@ export type AuditActor =
     }
 
 export function toSession(principal: TrustedPrincipal): Session {
-  const { userId, role, departmentId, operationalLevel } = principal.profile
+  const { userId, role, departmentId, operationalLevel, displayName } = principal.profile
   if (role === 'citizen') {
     return { profile: { userId, role: 'citizen', departmentId: null }, expiresAt: principal.expiresAt }
   }
@@ -44,6 +44,7 @@ export function toSession(principal: TrustedPrincipal): Session {
       role,
       departmentId,
       ...(operationalLevel ? { operationalLevel } : {}),
+      ...(displayName ? { displayName } : {}),
     } as Session['profile'],
     expiresAt: principal.expiresAt,
   }

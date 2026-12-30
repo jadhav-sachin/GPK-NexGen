@@ -525,4 +525,70 @@ describe('T04 safe redirects, recovery allowlist and auth HTTP routes', () => {
       server.close()
     }
   })
+
+  it('retrieves and updates own citizen profile while rejecting privilege attributes', async () => {
+    const profiles = createInMemoryProfileRepository([citizenA])
+    const gateway: SupabaseAuthGateway = {
+      signUp: vi.fn(),
+      signInWithPassword: vi.fn(),
+      signOutLocal: vi.fn(async () => {}),
+      completeRecovery: vi.fn(),
+      resetPasswordForEmail: vi.fn(),
+      getUser: vi.fn(async () => ({
+        email: 'citizen@example.org',
+        emailVerified: true,
+        createdAt: '2026-12-01T10:00:00.000Z',
+      })),
+    }
+    const auth = createAuthService({
+      supabaseUrl: SUPABASE_URL,
+      webOrigin: WEB_ORIGIN,
+      profiles,
+      gateway,
+      jwtVerifier: createJwtVerifier({ supabaseUrl: SUPABASE_URL, fetchJwks: async () => [publicJwk] }),
+    })
+    const app = createApp({ auth })
+    const server = app.listen(0)
+    await once(server, 'listening')
+    const addr = server.address() as { port: number }
+    const base = `http://127.0.0.1:${addr.port}/api/v1/auth`
+    const token = makeJwt({
+      iss: ISSUER,
+      aud: 'authenticated',
+      sub: CITIZEN_A_ID,
+      exp: Math.floor(Date.now() / 1000) + 600,
+    })
+
+    try {
+      const getRes = await fetch(`${base}/profile`, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+      expect(getRes.status).toBe(200)
+      const getBody = (await getRes.json()) as { data: { email: string; emailVerified: boolean; role: string } }
+      expect(getBody.data.email).toBe('citizen@example.org')
+      expect(getBody.data.emailVerified).toBe(true)
+      expect(getBody.data.role).toBe('citizen')
+
+      const patchRes = await fetch(`${base}/profile`, {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ displayName: 'Asha Patil', city: 'Pune', preferredLanguage: 'mr' }),
+      })
+      expect(patchRes.status).toBe(200)
+      const patchBody = (await patchRes.json()) as { data: { displayName: string; city: string; preferredLanguage: string } }
+      expect(patchBody.data.displayName).toBe('Asha Patil')
+      expect(patchBody.data.city).toBe('Pune')
+      expect(patchBody.data.preferredLanguage).toBe('mr')
+
+      // Strict schema rejects role/email elevation
+      const badRes = await fetch(`${base}/profile`, {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'admin' }),
+      })
+      expect(badRes.status).toBe(400)
+    } finally {
+      server.close()
+    }
+  })
 })

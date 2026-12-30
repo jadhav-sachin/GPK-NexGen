@@ -2,10 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowRight,
-  Building2,
   Calendar,
   Check,
-  ChevronDown,
   Clock,
   Construction,
   Copy,
@@ -16,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Grievance } from '@nivaran/contracts'
 import { AppLink } from '../lib/router'
-import { formatCitizenTitle, formatIstDate, isInternalPolicySummary } from '../features/citizen-format'
+import { formatIstDate } from '../features/citizen-format'
 import { StatusLabel, toneForGrievanceStatus } from './StatusLabel'
 
 function CategoryIcon({ categoryLabel }: { categoryLabel: string }) {
@@ -38,7 +36,6 @@ function CategoryIcon({ categoryLabel }: { categoryLabel: string }) {
 
 export function CitizenGrievanceCard({
   item,
-  departmentName,
   categoryLabel = '',
   headingLevel = 'h3',
   navigate,
@@ -53,12 +50,7 @@ export function CitizenGrievanceCard({
   const [copied, setCopied] = useState(false)
   const Heading = headingLevel
 
-  const displayTitle = formatCitizenTitle(
-    item.summary,
-    t('noSummaryYet'),
-    t('citizenDepartmentVerifying'),
-  )
-  const hasInternalPolicy = isInternalPolicySummary(item.summary)
+  const displayTitle = item.summary?.trim() || t('noSummaryYet')
   const highlight = item.status === 'RESOLVED'
 
   async function handleCopy() {
@@ -79,6 +71,7 @@ export function CitizenGrievanceCard({
             <CategoryIcon categoryLabel={`${categoryLabel} ${displayTitle}`} />
           </span>
           <div className="cz-case-headings">
+            <Heading className="cz-case-title">{displayTitle}</Heading>
             <div className="cz-case-ref-line">
               <span className="case-ref tabular">{item.reference}</span>
               <button
@@ -91,50 +84,31 @@ export function CitizenGrievanceCard({
                 {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
               </button>
             </div>
-            <Heading className="cz-case-title">{displayTitle}</Heading>
           </div>
         </div>
         <StatusLabel label={t(`status_${item.status}`)} tone={toneForGrievanceStatus(item.status)} />
       </div>
 
-      <div className="cz-case-meta">
-        {departmentName && (
-          <span className="cz-case-meta-item">
-            <Building2 size={14} aria-hidden />
-            <span>{departmentName}</span>
-          </span>
-        )}
-        <span className="cz-case-meta-item tabular">
-          <Calendar size={14} aria-hidden />
-          <span>{t('submittedOn')} {formatIstDate(item.submittedAt, i18n.language)}</span>
-        </span>
-        {item.dueAt && item.status !== 'CLOSED' && (
+      <div className="cz-case-bottom">
+        <div className="cz-case-meta">
           <span className="cz-case-meta-item tabular">
-            <Clock size={14} aria-hidden />
-            <span>{t('dueOn')} {formatIstDate(item.dueAt, i18n.language)}</span>
+            <Calendar size={14} aria-hidden />
+            <span>{t('submittedOn')} {formatIstDate(item.submittedAt, i18n.language)}</span>
           </span>
-        )}
-      </div>
-
-      <div className="cz-case-footer">
-        <details className="cz-case-expand">
-          <summary>
-            <span>{t('caseDetailsLabel')}</span>
-            <ChevronDown size={14} aria-hidden />
-          </summary>
-          <p>
-            {hasInternalPolicy
-              ? t('citizenPolicyReviewFriendly')
-              : `${displayTitle} · ${t(`priority_${item.priority}`)}`}
-          </p>
-        </details>
+          {item.dueAt && item.status !== 'CLOSED' && item.status !== 'RESOLVED' && (
+            <span className="cz-case-meta-item tabular">
+              <Clock size={14} aria-hidden />
+              <span>{t('dueOn')} {formatIstDate(item.dueAt, i18n.language)}</span>
+            </span>
+          )}
+        </div>
 
         <AppLink
           to={`/citizen/grievances/${item.grievanceId}`}
           navigate={navigate}
-          className="cz-link-inline"
+          className="cz-track-btn"
         >
-          <span>{t('trackCaseCta')}</span>
+          <span>{t('citizenTrackAction')}</span>
           <ArrowRight size={14} aria-hidden />
         </AppLink>
       </div>

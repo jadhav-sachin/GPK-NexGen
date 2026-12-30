@@ -20,7 +20,7 @@ import { Field } from '../components/Field'
 import { LoadingState } from '../components/LoadingState'
 import { StatePanel } from '../components/StatePanel'
 import { callApi, errorKeyForCode } from '../lib/api'
-import { useAuth } from '../lib/auth'
+import { extractFirstName, useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
 import { AppLink, replaceQueryParam, useLocationSearch } from '../lib/router'
 import { formatIstDateTime } from './citizen-format'
@@ -47,36 +47,36 @@ function CivicSkylineSvg() {
   return (
     <svg
       className="cz-skyline-art"
-      viewBox="0 0 360 150"
+      viewBox="0 0 320 118"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="czSkyGrad" x1="0" y1="0" x2="360" y2="150" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#A855F7" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#42116F" stopOpacity="0.14" />
+        <linearGradient id="czSkyGrad" x1="0" y1="0" x2="320" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#8438D1" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#42116F" stopOpacity="0.12" />
         </linearGradient>
       </defs>
-      <ellipse cx="220" cy="128" rx="132" ry="18" fill="#F2EAFF" />
-      <rect x="28" y="88" width="38" height="44" rx="4" fill="#EDE4FC" />
-      <rect x="74" y="60" width="48" height="72" rx="5" fill="#E3D2FA" />
-      <rect x="130" y="34" width="54" height="98" rx="6" fill="url(#czSkyGrad)" />
-      <path d="M194 132V70C194 55 206 44 221 44C236 44 248 55 248 70V132H194Z" fill="#DFCCFA" />
-      <rect x="218" y="28" width="6" height="18" rx="3" fill="#8438D1" fillOpacity="0.45" />
-      <rect x="256" y="54" width="42" height="78" rx="5" fill="#E8DAFB" />
-      <rect x="306" y="78" width="34" height="54" rx="4" fill="#F0E7FC" />
-      <rect x="86" y="74" width="8" height="8" rx="2" fill="#FFFFFF" fillOpacity="0.8" />
-      <rect x="102" y="74" width="8" height="8" rx="2" fill="#FFFFFF" fillOpacity="0.8" />
-      <rect x="86" y="92" width="8" height="8" rx="2" fill="#FFFFFF" fillOpacity="0.8" />
-      <rect x="102" y="92" width="8" height="8" rx="2" fill="#FFFFFF" fillOpacity="0.8" />
-      <rect x="144" y="52" width="9" height="9" rx="2" fill="#FFFFFF" fillOpacity="0.72" />
-      <rect x="161" y="52" width="9" height="9" rx="2" fill="#FFFFFF" fillOpacity="0.72" />
-      <rect x="144" y="72" width="9" height="9" rx="2" fill="#FFFFFF" fillOpacity="0.72" />
-      <rect x="161" y="72" width="9" height="9" rx="2" fill="#FFFFFF" fillOpacity="0.72" />
-      <rect x="268" y="70" width="7" height="7" rx="2" fill="#FFFFFF" fillOpacity="0.75" />
-      <rect x="281" y="70" width="7" height="7" rx="2" fill="#FFFFFF" fillOpacity="0.75" />
-      <path d="M16 132H344" stroke="#CBB4F0" strokeWidth="2" strokeLinecap="round" />
+      <ellipse cx="176" cy="102" rx="124" ry="12" fill="#F2EAFF" />
+      <rect x="24" y="66" width="32" height="36" rx="4" fill="#EDE4FC" />
+      <rect x="64" y="42" width="42" height="60" rx="5" fill="#E3D2FA" />
+      <rect x="114" y="22" width="48" height="80" rx="6" fill="url(#czSkyGrad)" />
+      <path d="M170 102V54C170 40 181 30 195 30C209 30 220 40 220 54V102H170Z" fill="#DFCCFA" />
+      <rect x="192" y="16" width="6" height="16" rx="3" fill="#681DB5" fillOpacity="0.45" />
+      <rect x="228" y="38" width="38" height="64" rx="5" fill="#E8DAFB" />
+      <rect x="274" y="58" width="30" height="44" rx="4" fill="#F0E7FC" />
+      <rect x="74" y="54" width="7" height="7" rx="1.5" fill="#FFFFFF" fillOpacity="0.85" />
+      <rect x="88" y="54" width="7" height="7" rx="1.5" fill="#FFFFFF" fillOpacity="0.85" />
+      <rect x="74" y="70" width="7" height="7" rx="1.5" fill="#FFFFFF" fillOpacity="0.85" />
+      <rect x="88" y="70" width="7" height="7" rx="1.5" fill="#FFFFFF" fillOpacity="0.85" />
+      <rect x="126" y="36" width="8" height="8" rx="1.5" fill="#FFFFFF" fillOpacity="0.8" />
+      <rect x="142" y="36" width="8" height="8" rx="1.5" fill="#FFFFFF" fillOpacity="0.8" />
+      <rect x="126" y="54" width="8" height="8" rx="1.5" fill="#FFFFFF" fillOpacity="0.8" />
+      <rect x="142" y="54" width="8" height="8" rx="1.5" fill="#FFFFFF" fillOpacity="0.8" />
+      <rect x="238" y="52" width="7" height="7" rx="1.5" fill="#FFFFFF" fillOpacity="0.8" />
+      <rect x="250" y="52" width="7" height="7" rx="1.5" fill="#FFFFFF" fillOpacity="0.8" />
+      <path d="M12 102H308" stroke="#CBB4F0" strokeWidth="2" strokeLinecap="round" />
     </svg>
   )
 }
@@ -89,8 +89,9 @@ export function CitizenCasesView({
   navigate: (to: string, replace?: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
-  const { accessToken, clearAuth } = useAuth()
+  const { accessToken, profileDetails, clearAuth } = useAuth()
   const locationSearch = useLocationSearch()
+  const firstName = extractFirstName(profileDetails)
   const [cases, setCases] = useState<Grievance[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -254,7 +255,7 @@ export function CitizenCasesView({
         if (aAction !== bAction) return bAction - aAction
         return Date.parse(b.submittedAt) - Date.parse(a.submittedAt)
       })
-      .slice(0, 5)
+      .slice(0, 3)
   }, [cases])
 
   const sortedListCases = useMemo(() => {
@@ -280,8 +281,9 @@ export function CitizenCasesView({
       <div className="citizen-view">
         <section className="cz-welcome-banner" aria-labelledby="citizen-welcome-title">
           <div className="cz-welcome-copy">
-            <span className="cz-welcome-eyebrow">{t('citizenWelcomeEyebrow')}</span>
-            <h1 id="citizen-welcome-title">{t('citizenWelcomeTitle')}</h1>
+            <h1 id="citizen-welcome-title">
+              {firstName ? t('citizenWelcomeNamed', { name: firstName }) : t('citizenWelcomeTitle')}
+            </h1>
             <p>{t('citizenWelcomeSubtitle')}</p>
             <div className="cz-welcome-actions">
               <AppLink to="/citizen/new" navigate={navigate} className="cz-btn-primary">
@@ -435,25 +437,23 @@ export function CitizenCasesView({
           </div>
 
           <aside className="cz-home-col">
-            <section className="cz-card" aria-labelledby="continue-draft-heading">
-              <div className="cz-card-head">
-                <h2 id="continue-draft-heading">{t('continueDraftTitle')}</h2>
-                {meaningfulDrafts.length > 3 && (
-                  <button
-                    type="button"
-                    className="cz-link-inline"
-                    onClick={() => setShowAllDrafts(prev => !prev)}
-                  >
-                    {showAllDrafts
-                      ? t('showFewerDrafts')
-                      : t('viewAllDrafts', { count: meaningfulDrafts.length })}
-                  </button>
-                )}
-              </div>
+            {meaningfulDrafts.length > 0 && (
+              <section className="cz-card" aria-labelledby="continue-draft-heading">
+                <div className="cz-card-head">
+                  <h2 id="continue-draft-heading">{t('continueDraftTitle')}</h2>
+                  {meaningfulDrafts.length > 3 && (
+                    <button
+                      type="button"
+                      className="cz-link-inline"
+                      onClick={() => setShowAllDrafts(prev => !prev)}
+                    >
+                      {showAllDrafts
+                        ? t('showFewerDrafts')
+                        : t('viewAllDrafts', { count: meaningfulDrafts.length })}
+                    </button>
+                  )}
+                </div>
 
-              {meaningfulDrafts.length === 0 ? (
-                <p className="detail-empty-timeline">{t('savedDraftsEmpty')}</p>
-              ) : (
                 <ul className="cz-draft-list">
                   {visibleDrafts.map(d => (
                     <li key={d.conversationId}>
@@ -473,14 +473,14 @@ export function CitizenCasesView({
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
+              </section>
+            )}
 
             <section className="cz-card" aria-labelledby="recent-updates-heading">
               <div className="cz-card-head">
                 <h2 id="recent-updates-heading">{t('recentUpdatesTitle')}</h2>
                 <AppLink to="/citizen/notifications" navigate={navigate} className="cz-link-inline">
-                  <span>{t('viewAllCases')}</span>
+                  <span>{t('viewInboxCta')}</span>
                   <ArrowRight size={14} aria-hidden />
                 </AppLink>
               </div>
@@ -522,10 +522,6 @@ export function CitizenCasesView({
           <h1>{t('trackTitle')}</h1>
           {!loading && <span className="cz-count-pill">{cases.length}</span>}
         </div>
-        <AppLink to="/citizen/new" navigate={navigate} className="cz-btn-primary">
-          <Plus size={16} aria-hidden />
-          <span>{t('newGrievanceCta')}</span>
-        </AppLink>
       </div>
 
       <div className="cz-filter-bar">

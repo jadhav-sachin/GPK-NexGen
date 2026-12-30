@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Authenticator, Language, Session } from '@nivaran/contracts'
+import type { Authenticator, CitizenProfileDetails, Language, Session, UpdateProfileBody } from '@nivaran/contracts'
 import { isApprovedRecoveryEmail, sanitizeRedirectUrl } from './authorization.js'
 import { toSession, type TrustedPrincipal } from './identity.js'
 import { createJwtVerifier, type JwtVerifier } from './jwt.js'
@@ -35,6 +35,8 @@ export type SupabaseAuthGateway = {
   completeRecovery(email: string, tokenHash: string, password: string): Promise<void>
   resetPasswordForEmail(email: string, redirectTo: string): Promise<void>
   hasVerifiedMfaFactor?(accessToken: string): Promise<boolean>
+  getUser?(accessToken: string): Promise<{ email: string | null; emailVerified: boolean; createdAt: string | null }>
+  changePassword?(input: { email: string; currentPassword: string; newPassword: string }): Promise<void>
 }
 
 export function createSupabaseAuthGateway(
@@ -151,6 +153,52 @@ export function createSupabaseAuthGateway(
       }
       return Array.isArray(user.factors) && user.factors.some(f => f?.status === 'verified')
     },
+    async getUser(accessToken: string) {
+      const response = await fetch(`${baseUrl}/auth/v1/user`, {
+        method: 'GET',
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!response.ok) {
+        return { email: null, emailVerified: false, createdAt: null }
+      }
+      const user = (await response.json()) as {
+        email?: string | null
+        email_confirmed_at?: string | null
+        created_at?: string | null
+      }
+      return {
+        email: typeof user.email === 'string' ? user.email : null,
+        emailVerified: Boolean(user.email_confirmed_at),
+        createdAt: typeof user.created_at === 'string' ? user.created_at : null,
+      }
+    },
+    async changePassword({ email, currentPassword, newPassword }) {
+      const { data, error } = await client().auth.signInWithPassword({ email, password: currentPassword })
+      if (error || !data.session) {
+        throw new AuthServiceError('UNAUTHENTICATED', 'Current password is incorrect')
+      }
+      try {
+        const res = await fetch(`${baseUrl}/auth/v1/user`, {
+          method: 'PUT',
+          headers: {
+            apikey: supabaseAnonKey,
+            Authorization: `Bearer ${data.session.access_token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ password: newPassword }),
+          signal: AbortSignal.timeout(5000),
+        })
+        if (!res.ok) {
+          throw new AuthServiceError('VALIDATION', 'Unable to update password')
+        }
+      } finally {
+        await this.signOutLocal(data.session.access_token).catch(() => {})
+      }
+    },
   }
 }
 
@@ -184,6 +232,9 @@ export type AuthService = Authenticator & {
   signOut(accessToken: string): Promise<void>
   completeRecovery(input: { email: string; tokenHash: string; password: string }): Promise<void>
   requestPasswordRecovery(input: { email: string; redirectTo?: string }): Promise<{ accepted: true }>
+  getProfileDetails?(principal: TrustedPrincipal, accessToken: string): Promise<CitizenProfileDetails>
+  updateOwnProfile?(principal: TrustedPrincipal, accessToken: string, patch: UpdateProfileBody): Promise<CitizenProfileDetails>
+  changePassword?(principal: TrustedPrincipal, accessToken: string, input: { currentPassword: string; newPassword: string }): Promise<void>
 }
 
 export function createAuthService(options: SupabaseAuthServiceOptions): AuthService {
@@ -334,6 +385,72 @@ export function createAuthService(options: SupabaseAuthServiceOptions): AuthServ
       }
       await requireGateway().resetPasswordForEmail(normalizedEmail, safeRedirect)
       return { accepted: true }
+    },
+    async getProfileDetails(principal, accessToken) {
+      const base = options.profiles.getOwnProfileDetails
+        ? await options.profiles.getOwnProfileDetails(principal.profile.userId)
+        : null
+      let authMeta: { email: string | null; emailVerified: boolean; createdAt: string | null } = {
+        email: null,
+        emailVerified: false,
+        createdAt: null,
+      }
+      if (options.gateway?.getUser && accessToken) {
+        authMeta = await options.gateway.getUser(accessToken).catch(() => authMeta)
+      }
+      return {
+        userId: principal.profile.userId,
+        role: principal.profile.role,
+        displayName: base?.displayName ?? principal.profile.displayName ?? null,
+        email: authMeta.email,
+        emailVerified: authMeta.emailVerified,
+        phone: base?.phone ?? null,
+        locality: base?.locality ?? null,
+        city: base?.city ?? null,
+        preferredLanguage: base?.preferredLanguage ?? principal.profile.preferredLanguage,
+        createdAt: base?.createdAt ?? authMeta.createdAt,
+      }
+    },
+    async updateOwnProfile(principal, accessToken, patch) {
+      if (!options.profiles.updateOwnProfile) {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Profile updates are not supported')
+      }
+      const updated = await options.profiles.updateOwnProfile(principal.profile.userId, patch)
+      let authMeta: { email: string | null; emailVerified: boolean; createdAt: string | null } = {
+        email: null,
+        emailVerified: false,
+        createdAt: null,
+      }
+      if (options.gateway?.getUser && accessToken) {
+        authMeta = await options.gateway.getUser(accessToken).catch(() => authMeta)
+      }
+      return {
+        userId: updated.userId,
+        role: updated.role,
+        displayName: updated.displayName,
+        email: authMeta.email,
+        emailVerified: authMeta.emailVerified,
+        phone: updated.phone,
+        locality: updated.locality,
+        city: updated.city,
+        preferredLanguage: updated.preferredLanguage,
+        createdAt: updated.createdAt ?? authMeta.createdAt,
+      }
+    },
+    async changePassword(_principal, accessToken, input) {
+      const gateway = requireGateway()
+      if (!gateway.getUser || !gateway.changePassword) {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Password change is not supported')
+      }
+      const user = await gateway.getUser(accessToken)
+      if (!user.email) {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Unable to verify account email for password change')
+      }
+      await gateway.changePassword({
+        email: user.email,
+        currentPassword: input.currentPassword,
+        newPassword: input.newPassword,
+      })
     },
   }
 }

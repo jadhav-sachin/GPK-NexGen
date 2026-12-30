@@ -263,6 +263,9 @@ function start() {
       return
     }
     console.info('API listening on port', settings.PORT)
+    if (!auth) {
+      console.warn('Authentication routes disabled: set DATABASE_URL, SUPABASE_URL, and SUPABASE_ANON_KEY in root .env.')
+    }
     domain?.startDrain()
   })
   function shutdown() {
