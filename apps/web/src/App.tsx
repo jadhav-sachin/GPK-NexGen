@@ -19,6 +19,9 @@ import './features/citizen-theme.css'
 const CitizenProfileView = lazy(() =>
   import('./features/CitizenProfile').then(m => ({ default: m.CitizenProfileView })),
 )
+const CitizenCompleteProfileView = lazy(() =>
+  import('./features/CitizenCompleteProfile').then(m => ({ default: m.CitizenCompleteProfileView })),
+)
 const AccountPreferencesView = lazy(() =>
   import('./features/AccountPreferences').then(m => ({ default: m.AccountPreferencesView })),
 )
@@ -133,6 +136,7 @@ function Shell() {
     path === '/citizen/grievances' ||
     path === '/citizen/notifications' ||
     path === '/citizen/profile' ||
+    path === '/citizen/complete-profile' ||
     path === '/citizen/account' ||
     Boolean(citizenDetailId)
   const isOfficerRoute = path === '/officer' || path.startsWith('/officer/')
@@ -178,8 +182,16 @@ function Shell() {
     if (isProtected && !session) {
       const returnTo = encodeURIComponent(window.location.pathname + window.location.search)
       navigate(`/sign-in?returnTo=${returnTo}`, true)
+      return
     }
-  }, [ready, isProtected, session, navigate])
+    if (
+      session?.profile.role === 'citizen' &&
+      session.profile.profileComplete === false &&
+      (path === '/citizen/new' || path === '/citizen/profile' || path === '/citizen/account')
+    ) {
+      navigate('/citizen/complete-profile', true)
+    }
+  }, [ready, isProtected, session, path, navigate])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -247,6 +259,9 @@ function Shell() {
         if (path === '/citizen') return <CitizenCasesView mode="home" navigate={navigate} />
         if (path === '/citizen/grievances') return <CitizenCasesView mode="list" navigate={navigate} />
         if (path === '/citizen/notifications') return <CitizenNotificationsView navigate={navigate} />
+        if (path === '/citizen/complete-profile') {
+          return <CitizenCompleteProfileView navigate={navigate} onSignOut={handleSignOut} />
+        }
         if (path === '/citizen/profile' || path === '/citizen/account') {
           return <CitizenProfileView navigate={navigate} onSignOut={handleSignOut} />
         }

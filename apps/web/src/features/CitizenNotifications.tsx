@@ -201,14 +201,7 @@ export function CitizenNotificationsView({
 
   return (
     <div className="citizen-view">
-      <div className="view-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <h1>{t('navNotifications')}</h1>
-          {unreadCount > 0 && (
-            <span className="cz-count-pill tabular">{t('inboxUnreadCount', { count: unreadCount })}</span>
-          )}
-        </div>
-      </div>
+      <h1 className="sr-only">{t('navNotifications')}</h1>
 
       {!loading && items.length > 0 && (
         <div className="cz-inbox-toolbar">

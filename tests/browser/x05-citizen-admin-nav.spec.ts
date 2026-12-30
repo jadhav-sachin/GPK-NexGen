@@ -162,12 +162,12 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
     await page.goto('/citizen')
 
     await expect(page.getByRole('link', { name: 'My Grievances' }).first()).toBeVisible()
-    await expect(page.getByText('Unread updates')).toBeVisible()
-    await expect(page.getByText('Continue a draft')).toBeVisible()
-    await expect(page.getByText('Silence never counts as agreement or closure.')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your Voice. Your District. Real Progress.')
 
-    // Resume unfinished draft
-    await page.getByRole('link', { name: /Broken streetlight near Station Road/ }).click()
+    // Go to Report an issue and resume unfinished draft via compact Resume draft control
+    await page.goto('/citizen/new')
+    await page.getByRole('button', { name: /Resume draft/ }).click()
+    await page.getByRole('menuitem', { name: /Broken streetlight near Station Road/ }).click()
     await expect(page.getByText('Draft saved')).toBeVisible()
 
     // Confirm -> connection drops -> Pending (offline) -> Retry reconciles existing submission

@@ -5,7 +5,12 @@ export const role = z.enum(['citizen', 'officer', 'admin'])
 export const operationalLevel = z.enum(['DUTY_OFFICER', 'SUPERVISOR', 'SENIOR_OFFICER'])
 export type OperationalLevel = z.infer<typeof operationalLevel>
 export const profile = z.discriminatedUnion('role', [
-  z.strictObject({ userId: id, role: z.literal('citizen'), departmentId: z.null() }),
+  z.strictObject({
+    userId: id,
+    role: z.literal('citizen'),
+    departmentId: z.null(),
+    profileComplete: z.boolean().optional(),
+  }),
   z.strictObject({
     userId: id,
     role: z.literal('officer'),
@@ -55,7 +60,12 @@ export const citizenProfileDetails = z.strictObject({
   emailVerified: z.boolean(),
   phone: z.string().trim().max(32).nullable(),
   locality: z.string().trim().max(200).nullable(),
+  address: z.string().trim().max(300).nullable().optional(),
   city: z.string().trim().max(120).nullable(),
+  district: z.string().trim().max(120).nullable().optional(),
+  state: z.string().trim().max(120).nullable().optional(),
+  pinCode: z.string().trim().max(12).nullable().optional(),
+  profileComplete: z.boolean().optional(),
   preferredLanguage: language,
   createdAt: timestamp.nullable(),
 })
@@ -64,7 +74,11 @@ export const updateProfileBody = z.strictObject({
   displayName: z.string().trim().min(1).max(120).nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   locality: z.string().trim().max(200).nullable().optional(),
+  address: z.string().trim().max(300).nullable().optional(),
   city: z.string().trim().max(120).nullable().optional(),
+  district: z.string().trim().max(120).nullable().optional(),
+  state: z.string().trim().max(120).nullable().optional(),
+  pinCode: z.string().trim().max(12).nullable().optional(),
   preferredLanguage: language.optional(),
 })
 

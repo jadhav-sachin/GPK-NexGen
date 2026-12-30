@@ -1970,3 +1970,475 @@
     max-height: 360px;
   }
 }
+
+/* ============================================================================
+   Citizen Portal Refinement: Landing Home, Complete Profile, Compact Toolbar
+   ============================================================================ */
+
+.cz-landing {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.cz-landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.9fr);
+  align-items: center;
+  gap: 28px;
+  padding: 36px 40px;
+  background: linear-gradient(135deg, #fbf9ff 0%, #f2eafe 100%);
+  border: 1px solid #e6d8fb;
+  border-radius: 18px;
+}
+
+.cz-landing-hero-copy h1 {
+  margin: 0 0 12px;
+  font-size: clamp(1.75rem, 3vw, 2.35rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #1e1330;
+}
+
+.cz-landing-lead {
+  margin: 0 0 22px;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  color: #54466b;
+  max-width: 52ch;
+}
+
+.cz-landing-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cz-landing-art {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  justify-self: end;
+}
+
+.cz-landing-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cz-landing-section-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #1e1330;
+  letter-spacing: -0.01em;
+}
+
+.cz-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cz-step-card {
+  background: #ffffff;
+  border: 1px solid #e8e1f2;
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cz-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #f0e6ff;
+  color: #681db5;
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+.cz-step-card h3 {
+  margin: 2px 0 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: #1e1330;
+}
+
+.cz-step-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.48;
+  color: #5b506e;
+}
+
+.cz-caps-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cz-cap-card {
+  background: #ffffff;
+  border: 1px solid #e8e1f2;
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cz-cap-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #f3ecff;
+  color: #681db5;
+}
+
+.cz-cap-card h3 {
+  margin: 2px 0 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: #1e1330;
+}
+
+.cz-cap-card p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #5b506e;
+}
+
+.cz-landing-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.8rem;
+  color: #6f6582;
+}
+
+/* Complete Profile */
+.cp-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.cp-card {
+  padding: 28px 32px;
+}
+
+.cp-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.cp-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #f0e6ff;
+  color: #681db5;
+  flex-shrink: 0;
+}
+
+.cp-header h1 {
+  margin: 0 0 4px;
+  font-size: 1.45rem;
+  color: #1e1330;
+}
+
+.cp-subtitle {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #5b506e;
+  line-height: 1.45;
+}
+
+.cp-email-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: #f8f5fd;
+  border: 1px solid #e6d8fb;
+  border-radius: 10px;
+  margin-bottom: 18px;
+  font-size: 0.9rem;
+  color: #3a2e52;
+}
+
+.cp-email-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+
+.cp-span-2 {
+  grid-column: 1 / -1;
+}
+
+.cp-actions {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cz-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #dfd6ec;
+  background: #ffffff;
+  color: #4d4160;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cz-btn-ghost:hover {
+  background: #f7f3fc;
+}
+
+.field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: #b42318;
+  font-weight: 500;
+}
+
+/* My Grievances Overview Cards & Compact Toolbar */
+.cz-stat-card.is-selected {
+  border-color: #681db5;
+  box-shadow: 0 0 0 2px rgba(104, 29, 181, 0.14);
+  background: #fbf8ff;
+}
+
+button.cz-stat-card {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.cz-toolbar-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+}
+
+.cz-toolbar-search {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 180px;
+}
+
+.cz-toolbar-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #7b6f8f;
+  pointer-events: none;
+}
+
+.cz-toolbar-search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 36px;
+  border: 1px solid #dcd3ea;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 0.9rem;
+  color: #1e1330;
+}
+
+.cz-toolbar-select-wrap select {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dcd3ea;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 0.88rem;
+  color: #1e1330;
+  min-width: 148px;
+}
+
+.cz-toolbar-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dfd6ec;
+  border-radius: 10px;
+  background: #f8f5fd;
+  color: #553c7c;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cz-toolbar-clear:hover {
+  background: #efe6fd;
+}
+
+/* Intake Resume Draft */
+.cz-intake-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cz-intake-top-row .cz-stepper {
+  flex: 1 1 320px;
+  margin-bottom: 0;
+}
+
+.cz-resume-draft-wrap {
+  position: relative;
+}
+
+.cz-resume-draft-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #d9c6f8;
+  background: #f6f0ff;
+  color: #5b1ea6;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cz-resume-draft-btn:hover {
+  background: #ece0ff;
+}
+
+.cz-resume-draft-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  min-width: 240px;
+  max-width: 320px;
+  background: #ffffff;
+  border: 1px solid #dfd4ef;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(30, 19, 48, 0.12);
+}
+
+.cz-resume-draft-option {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cz-resume-draft-option:hover {
+  background: #f5effe;
+}
+
+.cz-resume-draft-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #1e1330;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-resume-draft-sub {
+  font-size: 0.75rem;
+  color: #6e6282;
+}
+
+/* Responsive */
+@media (max-width: 960px) {
+  .cz-landing-hero {
+    grid-template-columns: 1fr;
+    padding: 26px 24px;
+  }
+  .cz-landing-art {
+    justify-self: center;
+    max-width: 300px;
+  }
+  .cz-steps-grid {
+    grid-template-columns: 1fr;
+  }
+  .cz-caps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .cp-card {
+    padding: 20px 18px;
+  }
+  .cp-grid {
+    grid-template-columns: 1fr;
+  }
+  .cz-caps-grid {
+    grid-template-columns: 1fr;
+  }
+  .cz-toolbar-select-wrap {
+    flex: 1 1 calc(50% - 5px);
+  }
+  .cz-toolbar-select-wrap select {
+    width: 100%;
+    min-width: 0;
+  }
+  .cz-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

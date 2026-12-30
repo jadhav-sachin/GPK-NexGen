@@ -17,6 +17,7 @@ export type TrustedProfile = Session['profile'] & {
   readonly preferredLanguage: Language
   readonly operationalLevel?: OperationalLevel
   readonly displayName?: string | null
+  readonly profileComplete?: boolean
 }
 
 export type TrustedPrincipal = {
@@ -34,9 +35,17 @@ export type AuditActor =
     }
 
 export function toSession(principal: TrustedPrincipal): Session {
-  const { userId, role, departmentId, operationalLevel, displayName } = principal.profile
+  const { userId, role, departmentId, operationalLevel, displayName, profileComplete } = principal.profile
   if (role === 'citizen') {
-    return { profile: { userId, role: 'citizen', departmentId: null }, expiresAt: principal.expiresAt }
+    return {
+      profile: {
+        userId,
+        role: 'citizen',
+        departmentId: null,
+        ...(profileComplete !== undefined ? { profileComplete } : {}),
+      },
+      expiresAt: principal.expiresAt,
+    }
   }
   return {
     profile: {

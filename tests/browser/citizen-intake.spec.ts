@@ -209,23 +209,16 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await page.locator('#signup-password').fill('SafePassword123!')
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenWelcomeTitle)
+  await expect(page).toHaveURL(/\/citizen\/complete-profile$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.cpTitle)
 
-  // Sign out via dedicated My Profile page and sign in via unified mode switcher
-  await page.getByRole('link', { name: dictionaries.en.navProfile }).click()
-  await expect(page).toHaveURL(/\/citizen\/profile$/)
+  // Sign out from Complete Profile and sign in via unified mode switcher
   await page.getByRole('button', { name: dictionaries.en.signOut }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
   await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenWelcomeTitle)
-
-  // Navigate to new grievance intake (auto-starts conversation)
-  await page.getByRole('link', { name: dictionaries.en.newGrievanceCta }).first().click()
-  await expect(page).toHaveURL(/\/citizen\/new/)
+  await expect(page).toHaveURL(/\/citizen\/new$/)
 
   // Send text message -> missing details highlighted
   await page.getByLabel(dictionaries.en.messageLabel).fill('Water pipe leaking near the park')
@@ -414,7 +407,7 @@ test('D2: returnTo normalizes paths, blocks traversal/cross-origin/wrong-role ta
     await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
     await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
     await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-    await expect(page).toHaveURL(/\/citizen$/)
+    await expect(page).toHaveURL(/\/citizen\/new$/)
     await page.evaluate(() => sessionStorage.clear())
   }
 
@@ -661,22 +654,24 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
     })
   })
 
-  // S03 empty state (no fake totals; T09c Inbox link now wired to real /citizen/notifications)
+  // S03 landing Home & My Grievances empty state
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/citizen')
-  await expect(page.getByRole('heading', { name: dictionaries.en.emptyCasesTitle })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.czLandingHeadline)
   await expect(page.getByRole('link', { name: dictionaries.en.navNotifications, exact: true })).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('citizen-s03-empty-1440.png'), fullPage: true })
 
-  // S03 populated across locales and viewports
+  await page.goto('/citizen/grievances')
+  await expect(page.getByRole('heading', { name: dictionaries.en.emptyCasesTitle })).toBeVisible()
+
+  // S03 populated across locales and viewports on /citizen/grievances
   returnEmpty = false
   for (const [width, locale] of [[1440, 'en'], [360, 'en'], [1440, 'hi'], [360, 'mr'], [320, 'mr']] as const) {
     await page.setViewportSize({ width, height: 900 })
-    await page.goto('/citizen')
+    await page.goto('/citizen/grievances')
     await page.getByRole('combobox').selectOption(locale)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries[locale].citizenWelcomeTitle)
-    await expect(page.getByRole('heading', { name: dictionaries[locale].pendingActionHeading })).toBeVisible()
+    await expect(page.getByText(dictionaries[locale].statTotalGrievances)).toBeVisible()
     await expect(page.getByText('GRV-EXAMPLE-1')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
@@ -686,7 +681,7 @@ test('S03–S05: citizen dashboard, empty state, pagination, department labels, 
   // S03 Hindi 200% zoom reflow
   await page.setViewportSize({ width: 720, height: 600 })
   await page.addStyleTag({ content: 'html { font-size: 200% }' })
-  await page.getByRole('combobox').selectOption('hi')
+  await page.locator('header select').selectOption('hi')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('citizen-s03-hi-200pct.png'), fullPage: true })
 
@@ -1068,7 +1063,7 @@ test('Auth upgrade: direct signup confirm-password mismatch, staff login-only po
   await expect(page.getByRole('alert')).toHaveText(dictionaries.en.passwordMismatch)
   await page.locator('#signup-confirm-password').fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.createAccountSubmit }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
+  await expect(page).toHaveURL(/\/citizen\/complete-profile$/)
 
   // 2) Staff & Administrator login-only screen (no registration option, citizen denied, officer succeeds)
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })

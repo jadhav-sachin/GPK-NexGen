@@ -312,9 +312,10 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
   await page.getByLabel(dictionaries.en.passwordLabel, { exact: true }).fill('SafePassword123!')
   await page.getByRole('button', { name: dictionaries.en.signIn }).click()
-  await expect(page).toHaveURL(/\/citizen$/)
+  await expect(page).toHaveURL(/\/citizen\/new$/)
 
-  // Open detail from /citizen CaseRow link -> detail 503 retry succeeds -> timeline 503 retry succeeds
+  // Open detail from /citizen/grievances CaseRow link -> detail 503 retry succeeds -> timeline 503 retry succeeds
+  await page.goto('/citizen/grievances')
   await page.getByRole('link', { name: dictionaries.en.citizenTrackAction }).first().click()
   await expect(page).toHaveURL(new RegExp(`/citizen/grievances/${GRIEVANCE_ID}$`))
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)

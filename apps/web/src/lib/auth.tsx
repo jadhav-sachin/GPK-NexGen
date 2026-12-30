@@ -21,7 +21,14 @@ const AuthContext = createContext<AuthState | null>(null)
 export function defaultRouteForRole(role: Role): string {
   if (role === 'officer') return '/officer'
   if (role === 'admin') return '/admin'
-  return '/citizen'
+  return '/citizen/new'
+}
+
+export function defaultRouteForSession(session: Session): string {
+  if (session.profile.role === 'officer') return '/officer'
+  if (session.profile.role === 'admin') return '/admin'
+  if (session.profile.profileComplete === false) return '/citizen/complete-profile'
+  return '/citizen/new'
 }
 
 export function sanitizeReturnTo(

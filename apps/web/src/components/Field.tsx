@@ -6,6 +6,7 @@ export function Field({
   labelAction,
   hint,
   hintId,
+  error,
   className,
   children,
 }: {
@@ -14,6 +15,7 @@ export function Field({
   labelAction?: ReactNode
   hint?: string
   hintId?: string
+  error?: string | undefined
   className?: string
   children: ReactNode
 }) {
@@ -29,6 +31,7 @@ export function Field({
       )}
       {children}
       {hint && <span id={hintId} className="field-hint">{hint}</span>}
+      {error && <span role="alert" className="field-error">{error}</span>}
     </div>
   )
 }

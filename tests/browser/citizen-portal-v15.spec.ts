@@ -224,13 +224,13 @@ test.describe('Citizen Portal v1.5 UI/UX Refinements & Profile', () => {
       return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Not mocked' } } })
     })
 
-    // 1. Personalized Home Dashboard (1440x900)
+    // 1. Informational Home Landing Page (1440x900)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/citizen')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back, Asha')
-    await expect(page.getByText(dictionaries.en.citizenWelcomeEyebrow)).toHaveCount(0)
-    await expect(page.getByText('Main water pipe leak near Gandhi Chowk')).toBeVisible()
-    await expect(page.getByText('Water Supply')).toHaveCount(0) // No department name on list card
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.czLandingHeadline)
+    await expect(page.getByText(dictionaries.en.czHowItWorksTitle)).toBeVisible()
+    await expect(page.getByText(dictionaries.en.czCapsTitle)).toBeVisible()
+    await expect(page.getByRole('link', { name: dictionaries.en.signIn })).toHaveCount(0)
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     await page.screenshot({ path: info.outputPath('v15-home-1440.png'), fullPage: true })
 
@@ -249,9 +249,15 @@ test.describe('Citizen Portal v1.5 UI/UX Refinements & Profile', () => {
     await expect(step2).not.toHaveAttribute('aria-current', 'step')
     await page.screenshot({ path: info.outputPath('v15-intake-1440.png'), fullPage: true })
 
-    // 3. My Grievances & Dedicated Tracking Page
+    // 3. My Grievances & Dedicated Tracking Page (overview cards + compact toolbar)
     await page.goto('/citizen/grievances')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.trackTitle)
+    await expect(page.getByRole('button', { name: dictionaries.en.statTotalGrievances })).toBeVisible()
+    await expect(page.getByRole('button', { name: dictionaries.en.statActiveShort })).toBeVisible()
+    await expect(page.getByRole('button', { name: dictionaries.en.citizenSummaryAwaiting })).toBeVisible()
+    await expect(page.getByRole('button', { name: dictionaries.en.statResolvedShort })).toBeVisible()
+    await expect(page.getByText('Main water pipe leak near Gandhi Chowk')).toBeVisible()
+    await expect(page.getByText('Water Supply')).toHaveCount(0) // No department name on list card
+    await page.screenshot({ path: info.outputPath('v15-grievances-1440.png'), fullPage: true })
     await page.getByRole('link', { name: dictionaries.en.citizenTrackAction }).first().click()
     await expect(page).toHaveURL(new RegExp(`/citizen/grievances/${GRIEVANCE_ID}$`))
     await expect(page.getByText('Water Supply', { exact: true })).toBeVisible()

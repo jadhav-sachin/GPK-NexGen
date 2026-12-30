@@ -456,11 +456,21 @@ export function createGrievanceService(deps: {
               : null
         const dueAt = existing.dueAt ?? (policy ? computeDueAt(existing.submittedAt, policy.slaDays) : null)
 
+        const isInternalSummary = (value: string | null | undefined) =>
+          !value?.trim() ||
+          /^policy requires human review\b|unknown_jurisdiction|unknown_policy|failed_action/i.test(value.trim())
+        const nextSummary =
+          !isInternalSummary(existing.summary)
+            ? existing.summary!
+            : !isInternalSummary(input.summary)
+              ? input.summary
+              : existing.description.trim().slice(0, 140) || existing.summary
+
         const updated = await tx.updateGrievanceVersioned(existing.grievanceId, existing.version, {
           categoryId: policy ? policy.categoryId : null,
           departmentId: nextDeptId,
           assignee: policy ? policy.defaultAssignee : null,
-          summary: input.summary,
+          summary: nextSummary,
           sentiment: input.sentiment ?? null,
           confidence: input.confidence,
           priority: input.priority ?? policy?.defaultPriority ?? existing.priority,

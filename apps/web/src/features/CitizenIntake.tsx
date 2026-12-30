@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FileEdit,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -235,8 +236,28 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const [copiedReceiptRef, setCopiedReceiptRef] = useState(false)
   const [sentAttachmentUrls, setSentAttachmentUrls] = useState<string[]>([])
   const [hasSavedDraftOnce, setHasSavedDraftOnce] = useState(false)
+  const [openDrafts, setOpenDrafts] = useState<RouteResponse<'listConversations'>['data']>([])
+  const [draftMenuOpen, setDraftMenuOpen] = useState(false)
   const reloadAbortRef = useRef<AbortController | null>(null)
   const autoStartAttemptedRef = useRef(false)
+
+  useEffect(() => {
+    if (!accessToken || submission) return
+    const controller = new AbortController()
+    void callApi({
+      route: 'listConversations',
+      token: accessToken,
+      input: { limit: 10 },
+      signal: controller.signal,
+    }).then(res => {
+      if (controller.signal.aborted || !res.ok) return
+      const valid = res.data.data
+        .filter(d => Boolean(d.summaryPreview && d.summaryPreview.trim().length > 0 && !isGreetingOnly(d.summaryPreview)))
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      setOpenDrafts(valid)
+    })
+    return () => controller.abort()
+  }, [accessToken, submission])
 
   const isDraftDirty = !draftsEqual(draft, savedDraft)
   const hasValidIntakeDetails = Boolean(
@@ -863,9 +884,51 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     ? t('assistantGreetingNamed', { name: firstName })
     : t('assistantGreetingAnon')
 
+  const otherDrafts = openDrafts.filter(d => d.conversationId !== conversationId)
+
   return (
     <div className="intake-page">
-      <IntakeStepper step={currentStep} />
+      <div className="cz-intake-top-row">
+        <IntakeStepper step={currentStep} />
+        {otherDrafts.length > 0 && (
+          <div className="cz-resume-draft-wrap">
+            <button
+              type="button"
+              className="cz-resume-draft-btn"
+              aria-expanded={draftMenuOpen}
+              onClick={() => setDraftMenuOpen(prev => !prev)}
+            >
+              <FileEdit size={14} aria-hidden />
+              <span>{t('resumeDraftBtn', { count: otherDrafts.length })}</span>
+            </button>
+            {draftMenuOpen && (
+              <ul className="cz-resume-draft-menu" role="menu">
+                {otherDrafts.slice(0, 5).map(d => (
+                  <li key={d.conversationId} role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cz-resume-draft-option"
+                      onClick={() => {
+                        setDraftMenuOpen(false)
+                        setConversationId(d.conversationId)
+                        setSubmission(null)
+                        setPendingOffline(false)
+                        setError(null)
+                        navigate(`/citizen/new?conversation=${encodeURIComponent(d.conversationId)}`, true)
+                        void reloadConversation(d.conversationId, false)
+                      }}
+                    >
+                      <span className="cz-resume-draft-title">{d.summaryPreview}</span>
+                      <span className="cz-resume-draft-sub">{t('citizenDraftSavedLabel')}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
 
       {(pendingOffline || retryingOffline) && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Grievance } from '@nivaran/contracts'
 import { AppLink } from '../lib/router'
-import { formatIstDate } from '../features/citizen-format'
+import { formatCitizenTitle, formatIstDate } from '../features/citizen-format'
 import { StatusLabel, toneForGrievanceStatus } from './StatusLabel'
 
 function CategoryIcon({ categoryLabel }: { categoryLabel: string }) {
@@ -50,7 +50,11 @@ export function CitizenGrievanceCard({
   const [copied, setCopied] = useState(false)
   const Heading = headingLevel
 
-  const displayTitle = item.summary?.trim() || t('noSummaryYet')
+  const displayTitle = formatCitizenTitle(
+    item.summary,
+    t('noSummaryYet'),
+    t(`status_${item.status}`),
+  )
   const highlight = item.status === 'RESOLVED'
 
   async function handleCopy() {

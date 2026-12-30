@@ -1,9 +1,17 @@
-import { Router } from 'express'
+import { Router, type NextFunction, type Request, type Response } from 'express'
 import { pathParams, routes } from '@nivaran/contracts'
 import { getPrincipal, requireAuth, requireRole, type AuthService } from '../auth/index.js'
 import { makeHumanCaller } from '../grievances/index.js'
 import { handleDomainError, parseQueryObject, requestIdOf, sendDomainError } from '../policy/index.js'
 import type { IntakeService } from './service.js'
+
+function requireCompletedProfile(_req: Request, res: Response, next: NextFunction) {
+  const principal = getPrincipal(res)
+  if (principal?.profile.role === 'citizen' && principal.profile.profileComplete === false) {
+    return sendDomainError(res, 'FORBIDDEN', 'Complete your citizen profile before submitting a new grievance')
+  }
+  next()
+}
 
 export function createIntakeRouter(
   auth: Pick<AuthService, 'authenticatePrincipal'>,
@@ -11,6 +19,7 @@ export function createIntakeRouter(
 ) {
   const router = Router()
   const citizen = [requireAuth(auth), requireRole(['citizen'])] as const
+  const citizenCompleted = [requireAuth(auth), requireRole(['citizen']), requireCompletedProfile] as const
 
   router.get(routes.listConversations.path, ...citizen, async (req, res) => {
     const query = routes.listConversations.input.safeParse(parseQueryObject(req.query as Record<string, unknown>))
@@ -27,7 +36,7 @@ export function createIntakeRouter(
     }
   })
 
-  router.post(routes.conversations.path, ...citizen, async (req, res) => {
+  router.post(routes.conversations.path, ...citizenCompleted, async (req, res) => {
     const parsed = routes.conversations.input.safeParse(req.body)
     if (!parsed.success) return sendDomainError(res, 'VALIDATION', 'Invalid conversation request')
     try {
@@ -77,7 +86,7 @@ export function createIntakeRouter(
     }
   })
 
-  router.post(routes.confirm.path, ...citizen, async (req, res) => {
+  router.post(routes.confirm.path, ...citizenCompleted, async (req, res) => {
     const params = pathParams.safeParse(req.params)
     const body = routes.confirm.input.safeParse(req.body)
     if (!params.success || !body.success) return sendDomainError(res, 'VALIDATION', 'Invalid confirmation request')
