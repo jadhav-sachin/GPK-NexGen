@@ -17,7 +17,11 @@ function leaseExhaustedEventId(runId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variantNibble}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
-export function createInMemoryRunStore(): RunStore {
+export function createInMemoryRunStore(deps?: {
+  readonly getGrievanceScope?: (
+    grievanceId: string,
+  ) => { readonly departmentId: string | null; readonly identityHiding: boolean } | null
+}): RunStore {
   let runs = new Map<string, StoredAgentRun>()
   let events: StoredRunEvent[] = []
   let executions: StoredToolExecution[] = []
@@ -268,6 +272,37 @@ export function createInMemoryRunStore(): RunStore {
           : null,
       }
     },
+
+    ...(deps?.getGrievanceScope
+      ? {
+          async listRunsByDepartment({ departmentId, cursor, limit }) {
+            const getScope = deps.getGrievanceScope!
+            const sorted = [...runs.values()]
+              .filter(r => {
+                if (!r.grievanceId) return false
+                const scope = getScope(r.grievanceId)
+                return Boolean(scope && !scope.identityHiding && scope.departmentId === departmentId)
+              })
+              .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt) || b.runId.localeCompare(a.runId))
+            const filtered = cursor
+              ? sorted.filter(
+                  r =>
+                    r.startedAt < cursor.at ||
+                    (r.startedAt === cursor.at && r.runId < cursor.id),
+                )
+              : sorted
+            const hasMore = filtered.length > limit
+            const items = filtered.slice(0, limit).map(r => structuredClone(r))
+            const last = items[items.length - 1]
+            return {
+              items,
+              nextCursor: hasMore && last
+                ? Buffer.from(JSON.stringify({ at: last.startedAt, id: last.runId }), 'utf8').toString('base64url')
+                : null,
+            }
+          },
+        }
+      : {}),
 
     async listRunEvents(runId) {
       return structuredClone(

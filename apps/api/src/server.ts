@@ -2,14 +2,22 @@ import { createClient } from '@supabase/supabase-js'
 import { createFallbackIntakeExtractor, createGeminiIntakeExtractor } from './ai/intake/index.js'
 import { createClients } from './ai/providers/clients.js'
 import { createPgRunStore, createWorkflowOrchestrator } from './ai/workflow/index.js'
-import { createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
+import { AI_SYSTEM_ACTOR, createAuthService, createPgProfileRepository, createSupabaseAuthGateway } from './modules/auth/index.js'
 import { createSimulatedDispatchAdapter } from './modules/dispatch/index.js'
 import { createGrievanceService, createPgGrievanceStore } from './modules/grievances/index.js'
+import {
+  createFieldVerificationService,
+  createPgFieldVerificationStore,
+} from './modules/field-verification/index.js'
 import {
   createGeminiEmbeddingProvider,
   createHistoryService,
   createPgHistoryStore,
 } from './modules/history/index.js'
+import {
+  createHotspotService,
+  createPgHotspotStore,
+} from './modules/hotspots/index.js'
 import { createIncidentService, createPgIncidentStore } from './modules/incidents/index.js'
 import { createIntakeService, createPgConversationStore } from './modules/intake/index.js'
 import { createPgPolicyRepository } from './modules/policy/index.js'
@@ -86,6 +94,30 @@ function start() {
     const incidents = createIncidentService({
       store: createPgIncidentStore(database.pool),
       embedder,
+    })
+    const fieldVerification = createFieldVerificationService({
+      store: createPgFieldVerificationStore(database.pool),
+      grievances,
+      policyLive,
+      gemini: clients.gemini,
+      geminiModel: settings.GEMINI_MODEL,
+      onRouteToHumanReview: async ({ grievanceId, expectedVersion, verificationId, verdict, requestId, reason }) => {
+        await grievances.routeFailedActionToReview(
+          { kind: 'system', actor: AI_SYSTEM_ACTOR, requestId },
+          grievanceId,
+          {
+            expectedVersion,
+            idempotencyKey: `field-review:${verificationId}`,
+            summary: reason,
+            reason: verdict === 'DOUBTFUL' ? 'CONFLICTING_EVIDENCE' : 'UNCERTAIN',
+          },
+        )
+      },
+    })
+    const hotspots = createHotspotService({
+      store: createPgHotspotStore(database.pool),
+      gemini: clients.gemini,
+      geminiModel: settings.GEMINI_MODEL,
     })
     const sla = createSlaService({
       store: createPgSlaStore(database.pool),
@@ -185,6 +217,8 @@ function start() {
       intake,
       history,
       incidents,
+      hotspots,
+      fieldVerification,
       sla,
       runs,
       extensions: {

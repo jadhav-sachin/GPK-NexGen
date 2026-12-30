@@ -941,6 +941,40 @@ export function createPgGrievanceStore(pool: Pool): GrievanceStore {
       }))
     },
 
+    async getLatestReviewForGrievance(grievanceId) {
+      const res = await pool.query<{
+        review_id: string
+        grievance_id: string
+        reason: ReviewReason
+        status: StoredReview['status']
+        reviewer_id: string | null
+        decision_reason: string | null
+        version: number
+        created_at: Date | string
+        updated_at: Date | string
+      }>(
+        `SELECT review_id, grievance_id, reason, status, reviewer_id, decision_reason, version, created_at, updated_at
+         FROM public.human_reviews
+         WHERE grievance_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [grievanceId],
+      )
+      const row = res.rows[0]
+      if (!row) return null
+      return {
+        reviewId: row.review_id,
+        grievanceId: row.grievance_id,
+        reason: row.reason,
+        status: row.status,
+        reviewerId: row.reviewer_id,
+        decisionReason: row.decision_reason,
+        version: row.version,
+        createdAt: iso(row.created_at),
+        updatedAt: iso(row.updated_at),
+      }
+    },
+
     async listReviews(filters: ReviewListFilters) {
       const where: string[] = [`hr.status = 'OPEN'`]
       const params: unknown[] = []

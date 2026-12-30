@@ -4,7 +4,9 @@ import { apiPrefix, errorEnvelope, errorStatus, routes, type ErrorCode } from '@
 import type { TraceBoundary } from './ai/tracing/index.js'
 import { createAuthRouter, type AuthService } from './modules/auth/index.js'
 import { createGrievancesRouter, type GrievanceService } from './modules/grievances/index.js'
+import { createFieldVerificationRouter, type FieldVerificationService } from './modules/field-verification/index.js'
 import { createHistoryRouter, type HistoryService } from './modules/history/index.js'
+import { createHotspotsRouter, type HotspotService } from './modules/hotspots/index.js'
 import { createIncidentsRouter, type IncidentService } from './modules/incidents/index.js'
 import { createIntakeRouter, type IntakeService } from './modules/intake/index.js'
 import { createNotificationsRouter } from './modules/notifications/index.js'
@@ -38,6 +40,8 @@ type Options = {
     intake?: IntakeService | undefined
     history?: HistoryService | undefined
     incidents?: IncidentService | undefined
+    hotspots?: HotspotService | undefined
+    fieldVerification?: FieldVerificationService | undefined
     sla?: SlaService | undefined
     runs?: RunStore | undefined
     policyLive?: LivePolicyStore | undefined
@@ -108,6 +112,7 @@ export function createApp({ database, tracing, auth, domain, rateLimiters }: Opt
     app.use(createAuthRouter(auth))
     if (domain) {
       app.use(`${apiPrefix}/admin/policy-live`, express.json({ limit: '2mb' }))
+      app.use(`${apiPrefix}/grievances/:id/field-evidence`, express.json({ limit: '8mb' }))
       app.use(apiPrefix, express.json({ limit: '64kb' }))
       app.use(routes.history.path, limiters.history.middleware(onRateLimited('history_search_rate_limit')))
       app.use(`${apiPrefix}/conversations/:id/messages`, limiters.messages.middleware(onRateLimited('conversation_message_rate_limit')))
@@ -123,6 +128,12 @@ export function createApp({ database, tracing, auth, domain, rateLimiters }: Opt
       app.use(createNotificationsRouter(auth, domain.grievances))
       if (domain.history) {
         app.use(createHistoryRouter(auth, domain.history))
+      }
+      if (domain.fieldVerification) {
+        app.use(createFieldVerificationRouter(auth, domain.fieldVerification))
+      }
+      if (domain.hotspots) {
+        app.use(createHotspotsRouter(auth, domain.hotspots))
       }
       if (domain.incidents) {
         app.use(createIncidentsRouter(auth, domain.incidents))

@@ -11,10 +11,13 @@ import {
   Copy,
   Info,
 } from 'lucide-react'
-import { id as idSchema, priority as priorityEnum, status as statusEnum, type Grievance, type RouteResponse } from '@nivaran/contracts'
+import { id as idSchema, priority as priorityEnum, status as statusEnum, type FieldVerificationRecord, type Grievance, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { DepartmentTasksPanel } from '../components/DepartmentTasksPanel'
 import { Field } from '../components/Field'
+import { FieldEvidenceComparisonPanel } from '../components/FieldEvidenceComparisonPanel'
+import { FieldEvidenceSubmissionPanel } from '../components/FieldEvidenceSubmissionPanel'
+import { HistoricalPrecedentsPanel } from '../components/HistoricalPrecedentsPanel'
 import { LoadingState } from '../components/LoadingState'
 import { PriorityEscalationPanel } from '../components/PriorityEscalationPanel'
 import { SimulatedClockControl } from '../components/SimulatedClockControl'
@@ -133,6 +136,7 @@ export function GrievanceDetailView({
   const [closeReason, setCloseReason] = useState('')
   const [staffBusy, setStaffBusy] = useState<string | null>(null)
   const [staffNotice, setStaffNotice] = useState<{ tone: 'info' | 'error'; key: LocaleKey; suffix?: string | undefined; requestId?: string | undefined } | null>(null)
+  const [fieldVerifications, setFieldVerifications] = useState<FieldVerificationRecord[]>([])
 
   const retryKeysRef = useRef<Map<string, string>>(new Map())
   const detailAbort = useRef<AbortController | null>(null)
@@ -176,6 +180,24 @@ export function GrievanceDetailView({
     })
     return () => controller.abort()
   }, [accessToken])
+
+  useEffect(() => {
+    if (!isStaff || !accessToken || !validId) {
+      setFieldVerifications([])
+      return
+    }
+    const controller = new AbortController()
+    void callApi({
+      route: 'fieldEvidenceList',
+      params: { id: grievanceId },
+      token: accessToken,
+      signal: controller.signal,
+    }).then(res => {
+      if (controller.signal.aborted || !res.ok) return
+      setFieldVerifications(res.data.data)
+    })
+    return () => controller.abort()
+  }, [isStaff, accessToken, validId, grievanceId])
 
   const loadTimeline = useCallback(async (cursor?: string) => {
     if (!accessToken || !validId) return
@@ -977,6 +999,84 @@ export function GrievanceDetailView({
             accessToken={accessToken}
             refreshKey={detail.version}
           />
+
+          {isStaff && detail.staffEvidence && (
+            <section className="detail-card" aria-labelledby="staff-ai-evidence-heading">
+              <div className="detail-card-head">
+                <h2 id="staff-ai-evidence-heading">{t('staffAiEvidenceTitle')}</h2>
+              </div>
+              <dl className="detail-meta-grid">
+                <div>
+                  <dt>{t('staffSentiment')}</dt>
+                  <dd>{detail.staffEvidence.sentiment ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t('staffConfidence')}</dt>
+                  <dd>
+                    {detail.staffEvidence.confidence !== null
+                      ? `${Math.round(detail.staffEvidence.confidence * 100)}%`
+                      : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('staffPolicyVersion')}</dt>
+                  <dd className="mono">{detail.staffEvidence.policyVersion ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t('staffReviewReason')}</dt>
+                  <dd>{detail.staffEvidence.reviewReason ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t('staffSensitivity')}</dt>
+                  <dd>
+                    <StatusLabel
+                      tone={detail.staffEvidence.sensitive ? 'warn' : 'neutral'}
+                      label={detail.staffEvidence.sensitive ? t('staffSensitivity') : t('staffNotSensitive')}
+                    />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('staffIdentityProtection')}</dt>
+                  <dd>
+                    <StatusLabel
+                      tone={detail.staffEvidence.identityProtected ? 'warn' : 'neutral'}
+                      label={detail.staffEvidence.identityProtected ? t('staffIdentityMasked') : t('staffIdentityVisible')}
+                    />
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )}
+
+          {isStaff && (
+            <HistoricalPrecedentsPanel
+              defaultQuery={detail.summary ?? detail.description.slice(0, 120)}
+              categoryId={detail.categoryId}
+            />
+          )}
+
+          {isStaff && (
+            <section className="detail-card" aria-labelledby="field-verification-heading" style={{ display: 'grid', gap: 12 }}>
+              <div className="detail-card-head">
+                <h2 id="field-verification-heading">{t('fieldEvidenceTitle')}</h2>
+              </div>
+              <FieldEvidenceSubmissionPanel
+                grievanceId={detail.grievanceId}
+                grievanceVersion={detail.version}
+                defaultLocality={detail.location}
+                onSubmitted={rec => setFieldVerifications(prev => [rec, ...prev.filter(x => x.verificationId !== rec.verificationId)])}
+              />
+              <FieldEvidenceComparisonPanel
+                grievanceId={detail.grievanceId}
+                records={fieldVerifications}
+                onUpdated={updated =>
+                  setFieldVerifications(prev =>
+                    prev.map(x => (x.verificationId === updated.verificationId ? updated : x)),
+                  )
+                }
+              />
+            </section>
+          )}
 
           <details className="detail-card detail-disclosure">
             <summary>

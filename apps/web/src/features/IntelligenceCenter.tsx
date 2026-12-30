@@ -501,18 +501,30 @@ export function IntelligenceCenterView({
                           </dd>
                         </div>
                       )}
+                      {selectedRun.traceId && (
+                        <div>
+                          <dt>{t('runTraceIdLabel')}</dt>
+                          <dd className="mono">{shortId(selectedRun.traceId)}</dd>
+                        </div>
+                      )}
+                      {selectedRun.policyVersion && (
+                        <div>
+                          <dt>{t('runPolicyVersionLabel')}</dt>
+                          <dd className="mono">{shortId(selectedRun.policyVersion)}</dd>
+                        </div>
+                      )}
                     </dl>
 
                     <div className="intel-trace-box">
-                      {approvedTraceUrl ? (
+                      {(selectedRun.traceUrl ?? approvedTraceUrl) ? (
                         <a
-                          href={approvedTraceUrl}
+                          href={selectedRun.traceUrl ?? approvedTraceUrl ?? '#'}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-link secondary-btn intel-trace-link"
                         >
                           <ExternalLink size={15} aria-hidden />
-                          <span>{t('intelTraceLinkLabel')}</span>
+                          <span>{selectedRun.traceUrl ? t('runOpenTrace') : t('intelTraceLinkLabel')}</span>
                         </a>
                       ) : (
                         <p className="detail-sim-note">{t('intelTraceUnavailable')}</p>

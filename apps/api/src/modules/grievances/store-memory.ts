@@ -380,6 +380,13 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
         }))
     },
 
+    async getLatestReviewForGrievance(grievanceId) {
+      const matches = [...state.reviews.values()]
+        .filter(r => r.grievanceId === grievanceId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      return matches[0] ? structuredClone(matches[0]) : null
+    },
+
     async listReviews(filters: ReviewListFilters) {
       const rows = [...state.reviews.values()]
         .filter(r => r.status === 'OPEN')

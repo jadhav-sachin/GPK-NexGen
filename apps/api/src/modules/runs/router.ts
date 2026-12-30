@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { pathParams, routes, type RouteResponse } from '@nivaran/contracts'
+import { isValidTraceId } from '../../ai/tracing/index.js'
 import type { RunStore, StoredAgentRun } from '../../ai/workflow/index.js'
 import { getPrincipal, requireAuth, requireRole, type AuthService, type TrustedPrincipal } from '../auth/index.js'
 import { makeHumanCaller, type GrievanceService } from '../grievances/index.js'
@@ -19,6 +20,7 @@ const TERMINAL_STATES = new Set(['SUCCEEDED', 'FAILED', 'REVIEW'])
 type RunDto = RouteResponse<'run'>['data']
 
 function toRunDto(row: StoredAgentRun): RunDto {
+  const safeTraceId = isValidTraceId(row.traceId) ? row.traceId : null
   return {
     runId: row.runId,
     grievanceId: row.grievanceId,
@@ -26,6 +28,9 @@ function toRunDto(row: StoredAgentRun): RunDto {
     state: row.state,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
+    traceId: safeTraceId,
+    traceUrl: safeTraceId ? `https://cloud.langfuse.com/trace/${safeTraceId}` : null,
+    policyVersion: row.policyVersion ?? null,
   }
 }
 
@@ -72,6 +77,25 @@ export function createRunsRouter(
 
       if (principal.profile.role === 'admin') {
         const page = await runs.listRuns({ cursor: decoded, limit })
+        return res.json(routes.runs.response.parse({
+          data: page.items.map(toRunDto),
+          meta: { nextCursor: page.nextCursor },
+        }))
+      }
+
+      if (!principal.profile.departmentId) {
+        return res.json(routes.runs.response.parse({
+          data: [],
+          meta: { nextCursor: null },
+        }))
+      }
+
+      if (runs.listRunsByDepartment) {
+        const page = await runs.listRunsByDepartment({
+          departmentId: principal.profile.departmentId,
+          cursor: decoded,
+          limit,
+        })
         return res.json(routes.runs.response.parse({
           data: page.items.map(toRunDto),
           meta: { nextCursor: page.nextCursor },

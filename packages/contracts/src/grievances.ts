@@ -34,6 +34,15 @@ export const routingReceipt = z.strictObject({
   at: timestamp,
   simulated: z.literal(true),
 })
+export const staffAiEvidence = z.strictObject({
+  sentiment: z.string().max(64).nullable(),
+  confidence: z.number().min(0).max(1).nullable(),
+  policyVersion: sourceId.nullable(),
+  reviewReason: reviewReason.nullable(),
+  sensitive: z.boolean(),
+  identityHiding: z.boolean(),
+  identityProtected: z.boolean(),
+})
 export const grievanceDetail = grievance.extend({
   description: text, location: text.nullable(), assignee: text.nullable(),
   resolutionVersion: version.nullable(), resolution: text.nullable(),
@@ -42,6 +51,7 @@ export const grievanceDetail = grievance.extend({
   routingReceipt: routingReceipt.nullable().optional(),
   resolutions: z.array(resolutionRecord).optional(),
   feedback: z.array(feedbackRecord).optional(),
+  staffEvidence: staffAiEvidence.optional(),
 })
 export const grievanceEvent = z.strictObject({
   eventId: id, grievanceId: id, previous: status.nullable(), status, at: timestamp,

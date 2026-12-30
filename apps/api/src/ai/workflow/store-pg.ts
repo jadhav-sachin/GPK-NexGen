@@ -429,6 +429,37 @@ export function createPgRunStore(pool: Pool): RunStore {
       }
     },
 
+    async listRunsByDepartment({ departmentId, cursor, limit }) {
+      const params: unknown[] = [departmentId]
+      let cursorSql = ''
+      if (cursor) {
+        params.push(cursor.at, cursor.id)
+        cursorSql = 'AND (r.started_at, r.run_id) < ($2::timestamptz, $3::uuid)'
+      }
+      params.push(limit + 1)
+      const res = await pool.query<RunRow>(
+        `SELECT r.*
+         FROM public.agent_runs r
+         INNER JOIN public.grievances g ON g.grievance_id = r.grievance_id
+         WHERE g.department_id = $1
+           AND g.identity_hiding = false
+           ${cursorSql}
+         ORDER BY r.started_at DESC, r.run_id DESC
+         LIMIT $${params.length}`,
+        params,
+      )
+      const hasMore = res.rows.length > limit
+      const slice = hasMore ? res.rows.slice(0, limit) : res.rows
+      const items = slice.map(mapRun)
+      const last = items[items.length - 1]
+      return {
+        items,
+        nextCursor: hasMore && last
+          ? Buffer.from(JSON.stringify({ at: last.startedAt, id: last.runId }), 'utf8').toString('base64url')
+          : null,
+      }
+    },
+
     async listRunEvents(runId) {
       const res = await pool.query<RunEventRow>(
         'SELECT * FROM public.agent_run_events WHERE run_id = $1 ORDER BY sequence ASC',
