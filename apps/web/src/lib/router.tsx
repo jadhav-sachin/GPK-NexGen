@@ -65,12 +65,14 @@ export function AppLink({
   navigate,
   className,
   current,
+  onClick,
   children,
 }: {
   to: string
   navigate: (to: string) => void
   className?: string
   current?: boolean
+  onClick?: () => void
   children: ReactNode
 }) {
   return (
@@ -81,6 +83,7 @@ export function AppLink({
       onClick={e => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
         e.preventDefault()
+        onClick?.()
         navigate(to)
       }}
     >

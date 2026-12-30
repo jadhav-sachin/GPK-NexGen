@@ -10,6 +10,7 @@ import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
 import { AppLink } from '../lib/router'
+import { formatIstDateTime } from './citizen-format'
 
 function notifTextKey(key: Notification['key']): LocaleKey {
   return `notif_${key.replace('.', '_')}` as LocaleKey
@@ -33,7 +34,7 @@ export function CitizenNotificationsView({
   const activeAbortRef = useRef<AbortController | null>(null)
 
   const dateTimeFormatter = useMemo(
-    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
+    () => ({ format: (d: Date) => formatIstDateTime(d.toISOString(), i18n.language) }),
     [i18n.language],
   )
 
@@ -124,10 +125,7 @@ export function CitizenNotificationsView({
   return (
     <div className="citizen-view">
       <div className="view-header">
-        <div>
-          <h1>{t('notificationsTitle')}</h1>
-          <p className="demo-banner">{t('notificationsSubtitle')}</p>
-        </div>
+        <h1>{t('notificationsTitle')}</h1>
       </div>
 
       {actionError && (

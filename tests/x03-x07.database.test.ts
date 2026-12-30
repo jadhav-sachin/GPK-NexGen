@@ -65,8 +65,8 @@ describe.skipIf(!maintenanceUrl)('X03 & X07 PostgreSQL integration', () => {
       const citizenId = randomUUID()
       const adminId = randomUUID()
       await pool.query(
-        `INSERT INTO public.profiles (user_id, role, department_id, preferred_language, active)
-         VALUES ($1, 'citizen', NULL, 'en', true), ($2, 'admin', NULL, 'en', true)`,
+        `INSERT INTO public.profiles (user_id, role, department_id, preferred_language, active, provisioned_by)
+         VALUES ($1, 'citizen', NULL, 'en', true, 'citizen_signup'), ($2, 'admin', NULL, 'en', true, 'approved_seed')`,
         [citizenId, adminId],
       )
 

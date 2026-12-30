@@ -179,7 +179,6 @@ export function UnifiedAuthPage({
       email: email.trim(),
       password,
       preferredLanguage: 'en',
-      redirectTo: `${window.location.origin}/sign-in`,
     })
     if (!parsed.success) {
       const firstPath = parsed.error.issues[0]?.path[0]

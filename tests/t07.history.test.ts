@@ -158,7 +158,11 @@ describe('T07 vector validation, cosine similarity, and Gemini adapter', () => {
     })
 
     const out = await provider.embedTexts(['synthetic test'], 'RETRIEVAL_QUERY')
-    expect(out).toEqual([[0.5, 0.5, 0, 0]])
+    expect(out).toHaveLength(1)
+    expect(out[0]![0]).toBeCloseTo(Math.SQRT1_2, 12)
+    expect(out[0]![1]).toBeCloseTo(Math.SQRT1_2, 12)
+    expect(out[0]![2]).toBe(0)
+    expect(out[0]![3]).toBe(0)
     expect(embedContent).toHaveBeenCalledTimes(2)
 
     const mismatchEmbed = vi.fn().mockResolvedValue({ embeddings: [{ values: [0.1, 0.2] }] })

@@ -37,7 +37,7 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
       if (path === '/api/v1/auth/session') return route.fulfill({ json: citizenSession })
       if (path === '/api/v1/departments') {
         return route.fulfill({
-          json: { data: [{ departmentId: 'D001', departmentName: 'Public Works', serviceScope: 'Roads' }], meta: { nextCursor: null } },
+          json: { data: [{ departmentId: 'D001', departmentName: 'Public Works' }], meta: { nextCursor: null } },
         })
       }
       if (path === '/api/v1/categories') {
@@ -197,7 +197,7 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
       if (path === '/api/v1/auth/session') return route.fulfill({ json: adminSession })
       if (path === '/api/v1/departments') {
         return route.fulfill({
-          json: { data: [{ departmentId: 'D001', departmentName: 'Public Works', serviceScope: 'Roads' }], meta: { nextCursor: null } },
+          json: { data: [{ departmentId: 'D001', departmentName: 'Public Works' }], meta: { nextCursor: null } },
         })
       }
       if (path === '/api/v1/analytics') {
@@ -225,12 +225,13 @@ test.describe('X05 Silent Citizens, Offline Recovery & Citizen/Admin Navigation 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/admin')
 
-    await expect(page.getByText('Live server-side counts across all authorized records.')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Operations overview' })).toBeVisible()
     await expect(page.getByText('300', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('14', { exact: true })).toBeVisible()
+    await expect(page.locator('.staff-workload-list').getByText('Public Works')).toBeVisible()
 
     // Open mobile StaffShell menu and verify all 7 admin routes are reachable
-    await page.getByRole('button', { name: 'Administrator navigation' }).click()
+    await page.getByRole('button', { name: 'Open navigation menu' }).click()
     await expect(page.getByRole('link', { name: 'Intelligence' }).first()).toBeVisible()
     await expect(page.getByRole('link', { name: 'Live Policy' }).first()).toBeVisible()
   })

@@ -85,6 +85,7 @@ function toEscalationStateDto(
     currentLevel: level,
     currentOwnerRole: record?.currentOwnerRole ?? level,
     currentOwnerLabel: record?.currentOwnerLabel ?? ownerLabelForLevel(level, grievance.departmentId),
+    currentOwnerUserId: record?.currentOwnerUserId ?? null,
     nextDeadlineAt: record?.nextDeadlineAt ?? grievance.dueAt,
     disputeReopenCount: record?.disputeReopenCount ?? (grievance.reopenedAt ? 1 : 0),
     requiresHumanIntervention: record?.requiresHumanIntervention ?? false,
@@ -98,6 +99,7 @@ function toEscalationStateDto(
       trigger: ev.trigger,
       ownerRole: ev.ownerRole,
       ownerLabel: ev.ownerLabel,
+      ownerUserId: ev.ownerUserId ?? null,
       deadlineAt: ev.deadlineAt,
       workOrderId: ev.workOrderId,
       receiptId: ev.receiptId,
@@ -116,8 +118,12 @@ export function createEscalationsService(deps: {
   readonly dispatchAdapter: SimulatedDispatchAdapter
   readonly now?: () => Date
   readonly defaultWindowsHours?: { readonly SUPERVISOR: number; readonly SENIOR_OFFICER: number }
+  readonly resolveDepartmentOfficer?: (
+    departmentId: string,
+    level: EscalationLevel,
+  ) => Promise<{ readonly userId: string; readonly displayName?: string | null } | null>
 }) {
-  const { store, policies, dispatchAdapter } = deps
+  const { store, policies, dispatchAdapter, resolveDepartmentOfficer } = deps
   const now = deps.now ?? (() => new Date())
   const defaultWindows = deps.defaultWindowsHours ?? DEFAULT_ESCALATION_WINDOWS_HOURS
 
@@ -290,6 +296,11 @@ export function createEscalationsService(deps: {
       dispatchChannel: plan.dispatchChannel,
     })
 
+    const resolvedOwner =
+      resolveDepartmentOfficer && plan.grievance.departmentId
+        ? await resolveDepartmentOfficer(plan.grievance.departmentId, plan.nextLevel)
+        : undefined
+
     // Phase 3: persist escalation state, receipt, notification, event, and audit.
     return store.withTransaction(async tx => {
       const atIso = now().toISOString()
@@ -305,16 +316,23 @@ export function createEscalationsService(deps: {
         at: atIso,
       })
 
-      const ownerLabel = ownerLabelForLevel(plan.nextLevel, plan.grievance.departmentId)
+      const ownerUserId = resolvedOwner?.userId ?? null
+      const ownerLabel = resolvedOwner?.displayName?.trim()
+        ? `${resolvedOwner.displayName.trim()} (${plan.nextLevel})`
+        : ownerLabelForLevel(plan.nextLevel, plan.grievance.departmentId)
+      const missingOwnerFallback = resolvedOwner === null
       const updatedRecord = await tx.upsertEscalation({
         grievanceId,
         currentLevel: plan.nextLevel,
         currentOwnerRole: plan.nextLevel,
         currentOwnerLabel: ownerLabel,
+        currentOwnerUserId: ownerUserId,
         nextDeadlineAt: plan.nextDeadlineAt,
         disputeReopenCount: plan.disputeReopenCount,
-        requiresHumanIntervention: false,
-        humanInterventionReason: null,
+        requiresHumanIntervention: missingOwnerFallback,
+        humanInterventionReason: missingOwnerFallback
+          ? `No active ${plan.nextLevel} mapped for ${plan.grievance.departmentId}; routed to central administration`
+          : null,
         version: (plan.current?.version ?? 0) + 1,
         updatedAt: atIso,
       })
@@ -327,6 +345,7 @@ export function createEscalationsService(deps: {
         trigger,
         ownerRole: plan.nextLevel,
         ownerLabel,
+        ownerUserId,
         deadlineAt: plan.nextDeadlineAt,
         workOrderId: plan.workOrder.workOrderId,
         receiptId: receipt?.receiptId ?? null,

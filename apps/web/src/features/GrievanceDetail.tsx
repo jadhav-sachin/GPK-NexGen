@@ -23,6 +23,7 @@ import { PriorityEscalationPanel } from '../components/PriorityEscalationPanel'
 import { SimulatedClockControl } from '../components/SimulatedClockControl'
 import { StatePanel } from '../components/StatePanel'
 import { StatusLabel, toneForGrievanceStatus } from '../components/StatusLabel'
+import { formatIstDateTime } from './citizen-format'
 import { WorkOrderHistoryPanel } from '../components/WorkOrderHistoryPanel'
 import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -147,7 +148,7 @@ export function GrievanceDetailView({
   const isStaff = role === 'officer' || role === 'admin'
 
   const dateTimeFormatter = useMemo(
-    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
+    () => ({ format: (d: Date) => formatIstDateTime(d.toISOString(), i18n.language) }),
     [i18n.language],
   )
 

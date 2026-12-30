@@ -212,6 +212,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.citizenHomeTitle)
 
   // Sign out and sign in via unified mode switcher
+  await page.getByRole('button', { name: dictionaries.en.profileMenuLabel }).click()
   await page.getByRole('button', { name: dictionaries.en.signOut }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
   await page.getByLabel(dictionaries.en.emailLabel).fill('citizen@example.org')
@@ -256,6 +257,7 @@ test('citizen sign-up, sign-in, text intake, stale conflict, confirm receipt, ro
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.forbiddenTitle)
 
   // Sign out clears session
+  await page.getByRole('button', { name: dictionaries.en.profileMenuLabel }).click()
   await page.getByRole('button', { name: dictionaries.en.signOut }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
 })
@@ -853,8 +855,8 @@ test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scro
   await expect(page.getByText('GRV-LONG-01')).toBeVisible()
   await expect(page.getByText('GRV-LONG-02')).toHaveCount(0)
 
-  // Clicking Track link resets ?status= filter even on same pathname
-  await page.locator('.bottom-nav').getByRole('link', { name: dictionaries.en.navTrack }).click()
+  // Clicking My Grievances link resets ?status= filter even on same pathname
+  await page.locator('.bottom-nav').getByRole('link', { name: dictionaries.en.navMyGrievances }).click()
   await expect(page).toHaveURL(/\/citizen\/grievances$/)
   await expect(page.locator('#case-status')).toHaveValue('')
   await expect(page.getByText('GRV-LONG-02')).toBeVisible()
@@ -984,7 +986,7 @@ test('C1 regressions: S05 abort/stale/URL filter sync, long-page sticky nav scro
 
   // Second confirm -> network timeout preserves idempotencyKey; third confirm succeeds with same key
   await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
-  await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)
+  await expect(page.getByRole('status')).toContainText(dictionaries.en.offlinePendingNotice)
   await page.getByRole('button', { name: dictionaries.en.confirmSubmit }).click()
   await expect(page.getByText('GRV-RETRY-1')).toBeVisible()
   expect(confirmKeys[1]).toBe(confirmKeys[2])

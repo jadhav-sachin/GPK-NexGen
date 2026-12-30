@@ -1,18 +1,15 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export type ActionButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
 
-export function ActionButton({
-  variant = 'primary',
-  fullWidth = false,
-  className,
-  children,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: ActionButtonVariant
-  fullWidth?: boolean
-  children: ReactNode
-}) {
+export const ActionButton = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    variant?: ActionButtonVariant
+    fullWidth?: boolean
+    children: ReactNode
+  }
+>(function ActionButton({ variant = 'primary', fullWidth = false, className, children, ...rest }, ref) {
   const classes = [
     variant === 'secondary'
       ? 'secondary-btn'
@@ -30,8 +27,8 @@ export function ActionButton({
     .join(' ')
 
   return (
-    <button type={rest.type ?? 'button'} className={classes || undefined} {...rest}>
+    <button ref={ref} type={rest.type ?? 'button'} className={classes || undefined} {...rest}>
       {children}
     </button>
   )
-}
+})

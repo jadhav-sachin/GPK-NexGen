@@ -31,8 +31,11 @@ export {
   createInMemoryProfileRepository,
   createPgProfileRepository,
   type ProfileRepository,
+  type StaffDirectoryEntry,
   type StaffProvisionInput,
+  type StaffUpdatePatch,
 } from './repository.js'
+export { createAdminStaffRouter, type AdminStaffRouterDeps } from './admin-router.js'
 export {
   AuthServiceError,
   createAuthService,

@@ -16,6 +16,7 @@ import * as extensions from './extensions.js'
 import * as fieldVerification from './field-verification.js'
 import * as hotspots from './hotspots.js'
 import * as silentCitizens from './silent-citizens.js'
+import * as admin from './admin.js'
 
 export const apiPrefix = '/api/v1'
 export const pathParams = z.strictObject({ id })
@@ -89,6 +90,10 @@ export const routes = {
   reviewHotspotRecommendation: route('POST', '/incidents/hotspots/recommendations/:id/decision', hotspots.reviewRecommendationInput, success(hotspots.preventiveRecommendation)),
   silentReminders: route('GET', '/silent-citizens/reminders', pagination, page(silentCitizens.silentReminder)),
   scanSilentCitizens: route('POST', '/silent-citizens/scan', silentCitizens.scanSilentCitizensInput, success(silentCitizens.scanSilentCitizensResult)),
+  adminEmployees: route('GET', '/admin/employees', admin.employeesQuery, success(z.array(admin.employeeRecord))),
+  adminProvisionEmployee: route('POST', '/admin/employees', admin.provisionEmployeeInput, success(admin.employeeRecord), 201),
+  adminUpdateEmployee: route('PATCH', '/admin/employees/:userId', admin.updateEmployeeInput, success(admin.employeeRecord)),
+  adminDepartments: route('GET', '/admin/departments', empty, success(z.array(admin.departmentOverviewRecord))),
 } as const
 
 export type RouteName = keyof typeof routes

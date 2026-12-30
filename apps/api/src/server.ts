@@ -42,8 +42,9 @@ function start() {
   const database = connectDatabase(settings)
   const tracing = createTracing(settings)
   const { SUPABASE_URL: url, SUPABASE_ANON_KEY: key, AUTH_RECOVERY_EMAIL: email } = settings
-  const auth = url && key && database ? createAuthService({
-    supabaseUrl: url, webOrigin: settings.WEB_ORIGIN, profiles: createPgProfileRepository(database.pool),
+  const profiles = database ? createPgProfileRepository(database.pool) : undefined
+  const auth = url && key && profiles ? createAuthService({
+    supabaseUrl: url, webOrigin: settings.WEB_ORIGIN, profiles,
     allowedRecoveryEmails: new Set(email ? [email] : []),
     gateway: createSupabaseAuthGateway(() => createClient(url, key, { auth: {
       persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
@@ -63,6 +64,8 @@ function start() {
       policies,
       dispatchAdapter,
       now: () => clock.now(),
+      resolveDepartmentOfficer: (departmentId, level) =>
+        profiles?.findActiveDepartmentOfficer?.(departmentId, level) ?? Promise.resolve(null),
     })
     const grievances = createGrievanceService({
       store,
@@ -251,7 +254,7 @@ function start() {
       },
     }
   })() : undefined
-  const app = createApp({ database, tracing, auth, domain })
+  const app = createApp({ database, tracing, auth, profiles, dbPool: database?.pool, domain })
   const host = settings.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'
   const server = app.listen(settings.PORT, host, error => {
     if (error) {

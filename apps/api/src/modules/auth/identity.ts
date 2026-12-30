@@ -1,4 +1,4 @@
-import type { Language, Session } from '@nivaran/contracts'
+import type { Language, OperationalLevel, Session } from '@nivaran/contracts'
 
 // Internal service identity for automated workflow execution and auditing.
 // Never accepted as a client role or login identity.
@@ -15,6 +15,8 @@ export type TrustedProfile = Session['profile'] & {
   readonly canAccessProtectedIdentity: boolean
   readonly active: boolean
   readonly preferredLanguage: Language
+  readonly operationalLevel?: OperationalLevel
+  readonly displayName?: string | null
 }
 
 export type TrustedPrincipal = {
@@ -32,11 +34,16 @@ export type AuditActor =
     }
 
 export function toSession(principal: TrustedPrincipal): Session {
+  const { userId, role, departmentId, operationalLevel } = principal.profile
+  if (role === 'citizen') {
+    return { profile: { userId, role: 'citizen', departmentId: null }, expiresAt: principal.expiresAt }
+  }
   return {
     profile: {
-      userId: principal.profile.userId,
-      role: principal.profile.role,
-      departmentId: principal.profile.departmentId,
+      userId,
+      role,
+      departmentId,
+      ...(operationalLevel ? { operationalLevel } : {}),
     } as Session['profile'],
     expiresAt: principal.expiresAt,
   }

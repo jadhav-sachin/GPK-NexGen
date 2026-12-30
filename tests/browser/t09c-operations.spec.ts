@@ -74,6 +74,29 @@ test('T09c citizen inbox retry idempotency and confirm-then-dispute reopen on sa
   await page.route(`${routes.categories.path}*`, async route => {
     await route.fulfill({ status: 200, json: categoriesResponse })
   })
+  await page.route(`${routes.analytics.path}*`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.analytics.response.parse({
+        data: {
+          window: {
+            scope: 'LIVE',
+            from: '2026-01-01T00:00:00.000Z',
+            to: '2026-12-30T00:00:00.000Z',
+          },
+          total: 2,
+          byStatus: { ASSIGNED: 1, HUMAN_REVIEW: 1 },
+          departments: [
+            { departmentId: DEPT_WATER, count: 1 },
+            { departmentId: null, count: 1 },
+          ],
+          pendingReviews: 1,
+          activeAlerts: 1,
+          incidents: 1,
+        },
+      }),
+    })
+  })
   await page.route(`${routes.notifications.path}*`, async route => {
     await route.fulfill({
       status: 200,
@@ -262,6 +285,29 @@ test('T09c admin overview, reviews, incidents, SLA alerts, staff actions, and en
   })
   await page.route(`${routes.categories.path}*`, async route => {
     await route.fulfill({ status: 200, json: categoriesResponse })
+  })
+  await page.route(`${routes.analytics.path}*`, async route => {
+    await route.fulfill({
+      status: 200,
+      json: routes.analytics.response.parse({
+        data: {
+          window: {
+            scope: 'LIVE',
+            from: '2026-01-01T00:00:00.000Z',
+            to: '2026-12-30T00:00:00.000Z',
+          },
+          total: 2,
+          byStatus: { ASSIGNED: 1, HUMAN_REVIEW: 1 },
+          departments: [
+            { departmentId: DEPT_WATER, count: 1 },
+            { departmentId: null, count: 1 },
+          ],
+          pendingReviews: 1,
+          activeAlerts: 1,
+          incidents: 1,
+        },
+      }),
+    })
   })
   await page.route(`${routes.grievances.path}*`, async route => {
     await route.fulfill({
@@ -515,8 +561,8 @@ test('T09c admin overview, reviews, incidents, SLA alerts, staff actions, and en
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.adminOverviewTitle)
-  await expect(page.getByText('Water Supply Dept')).toBeVisible()
-  await expect(page.getByText(dictionaries.en.unassignedLabel)).toBeVisible()
+  await expect(page.locator('.staff-workload-list').getByText('Water Supply Dept')).toBeVisible()
+  await expect(page.locator('.staff-workload-list').getByText(dictionaries.en.unassignedLabel)).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('t09c-admin-overview-1440.png'), fullPage: true })
 

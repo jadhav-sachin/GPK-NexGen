@@ -54,6 +54,7 @@ type EscalationRow = {
   current_level: StoredEscalationRecord['currentLevel']
   current_owner_role: StoredEscalationRecord['currentOwnerRole']
   current_owner_label: string
+  current_owner_user_id?: string | null
   next_deadline_at: Date | string | null
   dispute_reopen_count: number
   requires_human_intervention: boolean
@@ -69,6 +70,7 @@ type EscalationEventRow = {
   trigger: StoredEscalationEvent['trigger']
   owner_role: StoredEscalationEvent['ownerRole']
   owner_label: string
+  owner_user_id?: string | null
   deadline_at: Date | string | null
   work_order_id: string | null
   receipt_id: string | null
@@ -100,6 +102,7 @@ function mapEscalation(row: EscalationRow): StoredEscalationRecord {
     currentLevel: row.current_level,
     currentOwnerRole: row.current_owner_role,
     currentOwnerLabel: row.current_owner_label,
+    currentOwnerUserId: row.current_owner_user_id ?? null,
     nextDeadlineAt: isoOrNull(row.next_deadline_at),
     disputeReopenCount: row.dispute_reopen_count,
     requiresHumanIntervention: row.requires_human_intervention,
@@ -117,6 +120,7 @@ function mapEscalationEvent(row: EscalationEventRow): StoredEscalationEvent {
     trigger: row.trigger,
     ownerRole: row.owner_role,
     ownerLabel: row.owner_label,
+    ownerUserId: row.owner_user_id ?? null,
     deadlineAt: isoOrNull(row.deadline_at),
     workOrderId: row.work_order_id,
     receiptId: row.receipt_id,
@@ -354,13 +358,15 @@ export function createPgExtensionStore(pool: Pool): ExtensionStore {
           async upsertEscalation(record) {
             const res = await client.query<EscalationRow>(
               `INSERT INTO public.grievance_escalations
-                 (grievance_id, current_level, current_owner_role, current_owner_label, next_deadline_at,
-                  dispute_reopen_count, requires_human_intervention, human_intervention_reason, version, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                 (grievance_id, current_level, current_owner_role, current_owner_label, current_owner_user_id,
+                  next_deadline_at, dispute_reopen_count, requires_human_intervention, human_intervention_reason,
+                  version, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                ON CONFLICT (grievance_id) DO UPDATE SET
                  current_level = EXCLUDED.current_level,
                  current_owner_role = EXCLUDED.current_owner_role,
                  current_owner_label = EXCLUDED.current_owner_label,
+                 current_owner_user_id = EXCLUDED.current_owner_user_id,
                  next_deadline_at = EXCLUDED.next_deadline_at,
                  dispute_reopen_count = EXCLUDED.dispute_reopen_count,
                  requires_human_intervention = EXCLUDED.requires_human_intervention,
@@ -373,6 +379,7 @@ export function createPgExtensionStore(pool: Pool): ExtensionStore {
                 record.currentLevel,
                 record.currentOwnerRole,
                 record.currentOwnerLabel,
+                record.currentOwnerUserId ?? null,
                 record.nextDeadlineAt,
                 record.disputeReopenCount,
                 record.requiresHumanIntervention,
@@ -381,6 +388,12 @@ export function createPgExtensionStore(pool: Pool): ExtensionStore {
                 record.updatedAt,
               ],
             )
+            if (record.currentOwnerUserId) {
+              await client.query(
+                `UPDATE public.grievances SET assigned_officer_id = $2 WHERE grievance_id = $1`,
+                [record.grievanceId, record.currentOwnerUserId],
+              )
+            }
             return mapEscalation(res.rows[0]!)
           },
 
@@ -395,9 +408,9 @@ export function createPgExtensionStore(pool: Pool): ExtensionStore {
           async insertEscalationEventIfNew(event) {
             const res = await client.query<EscalationEventRow>(
               `INSERT INTO public.grievance_escalation_events
-                 (event_id, grievance_id, level, trigger, owner_role, owner_label, deadline_at,
+                 (event_id, grievance_id, level, trigger, owner_role, owner_label, owner_user_id, deadline_at,
                   work_order_id, receipt_id, simulated, reason, dedupe_key, created_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $10, $11, $12)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, $11, $12, $13)
                ON CONFLICT (dedupe_key) DO NOTHING
                RETURNING *`,
               [
@@ -407,6 +420,7 @@ export function createPgExtensionStore(pool: Pool): ExtensionStore {
                 event.trigger,
                 event.ownerRole,
                 event.ownerLabel,
+                event.ownerUserId ?? null,
                 event.deadlineAt,
                 event.workOrderId,
                 event.receiptId,

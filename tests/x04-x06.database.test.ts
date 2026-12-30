@@ -131,8 +131,8 @@ describe.skipIf(!maintenanceUrl)('X04 & X06 PostgreSQL integration', () => {
       const { category_id: catId, responsible_department_id: deptId } = catRes.rows[0]!
 
       await pool.query(
-        `INSERT INTO public.profiles (user_id, role, department_id, preferred_language, active)
-         VALUES ($1, 'citizen', NULL, 'en', true), ($2, 'officer', $3, 'en', true)`,
+        `INSERT INTO public.profiles (user_id, role, department_id, preferred_language, active, provisioned_by)
+         VALUES ($1, 'citizen', NULL, 'en', true, 'citizen_signup'), ($2, 'officer', $3, 'en', true, 'approved_seed')`,
         [citizenId, officerId, deptId],
       )
 

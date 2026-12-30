@@ -39,6 +39,7 @@ export type StoredEscalationRecord = {
   readonly currentLevel: EscalationLevel
   readonly currentOwnerRole: EscalationLevel
   readonly currentOwnerLabel: string
+  readonly currentOwnerUserId?: string | null
   readonly nextDeadlineAt: string | null
   readonly disputeReopenCount: number
   readonly requiresHumanIntervention: boolean

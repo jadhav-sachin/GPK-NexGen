@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bell, Home, ListChecks, LogOut, PlusCircle, User } from 'lucide-react'
 import { BrandMark } from './components/BrandMark'
+import { LoadingState } from './components/LoadingState'
 import { LocaleMenu } from './components/LocaleMenu'
 import { AuthProvider, defaultRouteForRole, useAuth } from './lib/auth'
 import { AppLink, usePathname } from './lib/router'
@@ -12,18 +13,49 @@ import {
   StaffSignInPage,
   UnifiedAuthPage,
 } from './features/AuthPages'
-import { AccountPreferencesView } from './features/AccountPreferences'
-import { AdminOverviewView } from './features/AdminOverview'
-import { AlertsCenterView } from './features/AlertsCenter'
-import { CitizenCasesView } from './features/CitizenHome'
-import { CitizenIntakeView } from './features/CitizenIntake'
-import { CitizenNotificationsView } from './features/CitizenNotifications'
-import { GrievanceDetailView } from './features/GrievanceDetail'
-import { IncidentsCenterView } from './features/IncidentsCenter'
-import { IntelligenceCenterView } from './features/IntelligenceCenter'
-import { OfficerQueueView } from './features/OfficerQueue'
-import { PolicyLivePanel } from './features/PolicyLivePanel'
-import { ReviewsCenterView } from './features/ReviewsCenter'
+
+const AccountPreferencesView = lazy(() =>
+  import('./features/AccountPreferences').then(m => ({ default: m.AccountPreferencesView })),
+)
+const AdminDepartmentsView = lazy(() =>
+  import('./features/AdminDepartments').then(m => ({ default: m.AdminDepartmentsView })),
+)
+const AdminEmployeesView = lazy(() =>
+  import('./features/AdminEmployees').then(m => ({ default: m.AdminEmployeesView })),
+)
+const AdminOverviewView = lazy(() =>
+  import('./features/AdminOverview').then(m => ({ default: m.AdminOverviewView })),
+)
+const AlertsCenterView = lazy(() =>
+  import('./features/AlertsCenter').then(m => ({ default: m.AlertsCenterView })),
+)
+const CitizenCasesView = lazy(() =>
+  import('./features/CitizenHome').then(m => ({ default: m.CitizenCasesView })),
+)
+const CitizenIntakeView = lazy(() =>
+  import('./features/CitizenIntake').then(m => ({ default: m.CitizenIntakeView })),
+)
+const CitizenNotificationsView = lazy(() =>
+  import('./features/CitizenNotifications').then(m => ({ default: m.CitizenNotificationsView })),
+)
+const GrievanceDetailView = lazy(() =>
+  import('./features/GrievanceDetail').then(m => ({ default: m.GrievanceDetailView })),
+)
+const IncidentsCenterView = lazy(() =>
+  import('./features/IncidentsCenter').then(m => ({ default: m.IncidentsCenterView })),
+)
+const IntelligenceCenterView = lazy(() =>
+  import('./features/IntelligenceCenter').then(m => ({ default: m.IntelligenceCenterView })),
+)
+const OfficerQueueView = lazy(() =>
+  import('./features/OfficerQueue').then(m => ({ default: m.OfficerQueueView })),
+)
+const PolicyLivePanel = lazy(() =>
+  import('./features/PolicyLivePanel').then(m => ({ default: m.PolicyLivePanel })),
+)
+const ReviewsCenterView = lazy(() =>
+  import('./features/ReviewsCenter').then(m => ({ default: m.ReviewsCenterView })),
+)
 
 function matchGrievanceDetailId(
   path: string,
@@ -92,10 +124,13 @@ function Shell() {
   )
   const isAdminRoute = path === '/admin' || path.startsWith('/admin/')
   const isIntelligenceRoute = path === '/intelligence'
+  const isAccountRoute = path === '/account'
   const isAdminRailView = Boolean(
     session?.profile.role === 'admin' &&
       (path === '/admin' ||
         path === '/admin/grievances' ||
+        path === '/admin/departments' ||
+        path === '/admin/employees' ||
         path === '/admin/reviews' ||
         path === '/admin/incidents' ||
         path === '/admin/alerts' ||
@@ -106,7 +141,7 @@ function Shell() {
       (session?.profile.role === 'officer' || session?.profile.role === 'admin'),
   )
   const isStaffRailView = isOfficerRailView || isAdminRailView || isIntelligenceRailView
-  const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute || isIntelligenceRoute
+  const isProtected = isCitizenRoute || isOfficerRoute || isAdminRoute || isIntelligenceRoute || isAccountRoute
   const isPublicLanding = path === '/'
   const isAuthRoute =
     path === '/sign-in' ||
@@ -165,6 +200,8 @@ function Shell() {
         if (role !== 'admin') return <FallbackView kind="forbidden" navigate={navigate} />
         if (path === '/admin') return <AdminOverviewView navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/grievances') return <OfficerQueueView role="admin" navigate={navigate} onSignOut={handleSignOut} />
+        if (path === '/admin/departments') return <AdminDepartmentsView navigate={navigate} onSignOut={handleSignOut} />
+        if (path === '/admin/employees') return <AdminEmployeesView navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/reviews') return <ReviewsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/incidents') return <IncidentsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/alerts') return <AlertsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
@@ -178,6 +215,9 @@ function Shell() {
         if (role !== 'officer' && role !== 'admin') return <FallbackView kind="forbidden" navigate={navigate} />
         return <IntelligenceCenterView role={role} navigate={navigate} onSignOut={handleSignOut} />
       }
+      if (isAccountRoute) {
+        return <AccountPreferencesView navigate={navigate} onSignOut={handleSignOut} />
+      }
     }
 
     return <FallbackView kind="notFound" navigate={navigate} />
@@ -190,7 +230,7 @@ function Shell() {
   if (isStaffRailView && ready && session) {
     return (
       <div className="officer-page-root">
-        <main>{renderMain()}</main>
+        <Suspense fallback={<LoadingState label={t('pending')} rows={3} />}>{renderMain()}</Suspense>
       </div>
     )
   }
@@ -214,7 +254,7 @@ function Shell() {
 
           {isOfficerDetail && (
             <nav className="desktop-nav" aria-label={t('officerNavLabel')}>
-              <AppLink to="/officer" navigate={navigate}>{t('officerQueueNav')}</AppLink>
+              <AppLink to="/officer" navigate={navigate} current>{t('officerQueueNav')}</AppLink>
               <AppLink to="/officer/reviews" navigate={navigate}>{t('staffReviewsNav')}</AppLink>
               <AppLink to="/officer/incidents" navigate={navigate}>{t('staffIncidentsNav')}</AppLink>
               <AppLink to="/officer/alerts" navigate={navigate}>{t('staffAlertsNav')}</AppLink>
@@ -225,7 +265,7 @@ function Shell() {
           {isAdminDetail && (
             <nav className="desktop-nav" aria-label={t('adminNavLabel')}>
               <AppLink to="/admin" navigate={navigate}>{t('adminOverviewNav')}</AppLink>
-              <AppLink to="/admin/grievances" navigate={navigate}>{t('officerQueueNav')}</AppLink>
+              <AppLink to="/admin/grievances" navigate={navigate} current>{t('officerQueueNav')}</AppLink>
               <AppLink to="/admin/reviews" navigate={navigate}>{t('staffReviewsNav')}</AppLink>
               <AppLink to="/admin/incidents" navigate={navigate}>{t('staffIncidentsNav')}</AppLink>
               <AppLink to="/admin/alerts" navigate={navigate}>{t('staffAlertsNav')}</AppLink>
@@ -310,7 +350,9 @@ function Shell() {
         </div>
       </header>
 
-      <main className={isAuthRoute ? 'wrap main-auth' : 'wrap'}>{renderMain()}</main>
+      <main className={isAuthRoute ? 'wrap main-auth' : 'wrap'}>
+        <Suspense fallback={<LoadingState label={t('pending')} rows={3} />}>{renderMain()}</Suspense>
+      </main>
 
       {!isAuthRoute && (
         <footer className="wrap site-footer">

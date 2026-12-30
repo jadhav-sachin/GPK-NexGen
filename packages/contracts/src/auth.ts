@@ -2,10 +2,22 @@ import { z } from 'zod'
 import { id, sourceId, timestamp, language } from './common.js'
 
 export const role = z.enum(['citizen', 'officer', 'admin'])
+export const operationalLevel = z.enum(['DUTY_OFFICER', 'SUPERVISOR', 'SENIOR_OFFICER'])
+export type OperationalLevel = z.infer<typeof operationalLevel>
 export const profile = z.discriminatedUnion('role', [
   z.strictObject({ userId: id, role: z.literal('citizen'), departmentId: z.null() }),
-  z.strictObject({ userId: id, role: z.literal('officer'), departmentId: sourceId }),
-  z.strictObject({ userId: id, role: z.literal('admin'), departmentId: sourceId.nullable() }),
+  z.strictObject({
+    userId: id,
+    role: z.literal('officer'),
+    departmentId: sourceId,
+    operationalLevel: operationalLevel.optional(),
+  }),
+  z.strictObject({
+    userId: id,
+    role: z.literal('admin'),
+    departmentId: sourceId.nullable(),
+    operationalLevel: operationalLevel.optional(),
+  }),
 ])
 export const session = z.strictObject({ profile, expiresAt: timestamp })
 export type Role = z.infer<typeof role>

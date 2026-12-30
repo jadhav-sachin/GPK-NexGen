@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import express, { type ErrorRequestHandler, type Response } from 'express'
 import { apiPrefix, errorEnvelope, errorStatus, routes, type ErrorCode } from '@nivaran/contracts'
 import type { TraceBoundary } from './ai/tracing/index.js'
-import { createAuthRouter, type AuthService } from './modules/auth/index.js'
+import { createAdminStaffRouter, createAuthRouter, type AuthService, type ProfileRepository } from './modules/auth/index.js'
 import { createAnalyticsRouter, type AnalyticsService } from './modules/analytics/index.js'
 import { createGrievancesRouter, type GrievanceService } from './modules/grievances/index.js'
 import { createFieldVerificationRouter, type FieldVerificationService } from './modules/field-verification/index.js'
@@ -31,6 +31,8 @@ type Options = {
   database?: { check(): Promise<void> } | undefined
   tracing?: TraceBoundary | undefined
   auth?: AuthService | undefined
+  profiles?: ProfileRepository | undefined
+  dbPool?: import('pg').Pool | undefined
   rateLimiters?: ReturnType<typeof createDefaultRateLimiters> | undefined
   domain?: {
     policies: PolicyRepository
@@ -60,7 +62,7 @@ function failure(res: Response, code: ErrorCode, message: string) {
   res.status(errorStatus[code]).json(errorEnvelope.parse({ error }))
 }
 
-export function createApp({ database, tracing, auth, domain, rateLimiters }: Options = {}) {
+export function createApp({ database, tracing, auth, profiles, dbPool, domain, rateLimiters }: Options = {}) {
   const app = express()
   const limiters = rateLimiters ?? createDefaultRateLimiters()
   const onRateLimited = (action: string) => (req: express.Request, res: express.Response, retryAfterSeconds: number) => {
@@ -117,6 +119,9 @@ export function createApp({ database, tracing, auth, domain, rateLimiters }: Opt
       app.use(routes.history.path, limiters.history.middleware(onRateLimited('history_search_rate_limit')))
       app.use(`${apiPrefix}/conversations/:id/messages`, limiters.messages.middleware(onRateLimited('conversation_message_rate_limit')))
       app.use(createPolicyRouter(auth, domain.policies))
+      if (profiles) {
+        app.use(createAdminStaffRouter({ auth, profiles, policies: domain.policies, db: dbPool }))
+      }
       if (domain.policyLive) {
         app.use(createPolicyLiveRouter(auth, domain.policyLive, { securityStore: domain.security }))
       }

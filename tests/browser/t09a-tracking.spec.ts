@@ -159,6 +159,78 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   )
   await page.route(`${routes.departments.path}*`, route => route.fulfill({ status: 200, json: departmentsPayload }))
   await page.route(`${routes.categories.path}*`, route => route.fulfill({ status: 200, json: categoriesPayload }))
+  await page.route(`${routes.listConversations.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.listConversations.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.notifications.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.notifications.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.silentReminders.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.silentReminders.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route('/api/v1/grievances/*/tasks*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/grievances/*/work-orders*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/grievances/*/field-evidence*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/history/search*', route =>
+    route.fulfill({ status: 200, json: { data: { items: [], fallbackNotice: null } } }),
+  )
+  await page.route('/api/v1/sla/clock*', route =>
+    route.fulfill({ status: 200, json: { data: { simulatedNow: null, updatedAt: null } } }),
+  )
+  await page.route(`/api/v1/grievances/${GRIEVANCE_ID}`, route =>
+    route.fulfill({ status: 200, json: routes.grievance.response.parse({ data: sampleDetail }) }),
+  )
+  await page.route(`/api/v1/grievances/${GRIEVANCE_ID}/events*`, route =>
+    route.fulfill({ status: 200, json: routes.timeline.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route('/api/v1/grievances/*/priority*', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          priority: 'HIGH',
+          severity: 'HIGH',
+          urgency: 'NEAR_TERM',
+          affectedPopulation: null,
+          policyDefaultPriority: 'HIGH',
+          floorApplied: false,
+          unknowns: ['affectedPopulation'],
+          requiresHumanReview: false,
+          sentimentIgnoredAsDriver: true,
+          duplicateCountIgnoredAsPopulation: true,
+          explanation: 'Standard high-priority water leak.',
+        },
+      },
+    }),
+  )
+  await page.route('/api/v1/grievances/*/escalation*', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          grievanceId: GRIEVANCE_ID,
+          currentLevel: 'DUTY_OFFICER',
+          currentOwnerRole: 'DUTY_OFFICER',
+          currentOwnerLabel: 'Water Desk',
+          nextDeadlineAt: '2026-12-30T10:00:00.000Z',
+          disputeReopenCount: 0,
+          requiresHumanIntervention: false,
+          humanInterventionReason: null,
+          originalDueAt: '2026-12-30T10:00:00.000Z',
+          originalSubmittedAt: '2026-12-29T10:00:00.000Z',
+          escalationHistory: [],
+          version: 1,
+          updatedAt: '2026-12-29T10:00:00.000Z',
+        },
+      },
+    }),
+  )
   await page.route(`${routes.grievances.path}*`, route =>
     route.fulfill({ status: 200, json: routes.grievances.response.parse({ data: [sampleGrievance], meta: { nextCursor: null } }) }),
   )
@@ -217,7 +289,7 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await expect(page).toHaveURL(/\/citizen$/)
 
   // Open detail from /citizen CaseRow link -> detail 503 retry succeeds -> timeline 503 retry succeeds
-  await page.getByRole('link', { name: dictionaries.en.openCaseCta }).first().click()
+  await page.getByRole('link', { name: dictionaries.en.citizenTrackAction }).first().click()
   await expect(page).toHaveURL(new RegExp(`/citizen/grievances/${GRIEVANCE_ID}$`))
   await expect(page.getByRole('alert')).toContainText(dictionaries.en.unavailable)
   await page.getByRole('button', { name: dictionaries.en.retry }).click()
@@ -273,7 +345,7 @@ test('citizen tracker detail shows routing receipt separately, newest-first time
   await page.setViewportSize({ width: 360, height: 800 })
   await page.getByRole('combobox', { name: dictionaries.hi.language }).selectOption('mr')
   await expect(page.getByRole('heading', { name: dictionaries.mr.progressTitle })).toBeVisible()
-  await expect(page.locator('.bottom-nav').getByRole('link', { name: dictionaries.mr.navTrack })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.bottom-nav').getByRole('link', { name: dictionaries.mr.navMyGrievances })).toHaveAttribute('aria-current', 'page')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('t09a-citizen-detail-mobile-mr.png'), fullPage: true })
 
@@ -323,6 +395,78 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   )
   await page.route(`${routes.departments.path}*`, route => route.fulfill({ status: 200, json: departmentsPayload }))
   await page.route(`${routes.categories.path}*`, route => route.fulfill({ status: 200, json: categoriesPayload }))
+  await page.route(`${routes.listConversations.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.listConversations.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.notifications.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.notifications.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.silentReminders.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.silentReminders.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route('/api/v1/grievances/*/tasks*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/grievances/*/work-orders*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/grievances/*/field-evidence*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/history/search*', route =>
+    route.fulfill({ status: 200, json: { data: { items: [], fallbackNotice: null } } }),
+  )
+  await page.route('/api/v1/sla/clock*', route =>
+    route.fulfill({ status: 200, json: { data: { simulatedNow: null, updatedAt: null } } }),
+  )
+  await page.route(`/api/v1/grievances/${GRIEVANCE_ID}`, route =>
+    route.fulfill({ status: 200, json: routes.grievance.response.parse({ data: sampleDetail }) }),
+  )
+  await page.route(`/api/v1/grievances/${GRIEVANCE_ID}/events*`, route =>
+    route.fulfill({ status: 200, json: routes.timeline.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route('/api/v1/grievances/*/priority*', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          priority: 'HIGH',
+          severity: 'HIGH',
+          urgency: 'NEAR_TERM',
+          affectedPopulation: null,
+          policyDefaultPriority: 'HIGH',
+          floorApplied: false,
+          unknowns: ['affectedPopulation'],
+          requiresHumanReview: false,
+          sentimentIgnoredAsDriver: true,
+          duplicateCountIgnoredAsPopulation: true,
+          explanation: 'Standard high-priority water leak.',
+        },
+      },
+    }),
+  )
+  await page.route('/api/v1/grievances/*/escalation*', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          grievanceId: GRIEVANCE_ID,
+          currentLevel: 'DUTY_OFFICER',
+          currentOwnerRole: 'DUTY_OFFICER',
+          currentOwnerLabel: 'Water Desk',
+          nextDeadlineAt: '2026-12-30T10:00:00.000Z',
+          disputeReopenCount: 0,
+          requiresHumanIntervention: false,
+          humanInterventionReason: null,
+          originalDueAt: '2026-12-30T10:00:00.000Z',
+          originalSubmittedAt: '2026-12-29T10:00:00.000Z',
+          escalationHistory: [],
+          version: 1,
+          updatedAt: '2026-12-29T10:00:00.000Z',
+        },
+      },
+    }),
+  )
   await page.route(`${routes.grievances.path}*`, route => {
     const url = new URL(route.request().url())
     seenQueries.push(url.search)
@@ -414,15 +558,15 @@ test('officer queue filters persist on return, previews/paginates/retries, mobil
   // Tablet (768px) + Hindi locale check
   await page.setViewportSize({ width: 768, height: 900 })
   await page.goto('/officer')
-  await page.locator('.officer-mobile-header select').selectOption('hi')
+  await page.locator('.staff-mobile-header select').selectOption('hi')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.hi.officerQueueTitle)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => [v.id, v.impact])).toEqual([])
 
   // Mobile (360px) + Marathi locale: brand mark and simulated notice stay visible, tapping card navigates directly
   await page.setViewportSize({ width: 360, height: 800 })
-  await page.locator('.officer-mobile-header select').selectOption('mr')
-  await expect(page.locator('.officer-mobile-header .brand')).toBeVisible()
+  await page.locator('.staff-mobile-header select').selectOption('mr')
+  await expect(page.locator('.staff-mobile-header .staff-rail-brand')).toBeVisible()
   await expect(page.getByText(dictionaries.mr.demoActionNotice)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('t09a-officer-queue-mobile.png'), fullPage: true })
@@ -442,6 +586,78 @@ test('intake confirmation receipt tracks directly to /citizen/grievances/:id', a
   )
   await page.route(`${routes.departments.path}*`, route => route.fulfill({ status: 200, json: departmentsPayload }))
   await page.route(`${routes.categories.path}*`, route => route.fulfill({ status: 200, json: categoriesPayload }))
+  await page.route(`${routes.listConversations.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.listConversations.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.notifications.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.notifications.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route(`${routes.silentReminders.path}*`, route =>
+    route.fulfill({ status: 200, json: routes.silentReminders.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route('/api/v1/grievances/*/tasks*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/grievances/*/work-orders*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/grievances/*/field-evidence*', route =>
+    route.fulfill({ status: 200, json: { data: [] } }),
+  )
+  await page.route('/api/v1/history/search*', route =>
+    route.fulfill({ status: 200, json: { data: { items: [], fallbackNotice: null } } }),
+  )
+  await page.route('/api/v1/sla/clock*', route =>
+    route.fulfill({ status: 200, json: { data: { simulatedNow: null, updatedAt: null } } }),
+  )
+  await page.route(`/api/v1/grievances/${GRIEVANCE_ID}`, route =>
+    route.fulfill({ status: 200, json: routes.grievance.response.parse({ data: sampleDetail }) }),
+  )
+  await page.route(`/api/v1/grievances/${GRIEVANCE_ID}/events*`, route =>
+    route.fulfill({ status: 200, json: routes.timeline.response.parse({ data: [], meta: { nextCursor: null } }) }),
+  )
+  await page.route('/api/v1/grievances/*/priority*', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          priority: 'HIGH',
+          severity: 'HIGH',
+          urgency: 'NEAR_TERM',
+          affectedPopulation: null,
+          policyDefaultPriority: 'HIGH',
+          floorApplied: false,
+          unknowns: ['affectedPopulation'],
+          requiresHumanReview: false,
+          sentimentIgnoredAsDriver: true,
+          duplicateCountIgnoredAsPopulation: true,
+          explanation: 'Standard high-priority water leak.',
+        },
+      },
+    }),
+  )
+  await page.route('/api/v1/grievances/*/escalation*', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          grievanceId: GRIEVANCE_ID,
+          currentLevel: 'DUTY_OFFICER',
+          currentOwnerRole: 'DUTY_OFFICER',
+          currentOwnerLabel: 'Water Desk',
+          nextDeadlineAt: '2026-12-30T10:00:00.000Z',
+          disputeReopenCount: 0,
+          requiresHumanIntervention: false,
+          humanInterventionReason: null,
+          originalDueAt: '2026-12-30T10:00:00.000Z',
+          originalSubmittedAt: '2026-12-29T10:00:00.000Z',
+          escalationHistory: [],
+          version: 1,
+          updatedAt: '2026-12-29T10:00:00.000Z',
+        },
+      },
+    }),
+  )
   await page.route(routes.conversations.path, route =>
     route.fulfill({ status: 200, json: routes.conversations.response.parse({ data: { conversationId: convId } }) }),
   )

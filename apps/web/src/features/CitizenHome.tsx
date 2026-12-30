@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowRight,
@@ -22,6 +22,7 @@ import { callApi, errorKeyForCode } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { LocaleKey } from '../lib/locale'
 import { AppLink, replaceQueryParam, useLocationSearch } from '../lib/router'
+import { formatIstDate } from './citizen-format'
 
 function parseStatusParam(locationSearch: string): string {
   const param = new URLSearchParams(locationSearch).get('status')
@@ -168,7 +169,6 @@ export function CitizenCasesView({
     updateStatusFilter('')
   }
 
-  const dateFormatter = useMemo(() => new Intl.DateTimeFormat(i18n.language), [i18n.language])
   const hasFilters = mode === 'list' && Boolean(search.trim() || statusFilter)
   const hasAwaitingConfirmation = mode === 'home' && cases.some(item => item.status === 'RESOLVED')
 
@@ -176,9 +176,9 @@ export function CitizenCasesView({
     const parts: string[] = []
     const deptName = item.departmentId ? departments.get(item.departmentId) : undefined
     if (deptName) parts.push(deptName)
-    parts.push(`${t('submittedOn')} ${dateFormatter.format(new Date(item.submittedAt))}`)
+    parts.push(`${t('submittedOn')} ${formatIstDate(item.submittedAt, i18n.language)}`)
     if (item.dueAt && item.status !== 'CLOSED') {
-      parts.push(`${t('dueOn')} ${dateFormatter.format(new Date(item.dueAt))}`)
+      parts.push(`${t('dueOn')} ${formatIstDate(item.dueAt, i18n.language)}`)
     }
     return parts.join(' · ')
   }
@@ -187,30 +187,15 @@ export function CitizenCasesView({
     <div className="citizen-view">
       <div className="view-header">
         <h1>{mode === 'home' ? t('citizenHomeTitle') : t('trackTitle')}</h1>
-        {mode === 'list' && (
-          <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
-            <Plus size={16} aria-hidden />
-            <span>{t('newGrievanceCta')}</span>
-          </AppLink>
-        )}
+        <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
+          <Plus size={16} aria-hidden />
+          <span>{t('newGrievanceCta')}</span>
+        </AppLink>
       </div>
 
       {mode === 'home' && (
         <>
-          <section className="quick-report-card" aria-labelledby="quick-report-heading">
-            <div>
-              <h2 id="quick-report-heading">{t('quickReportTitle')}</h2>
-              <p>{t('quickReportHint')}</p>
-            </div>
-            <div className="quick-report-actions">
-              <AppLink to="/citizen/new" navigate={navigate} className="btn-link">
-                <Plus size={16} aria-hidden />
-                <span>{t('newGrievanceCta')}</span>
-              </AppLink>
-            </div>
-          </section>
-
-          <div className="admin-kpi-grid" style={{ marginBottom: 16 }}>
+          <div className="admin-kpi-grid">
             <article className="admin-kpi-card">
               <span className="admin-kpi-label">{t('citizenSummaryActive')}</span>
               <strong className="admin-kpi-value tabular">

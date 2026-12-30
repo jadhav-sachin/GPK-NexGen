@@ -44,11 +44,10 @@ export function createSupabaseAuthGateway(
 ): SupabaseAuthGateway {
   const baseUrl = supabaseUrl.replace(/\/$/, '')
   return {
-    async signUp({ email, password, emailRedirectTo }) {
+    async signUp({ email, password }) {
       const { data, error } = await client().auth.signUp({
         email,
         password,
-        ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
       })
       if (error) {
         if (error.status === 429) {
@@ -216,15 +215,10 @@ export function createAuthService(options: SupabaseAuthServiceOptions): AuthServ
       return principal ? toSession(principal) : null
     },
     async signUpCitizen(input) {
-      const safeRedirect = sanitizeRedirectUrl(input.redirectTo, options.webOrigin)
-      if (!safeRedirect) {
-        throw new AuthServiceError('VALIDATION', 'Invalid redirect destination')
-      }
       const gateway = requireGateway()
       const result = await gateway.signUp({
         email: input.email.trim().toLowerCase(),
         password: input.password,
-        emailRedirectTo: safeRedirect,
       })
       if (!result.userId) {
         return {

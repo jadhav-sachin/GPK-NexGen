@@ -23,7 +23,7 @@ type ServerSpec = {
 const servers: readonly ServerSpec[] = [
   {
     name: 'web-review',
-    args: ['node_modules/vite/bin/vite.js', 'apps/web', '--host', '127.0.0.1', '--port', '5179'],
+    args: ['node_modules/vite/bin/vite.js', 'apps/web', '--host', '127.0.0.1', '--port', '5179', '--bypass-lock'],
     url: 'http://127.0.0.1:5179/review.html',
   },
   {

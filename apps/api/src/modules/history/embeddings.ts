@@ -156,7 +156,11 @@ export function createGeminiEmbeddingProvider(options: {
           `Expected ${texts.length} embeddings, received ${Array.isArray(embeddings) ? embeddings.length : 0}`,
         )
       }
-      return embeddings.map(item => validateEmbeddingVector(item.values, dimensions))
+      return embeddings.map(item => {
+        const vec = validateEmbeddingVector(item.values, dimensions)
+        const norm = Math.sqrt(vec.reduce((sum, v) => sum + v * v, 0))
+        return vec.map(v => v / norm)
+      })
     } finally {
       clearTimeout(timer)
     }

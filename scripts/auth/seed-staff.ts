@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { id as uuidSchema, language, sourceId } from '@nivaran/contracts'
+import { id as uuidSchema, language, operationalLevel, sourceId } from '@nivaran/contracts'
 import { createPgProfileRepository } from '../../apps/api/src/modules/auth/repository.js'
 import { sourceClient } from '../import/database.js'
 
@@ -8,6 +8,8 @@ const staffEntry = z.discriminatedUnion('role', [
     userId: uuidSchema,
     role: z.literal('officer'),
     departmentId: sourceId,
+    operationalLevel: operationalLevel.default('DUTY_OFFICER'),
+    displayName: z.string().trim().min(1).max(120).nullable().optional(),
     canReviewUnassigned: z.boolean().default(false),
     canAccessProtectedIdentity: z.boolean().default(false),
     preferredLanguage: language.default('en'),
@@ -16,6 +18,8 @@ const staffEntry = z.discriminatedUnion('role', [
     userId: uuidSchema,
     role: z.literal('admin'),
     departmentId: sourceId.nullable().default(null),
+    operationalLevel: operationalLevel.default('SENIOR_OFFICER'),
+    displayName: z.string().trim().min(1).max(120).nullable().optional(),
     canReviewUnassigned: z.boolean().default(true),
     canAccessProtectedIdentity: z.boolean().default(false),
     preferredLanguage: language.default('en'),
