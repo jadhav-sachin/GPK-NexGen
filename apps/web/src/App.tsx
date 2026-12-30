@@ -138,6 +138,7 @@ function Shell() {
         path === '/admin/reviews' ||
         path === '/admin/incidents' ||
         path === '/admin/alerts' ||
+        path === '/admin/activity' ||
         path === '/admin/policy'),
   )
   const isIntelligenceRailView = Boolean(
@@ -245,6 +246,7 @@ function Shell() {
         if (path === '/admin/reviews') return <ReviewsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/incidents') return <IncidentsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/alerts') return <AlertsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
+        if (path === '/admin/activity') return <IntelligenceCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/policy') return <PolicyLivePanel navigate={navigate} onSignOut={handleSignOut} />
         if (adminDetailId) {
           return <GrievanceDetailView grievanceId={adminDetailId} role="admin" navigate={navigate} />
