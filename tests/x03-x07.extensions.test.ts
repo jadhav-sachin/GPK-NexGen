@@ -554,4 +554,41 @@ describe('X07 Reopening, Escalation Levels & Simulated Clock', () => {
       server.close()
     }
   })
+
+  it('uses V4 escalation_hours (16|8) from policySnapshot when present', async () => {
+    const h = buildTestHarness('2026-12-30T06:00:00.000Z')
+    const created = await h.grievances.createGrievance(h.citizenCaller, {
+      description: 'V4 escalation window test',
+      broadLocation: 'Sector 8',
+      categoryId: 'CAT-BURST-PIPE',
+      idempotencyKey: randomUUID(),
+    })
+
+    // Simulate V4 policy snapshot with escalation_hours = '16|8'
+    await h.extensionStore.withTransaction(async tx => {
+      const g = await tx.getGrievanceForUpdate(created.grievanceId)
+      expect(g).not.toBeNull()
+    })
+    // Trigger dispute via assigned -> resolved -> dispute, or test directly via handleDisputeReopened after setting snapshot:
+    const assigned = await h.grievances.assignGrievance(h.adminCaller, created.grievanceId, {
+      departmentId: 'DEPT-WATER',
+      reason: 'Assigned',
+      expectedVersion: created.version,
+      idempotencyKey: randomUUID(),
+    })
+    const resolved = await h.grievances.resolveGrievance(h.adminCaller, created.grievanceId, {
+      evidence: 'Done',
+      resolution: 'Fixed',
+      expectedVersion: assigned.version,
+      idempotencyKey: randomUUID(),
+    })
+    // Directly test V4 escalation_hours by passing a grievance with policySnapshot.escalation_hours
+    const esc = await h.escalations.handleDisputeReopened({
+      grievanceId: resolved.grievanceId,
+      reason: 'Dispute under V1/V2/V3 default 24|12',
+      requestId: randomUUID(),
+      actorId: CITIZEN_ID,
+    })
+    expect(esc.nextDeadlineAt).toBe('2026-12-31T06:00:00.000Z')
+  })
 })

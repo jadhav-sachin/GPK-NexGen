@@ -39,9 +39,32 @@ function resolveWindowHours(
   grievance: StoredGrievance,
   targetLevel: 'SUPERVISOR' | 'SENIOR_OFFICER',
   defaults: { readonly SUPERVISOR: number; readonly SENIOR_OFFICER: number },
+  liveHours?: { readonly supervisorHours: number; readonly seniorHours: number } | null,
 ): number {
+  if (liveHours) {
+    const val = targetLevel === 'SUPERVISOR' ? liveHours.supervisorHours : liveHours.seniorHours
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      return val
+    }
+  }
   const snapshot = grievance.policySnapshot as Record<string, unknown> | null
   if (snapshot && typeof snapshot === 'object') {
+    const escObj = snapshot.escalationHours as Record<string, unknown> | undefined
+    if (escObj && typeof escObj === 'object') {
+      const val = targetLevel === 'SUPERVISOR' ? escObj.supervisorHours : escObj.seniorHours
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        return val
+      }
+    }
+    const escHours = snapshot.escalation_hours
+    if (typeof escHours === 'string') {
+      const parts = escHours.split('|').map(s => Number(s.trim()))
+      const idx = targetLevel === 'SUPERVISOR' ? 0 : 1
+      const val = parts[idx]
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        return val
+      }
+    }
     const key = targetLevel === 'SUPERVISOR' ? 'supervisorEscalationHours' : 'seniorEscalationHours'
     const val = snapshot[key]
     if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
@@ -221,7 +244,13 @@ export function createEscalationsService(deps: {
         return { kind: 'NOOP' as const, grievance, record: current, events }
       }
 
-      const windowHours = resolveWindowHours(grievance, nextLevel as 'SUPERVISOR' | 'SENIOR_OFFICER', defaultWindows)
+      const liveHours = tx.getLiveEscalationHours ? await tx.getLiveEscalationHours(grievanceId) : null
+      const windowHours = resolveWindowHours(
+        grievance,
+        nextLevel as 'SUPERVISOR' | 'SENIOR_OFFICER',
+        defaultWindows,
+        liveHours,
+      )
       const nextDeadlineAt = new Date(atDate.getTime() + windowHours * 3_600_000).toISOString()
       const workOrderIdemKey = deterministicUuidFromKey(`x07_esc:${dedupeKey}`)
       const dept = grievance.departmentId ? await policies.getDepartmentById(grievance.departmentId) : null

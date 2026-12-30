@@ -21,6 +21,7 @@ import { GrievanceDetailView } from './features/GrievanceDetail'
 import { IncidentsCenterView } from './features/IncidentsCenter'
 import { IntelligenceCenterView } from './features/IntelligenceCenter'
 import { OfficerQueueView } from './features/OfficerQueue'
+import { PolicyLivePanel } from './features/PolicyLivePanel'
 import { ReviewsCenterView } from './features/ReviewsCenter'
 
 function matchGrievanceDetailId(
@@ -93,7 +94,8 @@ function Shell() {
         path === '/admin/grievances' ||
         path === '/admin/reviews' ||
         path === '/admin/incidents' ||
-        path === '/admin/alerts'),
+        path === '/admin/alerts' ||
+        path === '/admin/policy'),
   )
   const isIntelligenceRailView = Boolean(
     isIntelligenceRoute &&
@@ -161,6 +163,7 @@ function Shell() {
         if (path === '/admin/reviews') return <ReviewsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/incidents') return <IncidentsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
         if (path === '/admin/alerts') return <AlertsCenterView role="admin" navigate={navigate} onSignOut={handleSignOut} />
+        if (path === '/admin/policy') return <PolicyLivePanel navigate={navigate} onSignOut={handleSignOut} />
         if (adminDetailId) {
           return <GrievanceDetailView grievanceId={adminDetailId} role="admin" navigate={navigate} />
         }

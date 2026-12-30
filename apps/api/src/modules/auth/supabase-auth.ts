@@ -122,16 +122,34 @@ export function createSupabaseAuthGateway(
       }
     },
     async hasVerifiedMfaFactor(accessToken: string) {
-      const response = await fetch(`${baseUrl}/auth/v1/user`, {
-        method: 'GET',
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${accessToken}`,
-        },
-        signal: AbortSignal.timeout(5000),
-      })
-      if (!response.ok) return false
-      const user = (await response.json()) as { factors?: Array<{ status?: string }> }
+      let response: Response
+      try {
+        response = await fetch(`${baseUrl}/auth/v1/user`, {
+          method: 'GET',
+          headers: {
+            apikey: supabaseAnonKey,
+            Authorization: `Bearer ${accessToken}`,
+          },
+          signal: AbortSignal.timeout(5000),
+        })
+      } catch {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Multi-factor authentication verification unavailable')
+      }
+      if (!response.ok) {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Multi-factor authentication verification failed')
+      }
+      let user: { factors?: Array<{ status?: string }> }
+      try {
+        user = (await response.json()) as { factors?: Array<{ status?: string }> }
+      } catch {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Invalid multi-factor authentication response')
+      }
+      if (!user || typeof user !== 'object') {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Invalid multi-factor authentication response')
+      }
+      if (user.factors !== undefined && !Array.isArray(user.factors)) {
+        throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Invalid multi-factor authentication factors')
+      }
       return Array.isArray(user.factors) && user.factors.some(f => f?.status === 'verified')
     },
   }
@@ -271,13 +289,21 @@ export function createAuthService(options: SupabaseAuthServiceOptions): AuthServ
         throw new AuthServiceError('FORBIDDEN', 'Staff or administrator access required')
       }
 
-      // Preserve privileged MFA requirements: never accept an aal1 session when MFA is enrolled.
+      // Preserve privileged MFA requirements: never accept an aal1 session when MFA is enrolled,
+      // and fail closed if the upstream MFA factor check errors or times out.
       if (
         (principal.profile.role === 'officer' || principal.profile.role === 'admin') &&
         claims.aal !== 'aal2' &&
         gateway.hasVerifiedMfaFactor
       ) {
-        const mfaEnrolled = await gateway.hasVerifiedMfaFactor(result.accessToken)
+        let mfaEnrolled: boolean
+        try {
+          mfaEnrolled = await gateway.hasVerifiedMfaFactor(result.accessToken)
+        } catch (error) {
+          await gateway.signOutLocal(result.accessToken).catch(() => {})
+          if (error instanceof AuthServiceError) throw error
+          throw new AuthServiceError('DEPENDENCY_UNAVAILABLE', 'Multi-factor authentication verification unavailable')
+        }
         if (mfaEnrolled) {
           await gateway.signOutLocal(result.accessToken).catch(() => {})
           throw new AuthServiceError('FORBIDDEN', 'Multi-factor authentication verification required')

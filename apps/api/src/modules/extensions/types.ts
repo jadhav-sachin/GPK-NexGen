@@ -54,6 +54,7 @@ export type StoredEscalationEvent = EscalationEvent & {
 export type ExtensionTx = {
   getGrievance(grievanceId: string): Promise<StoredGrievance | null>
   getGrievanceForUpdate(grievanceId: string): Promise<StoredGrievance | null>
+  getLiveEscalationHours?(grievanceId: string): Promise<{ supervisorHours: number; seniorHours: number } | null>
   getIdempotency(scope: string, callerId: string, idempotencyKey: string): Promise<ExtensionIdempotencyRecord | null>
   saveIdempotency(record: ExtensionIdempotencyRecord): Promise<void>
 

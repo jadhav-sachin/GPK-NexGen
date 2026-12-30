@@ -217,6 +217,23 @@ export function createPgExtensionStore(pool: Pool): ExtensionStore {
         const tx: ExtensionTx = {
           getGrievance: id => gTx.getGrievanceForUpdate(id),
           getGrievanceForUpdate: id => gTx.getGrievanceForUpdate(id),
+          async getLiveEscalationHours(grievanceId) {
+            const res = await client.query<{
+              supervisor_escalation_hours: number
+              senior_escalation_hours: number
+            }>(
+              `SELECT supervisor_escalation_hours, senior_escalation_hours
+                 FROM public.grievance_dynamic_state
+                WHERE grievance_id = $1`,
+              [grievanceId],
+            )
+            const row = res.rows[0]
+            if (!row) return null
+            return {
+              supervisorHours: row.supervisor_escalation_hours,
+              seniorHours: row.senior_escalation_hours,
+            }
+          },
           getIdempotency: (scope, callerId, key) => gTx.getIdempotency(scope, callerId, key),
           saveIdempotency: record => gTx.saveIdempotency(record),
 

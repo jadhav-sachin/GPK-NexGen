@@ -12,6 +12,15 @@ export {
   type ValidatedToolRegistry,
 } from './tool-registry.js'
 export {
+  createBoundedToolSelector,
+  selectDeterministicTool,
+  selectableToolName,
+  type BoundedToolSelectorOptions,
+  type SelectableToolName,
+  type ToolSelectionDecision,
+  type ToolSelectionInput,
+} from './tool-selector.js'
+export {
   createWorkflowOrchestrator,
   type WorkflowOrchestratorOptions,
   type WorkflowRunOutcome,

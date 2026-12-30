@@ -9,12 +9,14 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  ShieldCheck,
 } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 import { LocaleMenu } from './LocaleMenu'
 import { AppLink } from '../lib/router'
+import { getPolicyLiveStrings } from '../features/policy-live-locale'
 
-export type StaffSection = 'overview' | 'queue' | 'reviews' | 'incidents' | 'alerts' | 'intelligence'
+export type StaffSection = 'overview' | 'queue' | 'reviews' | 'incidents' | 'alerts' | 'intelligence' | 'policy'
 
 export function StaffShell({
   role,
@@ -35,7 +37,8 @@ export function StaffShell({
   onSignOut: () => Promise<void>
   children: ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const policyStrings = getPolicyLiveStrings(i18n.language)
   const basePath = role === 'admin' ? '/admin' : '/officer'
   const navLabel = role === 'admin' ? t('adminNavLabel') : t('officerNavLabel')
   const workspaceLabel = role === 'admin' ? t('adminWorkspaceLabel') : t('officerWorkspaceLabel')
@@ -49,6 +52,7 @@ export function StaffShell({
           { id: 'incidents' as const, to: '/admin/incidents', label: t('staffIncidentsNav'), icon: GitMerge },
           { id: 'alerts' as const, to: '/admin/alerts', label: t('staffAlertsNav'), icon: BellRing },
           { id: 'intelligence' as const, to: '/intelligence', label: t('staffIntelligenceNav'), icon: Activity },
+          { id: 'policy' as const, to: '/admin/policy', label: policyStrings.navLabel, icon: ShieldCheck },
         ]
       : [
           { id: 'queue' as const, to: '/officer', label: t('officerQueueNav'), icon: ListChecks },
