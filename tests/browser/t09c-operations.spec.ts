@@ -561,9 +561,9 @@ test('T09c admin overview, reviews, incidents, SLA alerts, staff actions, and en
   // Admin Overview (1440px)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(dictionaries.en.adminOverviewTitle)
-  await expect(page.locator('.staff-workload-list').getByText('Water Supply Dept')).toBeVisible()
-  await expect(page.locator('.staff-workload-list').getByText(dictionaries.en.unassignedLabel)).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('District Overview')
+  await expect(page.locator('.staff-panel .data-table').getByText('Water Supply Dept').first()).toBeVisible()
+  await expect(page.locator('.staff-panel .data-table').getByText(dictionaries.en.unassignedLabel).first()).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id)).toEqual([])
   await page.screenshot({ path: info.outputPath('t09c-admin-overview-1440.png'), fullPage: true })
 

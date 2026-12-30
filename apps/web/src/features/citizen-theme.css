@@ -2442,3 +2442,177 @@ button.cz-stat-card {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Phase 02: Citizen Resolution Feedback UI */
+.fb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fb-outcomes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fb-outcome-btn {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #ded5ec;
+  background: #ffffff;
+  color: #241936;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.fb-outcome-btn:hover {
+  background: #f8f4fe;
+}
+
+.fb-outcome-btn.is-selected.is-ok {
+  border-color: #16804a;
+  background: #eefbf4;
+  color: #105c35;
+}
+
+.fb-outcome-btn.is-selected.is-warn {
+  border-color: #c26a00;
+  background: #fff6e8;
+  color: #8a4b00;
+}
+
+.fb-outcome-btn.is-selected.is-danger {
+  border-color: #b42318;
+  background: #fef3f2;
+  color: #8a1911;
+}
+
+.fb-rating-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fb-rating-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #2e2242;
+}
+
+.fb-stars {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.fb-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b9aecb;
+  cursor: pointer;
+}
+
+.fb-star-btn:hover {
+  background: #f5effe;
+  color: #d97706;
+}
+
+.fb-star-btn.is-filled {
+  color: #d97706;
+}
+
+.fb-star-caption {
+  margin-left: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #5b4d70;
+}
+
+.fb-reason-wrap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .fb-outcomes,
+  .fb-reason-wrap {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Phase 03: Compact Collective Resolution Feedback Panel */
+.cf-panel {
+  border: 1px solid #e3d7f7;
+  background: #fbf9ff;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cf-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cf-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #ebe4f5;
+}
+
+.cf-bar-ok { background: #16804a; }
+.cf-bar-partial { background: #d97706; }
+.cf-bar-fail { background: #b42318; }
+
+.cf-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.cf-stats dt {
+  font-size: 0.72rem;
+  color: #6b5f80;
+}
+
+.cf-stats dd {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #1e1330;
+}
+
+.cf-summary,
+.cf-action {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #3d3152;
+}

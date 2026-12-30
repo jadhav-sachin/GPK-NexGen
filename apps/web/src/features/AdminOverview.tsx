@@ -344,7 +344,7 @@ export function AdminOverviewView({
                         <th>Department</th>
                         <th>Reason</th>
                         <th>Priority</th>
-                        <th />
+                        <th><span className="sr-only">Actions</span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -391,7 +391,7 @@ export function AdminOverviewView({
                     <tr>
                       <th>Department</th>
                       <th className="num-col">Grievances</th>
-                      <th />
+                      <th><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>

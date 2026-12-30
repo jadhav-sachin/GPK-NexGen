@@ -43,6 +43,36 @@ export const incidentMember = z.strictObject({
   reviewedAt: timestamp.nullable().optional(),
 })
 
+export const collectiveReviewLevel = z.enum([
+  'NONE',
+  'INDIVIDUAL_DISPUTE',
+  'INCIDENT_REASSESSMENT',
+  'HIGH_PRIORITY_REVIEW',
+  'SENIOR_INTERVENTION',
+])
+
+export const collectiveFeedbackSummary = z.strictObject({
+  resolutionCycleId: sourceId,
+  eligibleGrievances: z.int().nonnegative(),
+  eligibleCitizens: z.int().nonnegative(),
+  respondingCitizens: z.int().nonnegative(),
+  awaitingFeedbackCitizens: z.int().nonnegative(),
+  completelyResolvedCount: z.int().nonnegative(),
+  partiallyResolvedCount: z.int().nonnegative(),
+  unresolvedCount: z.int().nonnegative(),
+  failedOutcomesCount: z.int().nonnegative(),
+  failureRatePct: z.number().min(0).max(100),
+  participationRatePct: z.number().min(0).max(100),
+  averageRating: z.number().min(1).max(5).nullable(),
+  lowRatingsCount: z.int().nonnegative(),
+  reviewLevel: collectiveReviewLevel,
+  serviceQualityAlert: z.boolean(),
+  repeatedCycleFailure: z.boolean(),
+  commonReasons: z.array(z.strictObject({ reason: z.string().min(1).max(64), count: z.int().positive() })).max(10),
+  summary: text,
+  recommendedAction: text,
+})
+
 export const incident = z.strictObject({
   incidentId: id,
   version,
@@ -55,6 +85,7 @@ export const incident = z.strictObject({
   windowDays: z.number().positive().optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
+  collectiveFeedback: collectiveFeedbackSummary.nullable().optional(),
   members: z.array(incidentMember),
 })
 
@@ -69,3 +100,5 @@ export type MemberEvidence = z.infer<typeof memberEvidence>
 export type IncidentKind = z.infer<typeof incidentKind>
 export type IncidentStatus = z.infer<typeof incidentStatus>
 export type MemberRelation = z.infer<typeof memberRelation>
+export type CollectiveReviewLevel = z.infer<typeof collectiveReviewLevel>
+export type CollectiveFeedbackSummary = z.infer<typeof collectiveFeedbackSummary>

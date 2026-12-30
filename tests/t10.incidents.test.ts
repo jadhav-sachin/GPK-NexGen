@@ -685,14 +685,14 @@ describe('T10 incident service, authorization, preservation & HTTP API', () => {
       categoryId: 'C001',
       departmentId: 'D001',
       broadLocation: 'Nanded, Market Square',
-      identityHiding: true,
+      identityHiding: false,
       submittedAt: '2026-12-20T10:00:00.000Z',
     })
     const d1B = makeOperationalGrievance({
       categoryId: 'C001',
       departmentId: 'D001',
       broadLocation: 'Nanded, Market Square',
-      identityHiding: true,
+      identityHiding: false,
       submittedAt: '2026-12-21T10:00:00.000Z',
     })
     const unassignedA = makeOperationalGrievance({

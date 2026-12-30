@@ -11,9 +11,10 @@ import {
   Copy,
   History,
   Info,
+  Star,
   X,
 } from 'lucide-react'
-import { id as idSchema, priority as priorityEnum, status as statusEnum, type FieldVerificationRecord, type Grievance, type RouteResponse } from '@nivaran/contracts'
+import { id as idSchema, priority as priorityEnum, status as statusEnum, type DissatisfactionReason, type FeedbackOutcome, type FieldVerificationRecord, type Grievance, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { DepartmentTasksPanel } from '../components/DepartmentTasksPanel'
 import { Field } from '../components/Field'
@@ -138,6 +139,10 @@ export function GrievanceDetailView({
 
   // Citizen feedback state
   const [feedbackComment, setFeedbackComment] = useState('')
+  const [feedbackOutcome, setFeedbackOutcome] = useState<FeedbackOutcome | null>(null)
+  const [feedbackRating, setFeedbackRating] = useState<number | null>(null)
+  const [dissatisfactionReason, setDissatisfactionReason] = useState<DissatisfactionReason | ''>('')
+  const [dissatisfactionNote, setDissatisfactionNote] = useState('')
   const [feedbackBusy, setFeedbackBusy] = useState(false)
   const [feedbackNotice, setFeedbackNotice] = useState<{ tone: 'info' | 'error'; key: LocaleKey; requestId?: string | undefined } | null>(null)
 
@@ -323,7 +328,17 @@ export function GrievanceDetailView({
   async function submitFeedback(decision: 'CONFIRM' | 'DISPUTE') {
     if (!accessToken || !detail || detail.resolutionVersion === null || feedbackBusy) return
     const comment = feedbackComment.trim()
-    const cacheKey = `fb:${detail.grievanceId}:${detail.resolutionVersion}:${decision}:${comment}`
+    const effectiveOutcome: FeedbackOutcome =
+      feedbackOutcome ?? (decision === 'CONFIRM' ? 'COMPLETELY_RESOLVED' : 'NOT_RESOLVED')
+    if (decision === 'DISPUTE' && feedbackOutcome !== null && !dissatisfactionReason) {
+      setFeedbackNotice({ tone: 'error', key: 'fbReasonRequired' })
+      return
+    }
+    if (decision === 'DISPUTE' && dissatisfactionReason === 'OTHER' && !dissatisfactionNote.trim() && !comment) {
+      setFeedbackNotice({ tone: 'error', key: 'fbOtherNoteRequired' })
+      return
+    }
+    const cacheKey = `fb:${detail.grievanceId}:${detail.resolutionVersion}:${decision}:${effectiveOutcome}:${feedbackRating ?? ''}:${dissatisfactionReason}:${dissatisfactionNote.trim()}:${comment}`
     const idempotencyKey = stableKey(cacheKey)
     setFeedbackBusy(true)
     setFeedbackNotice(null)
@@ -335,6 +350,10 @@ export function GrievanceDetailView({
       input: {
         resolutionVersion: detail.resolutionVersion,
         decision,
+        ...(feedbackOutcome ? { outcome: effectiveOutcome } : {}),
+        ...(feedbackRating !== null ? { rating: feedbackRating } : {}),
+        ...(decision === 'DISPUTE' && dissatisfactionReason ? { dissatisfactionReason } : {}),
+        ...(decision === 'DISPUTE' && dissatisfactionNote.trim() ? { dissatisfactionNote: dissatisfactionNote.trim() } : {}),
         ...(comment ? { comment } : {}),
         idempotencyKey,
       },
@@ -358,6 +377,10 @@ export function GrievanceDetailView({
     }
     retryKeysRef.current.delete(cacheKey)
     setFeedbackComment('')
+    setFeedbackOutcome(null)
+    setFeedbackRating(null)
+    setDissatisfactionReason('')
+    setDissatisfactionNote('')
     setFeedbackNotice({
       tone: 'info',
       key: decision === 'CONFIRM' ? 'feedbackConfirmedNotice' : 'feedbackDisputedNotice',
@@ -681,8 +704,8 @@ export function GrievanceDetailView({
             )}
 
             {currentVersion !== null && (detail.status === 'RESOLVED' || detail.status === 'CLOSED') && (
-              <section className="cz-card" aria-labelledby="feedback-heading">
-                <h2 id="feedback-heading">{t('feedbackSectionTitle')}</h2>
+              <section className="cz-card fb-card" aria-labelledby="feedback-heading">
+                <h2 id="feedback-heading">{t('fbQuestionTitle')}</h2>
                 <p className="detail-sim-note" style={{ margin: 0 }}>
                   {t('feedbackCurrentVersionNote', { version: currentVersion })}
                 </p>
@@ -692,6 +715,83 @@ export function GrievanceDetailView({
                 {disputedCurrent && (
                   <StatePanel tone="info" message={t('feedbackAlreadyDisputed')} />
                 )}
+
+                <div className="fb-outcomes" role="radiogroup" aria-label={t('fbQuestionTitle')}>
+                  {([
+                    { value: 'COMPLETELY_RESOLVED' as const, label: t('fbOutcomeResolved'), tone: 'ok' },
+                    { value: 'PARTIALLY_RESOLVED' as const, label: t('fbOutcomePartial'), tone: 'warn' },
+                    { value: 'NOT_RESOLVED' as const, label: t('fbOutcomeUnresolved'), tone: 'danger' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={feedbackOutcome === opt.value}
+                      className={`fb-outcome-btn is-${opt.tone} ${feedbackOutcome === opt.value ? 'is-selected' : ''}`}
+                      onClick={() => setFeedbackOutcome(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="fb-rating-wrap">
+                  <span className="fb-rating-label">{t('fbRateTitle')}</span>
+                  <div className="fb-stars" role="group" aria-label={t('fbRateTitle')}>
+                    {[1, 2, 3, 4, 5].map(star => (
+                      <button
+                        key={star}
+                        type="button"
+                        className={`fb-star-btn ${feedbackRating !== null && star <= feedbackRating ? 'is-filled' : ''}`}
+                        aria-label={`${star} - ${t(`fbStar_${star}` as LocaleKey)}`}
+                        aria-pressed={feedbackRating === star}
+                        onClick={() => setFeedbackRating(prev => (prev === star ? null : star))}
+                      >
+                        <Star size={20} fill={feedbackRating !== null && star <= feedbackRating ? 'currentColor' : 'none'} aria-hidden />
+                      </button>
+                    ))}
+                    {feedbackRating !== null && (
+                      <span className="fb-star-caption">{t(`fbStar_${feedbackRating}` as LocaleKey)}</span>
+                    )}
+                  </div>
+                </div>
+
+                {(feedbackOutcome === 'PARTIALLY_RESOLVED' || feedbackOutcome === 'NOT_RESOLVED') && (
+                  <div className="fb-reason-wrap">
+                    <Field htmlFor="fb-dissatisfaction-reason" label={`${t('fbReasonLabel')} *`}>
+                      <select
+                        id="fb-dissatisfaction-reason"
+                        value={dissatisfactionReason}
+                        onChange={e => setDissatisfactionReason(e.target.value as DissatisfactionReason | '')}
+                      >
+                        <option value="">{t('fbReasonSelect')}</option>
+                        {([
+                          'PROBLEM_STILL_EXISTS',
+                          'WORK_INCOMPLETE',
+                          'RECURRED',
+                          'WRONG_LOCATION',
+                          'INCORRECT_INFO',
+                          'EVIDENCE_MISMATCH',
+                          'OTHER',
+                        ] as const).map(code => (
+                          <option key={code} value={code}>{t(`fbReason_${code}` as LocaleKey)}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    {dissatisfactionReason === 'OTHER' && (
+                      <Field htmlFor="fb-dissatisfaction-note" label={`${t('fbOtherNoteLabel')} *`}>
+                        <input
+                          id="fb-dissatisfaction-note"
+                          type="text"
+                          maxLength={500}
+                          value={dissatisfactionNote}
+                          onChange={e => setDissatisfactionNote(e.target.value)}
+                        />
+                      </Field>
+                    )}
+                  </div>
+                )}
+
                 <Field htmlFor="citizen-feedback-comment" label={t('feedbackCommentLabel')}>
                   <textarea
                     id="citizen-feedback-comment"
@@ -702,21 +802,39 @@ export function GrievanceDetailView({
                   />
                 </Field>
                 <div className="ops-actions-row">
-                  {detail.status === 'RESOLVED' && !confirmedCurrent && (
-                    <ActionButton disabled={feedbackBusy} onClick={() => void submitFeedback('CONFIRM')}>
-                      <CheckCircle2 size={15} aria-hidden />
-                      <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackConfirmCta')}</span>
-                    </ActionButton>
-                  )}
-                  {!disputedCurrent && (
+                  {feedbackOutcome !== null ? (
                     <ActionButton
-                      variant="secondary"
-                      disabled={feedbackBusy}
-                      onClick={() => void submitFeedback('DISPUTE')}
+                      disabled={
+                        feedbackBusy ||
+                        (feedbackOutcome === 'COMPLETELY_RESOLVED'
+                          ? detail.status !== 'RESOLVED' || confirmedCurrent
+                          : disputedCurrent)
+                      }
+                      onClick={() =>
+                        void submitFeedback(feedbackOutcome === 'COMPLETELY_RESOLVED' ? 'CONFIRM' : 'DISPUTE')
+                      }
                     >
-                      <CircleAlert size={15} aria-hidden />
-                      <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackDisputeCta')}</span>
+                      <span>{feedbackBusy ? t('feedbackSubmitting') : t('fbSubmitBtn')}</span>
                     </ActionButton>
+                  ) : (
+                    <>
+                      {detail.status === 'RESOLVED' && !confirmedCurrent && (
+                        <ActionButton disabled={feedbackBusy} onClick={() => void submitFeedback('CONFIRM')}>
+                          <CheckCircle2 size={15} aria-hidden />
+                          <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackConfirmCta')}</span>
+                        </ActionButton>
+                      )}
+                      {!disputedCurrent && (
+                        <ActionButton
+                          variant="secondary"
+                          disabled={feedbackBusy}
+                          onClick={() => void submitFeedback('DISPUTE')}
+                        >
+                          <CircleAlert size={15} aria-hidden />
+                          <span>{feedbackBusy ? t('feedbackSubmitting') : t('feedbackDisputeCta')}</span>
+                        </ActionButton>
+                      )}
+                    </>
                   )}
                 </div>
               </section>
@@ -766,11 +884,20 @@ export function GrievanceDetailView({
                               label={t(`feedbackDecision_${fb.decision}`)}
                               tone={fb.decision === 'CONFIRM' ? 'success' : 'danger'}
                             />
+                            {typeof fb.rating === 'number' && (
+                              <span className="case-row-meta tabular">{fb.rating}/5 ★</span>
+                            )}
+                            {fb.dissatisfactionReason && (
+                              <span className="detail-priority-chip">
+                                {t(`fbReason_${fb.dissatisfactionReason}` as LocaleKey)}
+                              </span>
+                            )}
                             <span className="case-row-meta tabular">v{fb.resolutionVersion}</span>
                             <time className="case-row-meta tabular" dateTime={fb.createdAt}>
                               {dateTimeFormatter.format(new Date(fb.createdAt))}
                             </time>
                           </div>
+                          {fb.dissatisfactionNote && <p>{fb.dissatisfactionNote}</p>}
                           {fb.comment && <p>{fb.comment}</p>}
                         </li>
                       ))}

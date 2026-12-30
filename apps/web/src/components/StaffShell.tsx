@@ -153,7 +153,6 @@ export function StaffShell({
           {
             label: staffStrings.navGroupOperations,
             items: [
-<<<<<<< HEAD
               { id: 'queue', to: '/admin/grievances', label: t('officerQueueNav'), icon: ListChecks },
               { id: 'reviews', to: '/admin/reviews', label: t('staffReviewsNav'), icon: ClipboardCheck, badge: pendingReviewsCount ?? undefined },
               { id: 'incidents', to: '/admin/incidents', label: t('staffIncidentsNav'), icon: GitMerge },
@@ -163,10 +162,6 @@ export function StaffShell({
           {
             label: staffStrings.navGroupOrg,
             items: [
-=======
-              { id: 'queue', to: '/admin/grievances', label: 'Grievances', icon: ListChecks },
-              { id: 'reviews', to: '/admin/reviews', label: 'Interventions', icon: ClipboardCheck },
->>>>>>> origin/feat-admin
               { id: 'departments', to: '/admin/departments', label: staffStrings.departmentsTitle, icon: Building2 },
             ],
           },
@@ -275,7 +270,6 @@ export function StaffShell({
       <div className="staff-main">
         <header className="staff-topbar">
           <div className="staff-topbar-context">
-<<<<<<< HEAD
             <span>{role === 'admin' ? staffStrings.districtContext : deptName}</span>
           </div>
           <div className="staff-topbar-actions">
@@ -303,24 +297,6 @@ export function StaffShell({
               <span className="staff-profile-meta">
                 <strong className="staff-profile-name">{officerNameDisplay}</strong>
                 {profileDisplayName && <span className="staff-profile-designation">{designationText}</span>}
-=======
-            <span>{role === 'admin' ? 'District Administration' : staffStrings.districtContext}</span>
-          </div>
-          <div className="staff-topbar-actions">
-            <span className="staff-sim-pill">{staffStrings.simulationBadge}</span>
-            <LocaleMenu hideIcon={role === 'admin'} />
-            <AppLink to="/account" navigate={navigate} className="staff-role-chip" aria-label={staffStrings.accountLink}>
-              <span className="staff-role-avatar" aria-hidden="true">{roleInitials}</span>
-              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
-                <span style={{ fontWeight: 600 }}>
-                  {role === 'admin' ? (levelText ?? 'District Admin') : workspaceLabel}
-                </span>
-                {role === 'admin' && (
-                  <span style={{ fontSize: '0.7rem', color: 'var(--adm-muted)', fontWeight: 500 }}>
-                    {staffStrings.roleAdmin}
-                  </span>
-                )}
->>>>>>> origin/feat-admin
               </span>
             </AppLink>
           </div>

@@ -30,6 +30,18 @@ export type StoredFeedback = {
   readonly citizenId: string
   readonly resolutionVersion: number
   readonly decision: FeedbackDecision
+  readonly outcome?: 'COMPLETELY_RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED' | null
+  readonly rating?: number | null
+  readonly dissatisfactionReason?:
+    | 'PROBLEM_STILL_EXISTS'
+    | 'WORK_INCOMPLETE'
+    | 'RECURRED'
+    | 'WRONG_LOCATION'
+    | 'INCORRECT_INFO'
+    | 'EVIDENCE_MISMATCH'
+    | 'OTHER'
+    | null
+  readonly dissatisfactionNote?: string | null
   readonly comment: string | null
   readonly idempotencyKey: string
   readonly createdAt: string
@@ -259,6 +271,18 @@ export interface GrievanceTx {
     readonly citizenId: string
     readonly resolutionVersion: number
     readonly decision: FeedbackDecision
+    readonly outcome?: 'COMPLETELY_RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED' | null
+    readonly rating?: number | null
+    readonly dissatisfactionReason?:
+      | 'PROBLEM_STILL_EXISTS'
+      | 'WORK_INCOMPLETE'
+      | 'RECURRED'
+      | 'WRONG_LOCATION'
+      | 'INCORRECT_INFO'
+      | 'EVIDENCE_MISMATCH'
+      | 'OTHER'
+      | null
+    readonly dissatisfactionNote?: string | null
     readonly comment: string | null
     readonly idempotencyKey: string
     readonly at: string

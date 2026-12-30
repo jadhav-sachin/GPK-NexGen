@@ -181,6 +181,18 @@ export function createIncidentService(deps: {
         throw new DomainError('NOT_FOUND', 'Grievance not found')
       }
 
+      // Sensitive or identity-protected grievances must never be automatically grouped.
+      if (loadedSource.sensitive || loadedSource.identityHiding) {
+        return {
+          grievanceId,
+          skippedReason: 'SENSITIVE_PROTECTED',
+          evaluatedCount: 0,
+          rejectedSkippedCount: 0,
+          proposedIncidents: [],
+          rejectedCandidates: [],
+        }
+      }
+
       // Missing location must never be silently grouped or merged.
       if (!normalizeBroadLocation(loadedSource.broadLocation)) {
         return {

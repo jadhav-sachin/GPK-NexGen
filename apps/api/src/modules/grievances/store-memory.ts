@@ -31,6 +31,18 @@ type Snapshot = {
     citizenId: string
     resolutionVersion: number
     decision: FeedbackDecision
+    outcome?: 'COMPLETELY_RESOLVED' | 'PARTIALLY_RESOLVED' | 'NOT_RESOLVED' | null
+    rating?: number | null
+    dissatisfactionReason?:
+      | 'PROBLEM_STILL_EXISTS'
+      | 'WORK_INCOMPLETE'
+      | 'RECURRED'
+      | 'WRONG_LOCATION'
+      | 'INCORRECT_INFO'
+      | 'EVIDENCE_MISMATCH'
+      | 'OTHER'
+      | null
+    dissatisfactionNote?: string | null
     comment: string | null
     idempotencyKey: string
     at: string
@@ -375,6 +387,10 @@ export function createInMemoryGrievanceStore(policyRepo?: PolicyRepository): Gri
           citizenId: f.citizenId,
           resolutionVersion: f.resolutionVersion,
           decision: f.decision,
+          outcome: f.outcome ?? null,
+          rating: f.rating ?? null,
+          dissatisfactionReason: f.dissatisfactionReason ?? null,
+          dissatisfactionNote: f.dissatisfactionNote ?? null,
           comment: f.comment,
           idempotencyKey: f.idempotencyKey,
           createdAt: f.at,
