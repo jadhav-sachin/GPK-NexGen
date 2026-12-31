@@ -12,7 +12,7 @@ export interface SpeechVoiceLike {
 
 export type VoiceMatchResult<T extends SpeechVoiceLike = SpeechVoiceLike> = {
   readonly voice: T | null
-  readonly matchKind: 'exact' | 'language' | 'unloaded' | 'none'
+  readonly matchKind: 'exact' | 'language' | 'scriptFallback' | 'unloaded' | 'none'
 }
 
 const TTS_MUTE_STORAGE_KEY = 'nivaran.tts.muted'
@@ -20,6 +20,8 @@ const DEVANAGARI_RE = /[\u0900-\u097F]/
 const LATIN_WORD_RE = /[A-Za-z]{2,}/g
 const MARATHI_CUE_RE = /ळ|आहे|आहेत|नाही|तुमच|माझ|कृपया[^.?!]*सांग|तक्रार|मसुदा|तातडी|पुष्टी|कराव|झाल/
 const HINDI_CUE_RE = /है|हैं|नहीं|कृपया[^.?!]*बता|आपक|शिकायत|तात्कालिक|पुष्टि|ड्राफ्ट|ड्राफ़्ट|करें/
+const ROMAN_MARATHI_RE = /\b(?:ahe|aahe|aahet|nahi|majha|maza|mazya|tumcha|tumchya|krupaya|takrar|sanga|jhal[aei]|zhal[aei]|karav[ae]|madhe|ithee|tithe)\b/i
+const ROMAN_HINDI_RE = /\b(?:hai|hain|nahin|mera|meri|mere|aapka|aapki|kripya|shikayat|batao|batayein|bataiye|kripya|kaise|kahan|bahut|jyada|paani|bijli|sadak)\b/i
 const FENCED_CODE_RE = /```[\s\S]*?```/g
 const INLINE_CODE_RE = /`([^`]+)`/g
 const URL_RE = /\bhttps?:\/\/\S+/gi
@@ -55,11 +57,21 @@ export function detectSpeechLocale(text: string, preferredLanguage: Language): S
     }
     return 'hi-IN'
   }
+  const hasRomanMarathi = ROMAN_MARATHI_RE.test(text)
+  const hasRomanHindi = ROMAN_HINDI_RE.test(text)
+  if (hasRomanMarathi && !hasRomanHindi) return 'mr-IN'
+  if (hasRomanHindi && !hasRomanMarathi) return 'hi-IN'
   const latinWords = text.match(LATIN_WORD_RE)
   if (latinWords && latinWords.length >= 2) {
     return 'en-IN'
   }
   return speechLocaleMap[preferredLanguage]
+}
+
+export function localeTagToLanguage(tag: SpeechLocaleTag): Language {
+  if (tag === 'mr-IN') return 'mr'
+  if (tag === 'hi-IN') return 'hi'
+  return 'en'
 }
 
 function voiceQualityScore(voice: SpeechVoiceLike): number {
@@ -105,7 +117,28 @@ export function selectBestVoice<T extends SpeechVoiceLike>(
     return { voice: best, matchKind: 'language' }
   }
 
-  // Do not silently substitute an unrelated language voice (e.g., English for Devanagari).
+  // Cross-script fallback for Devanagari languages: if no native Marathi (mr-IN) voice
+  // is installed on the OS/browser, use a Hindi (hi-IN) Devanagari voice (and vice versa)
+  // so citizens still hear natural Devanagari pronunciation instead of silence.
+  if (baseLang === 'mr' || baseLang === 'hi') {
+    const siblingLang = baseLang === 'mr' ? 'hi' : 'mr'
+    const siblingMatches = voices.filter(v => {
+      const norm = normalizeBcp47(v.lang)
+      return norm === siblingLang || norm.startsWith(`${siblingLang}-`)
+    })
+    if (siblingMatches.length > 0) {
+      const best = [...siblingMatches].sort((a, b) => voiceQualityScore(b) - voiceQualityScore(a))[0]!
+      return { voice: best, matchKind: 'scriptFallback' }
+    }
+    // Also allow any en-IN Indian-accent voice as a last resort before going silent.
+    const indianMatches = voices.filter(v => normalizeBcp47(v.lang) === 'en-in')
+    if (indianMatches.length > 0) {
+      const best = [...indianMatches].sort((a, b) => voiceQualityScore(b) - voiceQualityScore(a))[0]!
+      return { voice: best, matchKind: 'scriptFallback' }
+    }
+  }
+
+  // Do not silently substitute an unrelated language voice.
   return { voice: null, matchKind: 'none' }
 }
 

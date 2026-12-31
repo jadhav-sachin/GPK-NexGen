@@ -30,6 +30,16 @@ export type ExtractorFallbackEvent = {
 
 const MAX_CATEGORY_PAGES = 5
 
+function normalizeDraftStrings(draft: IntakeDraft): IntakeDraft {
+  return {
+    title: draft.title?.trim() || null,
+    description: draft.description?.trim() || null,
+    categoryId: draft.categoryId || null,
+    location: draft.location?.trim() || null,
+    urgency: draft.urgency || null,
+  }
+}
+
 function assertCitizenOwner(caller: HumanCaller, citizenId?: string): string {
   if (caller.principal.profile.role !== 'citizen') {
     throw new DomainError('FORBIDDEN', 'Only citizens can use conversational intake')
@@ -143,13 +153,14 @@ export function createIntakeService(deps: {
           submission = { grievanceId: record.grievanceId, reference, runId: record.runId }
         }
       }
+      const safeDraft = normalizeDraftStrings(record.draft)
       return {
         conversationId: record.conversationId,
         language: record.language,
         status: record.status,
-        draft: record.draft,
+        draft: safeDraft,
         draftVersion: record.draftVersion,
-        missingFields: computeMissingFields(record.draft),
+        missingFields: computeMissingFields(safeDraft),
         messages: messages.slice(-200).map(m => ({
           messageId: m.messageId,
           role: m.role,
@@ -287,10 +298,11 @@ export function createIntakeService(deps: {
         const validatedConfidence = extracted.malformedFallback
           ? null
           : normalizeExtractionConfidence(extracted.confidence)
+        const safeExtractedDraft = normalizeDraftStrings(extracted.draft)
         const updated = await tx.updateDraftVersioned(
           conversationId,
           current.draftVersion,
-          extracted.draft,
+          safeExtractedDraft,
           at,
           validatedConfidence,
         )
@@ -301,7 +313,8 @@ export function createIntakeService(deps: {
           messageId: randomUUID(),
           conversationId,
           role: 'citizen',
-          source: input.source,
+          // The messages_source_check DB constraint allows only ('text', 'transcript', 'assistant').
+          source: input.source === 'image' ? 'text' : input.source,
           content: messageContent,
           createdAt: at,
         })
@@ -314,11 +327,12 @@ export function createIntakeService(deps: {
           createdAt: at,
         })
 
+        const safeUpdatedDraft = normalizeDraftStrings(updated.draft)
         const dto: DraftReplyDto = {
           reply: extracted.reply,
-          draft: updated.draft,
+          draft: safeUpdatedDraft,
           draftVersion: updated.draftVersion,
-          missingFields: computeMissingFields(updated.draft),
+          missingFields: computeMissingFields(safeUpdatedDraft),
         }
         await tx.saveIdempotency({
           scope: `conversation_msg:${conversationId}`,

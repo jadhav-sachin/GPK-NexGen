@@ -221,35 +221,22 @@ export function AccountPreferencesView({
           role="dialog"
           aria-modal="true"
           aria-labelledby="account-forgot-title"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 60,
-            background: 'rgba(23, 32, 51, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
+          className="cz-modal-backdrop"
           onClick={closeResetModal}
         >
           <div
-            className="detail-card"
-            style={{ width: '100%', maxWidth: 440, padding: 24, display: 'grid', gap: 16 }}
+            className="detail-card cz-modal-card"
             onClick={e => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <h2 id="account-forgot-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>
-                {t('forgotTitle')}
-              </h2>
+            <div className="cz-modal-head">
+              <h2 id="account-forgot-title">{t('forgotTitle')}</h2>
               <button
                 type="button"
-                className="secondary-btn"
+                className="secondary-btn cz-modal-close"
                 aria-label="Close"
                 onClick={closeResetModal}
-                style={{ padding: 6 }}
               >
-                <X size={16} aria-hidden />
+                <X size={18} aria-hidden />
               </button>
             </div>
 

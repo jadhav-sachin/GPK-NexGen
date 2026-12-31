@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  FileEdit,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -21,7 +20,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import { language, routes, type RouteResponse } from '@nivaran/contracts'
+import { language, routes, type Language, type RouteResponse } from '@nivaran/contracts'
 import { ActionButton } from '../components/ActionButton'
 import { Field } from '../components/Field'
 import { StatePanel } from '../components/StatePanel'
@@ -36,7 +35,7 @@ import {
   type BrowserSpeechRecognition,
   type SpeechErrorKind,
 } from '../lib/speech'
-import { sanitizeSpeechText } from '../lib/tts'
+import { detectSpeechLocale, localeTagToLanguage, sanitizeSpeechText } from '../lib/tts'
 import { useSpeechSynthesis } from '../lib/useSpeechSynthesis'
 import {
   formatFileSizeKb,
@@ -194,6 +193,10 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   const tts = useSpeechSynthesis(speechState === 'recording')
   const { stop: stopTts } = tts
   const currentLang = language.safeParse(i18n.language).data ?? 'en'
+  const [activeSpeechLang, setActiveSpeechLang] = useState<Language>(currentLang)
+  useEffect(() => {
+    setActiveSpeechLang(currentLang)
+  }, [currentLang])
   const latestSpeakableAssistantTurn = [...turns]
     .reverse()
     .find(turn => turn.sender === 'assistant' && sanitizeSpeechText(turn.text).length > 0) ?? null
@@ -365,8 +368,7 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setSpeechError(null)
     setInterimTranscript('')
     const recognition = new Ctor()
-    const lng = language.safeParse(i18n.language).data ?? 'en'
-    recognition.lang = speechLocaleMap[lng]
+    recognition.lang = speechLocaleMap[activeSpeechLang]
     recognition.continuous = false
     recognition.interimResults = true
     let capturedFinal = false
@@ -431,21 +433,34 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     return false
   }, [clearAuth, navigate])
 
-  const reloadConversation = useCallback(async (id: string, preserveLocalDraft = false): Promise<boolean> => {
-    if (!accessToken) return false
+  const reloadConversation = useCallback(async (id: string, preserveLocalDraft = false): Promise<'ok' | 'notFound' | 'failed'> => {
+    if (!accessToken) return 'failed'
     reloadAbortRef.current?.abort()
     const controller = new AbortController()
     reloadAbortRef.current = controller
-    const res = await callApi({
+
+    let res = await callApi({
       route: 'conversation',
       params: { id },
       token: accessToken,
       signal: controller.signal,
     })
-    if (controller.signal.aborted) return false
+    if (controller.signal.aborted) return 'failed'
+    // One automatic retry on transient backend/network reset before surfacing an error.
+    if (!res.ok && (res.code === 'INTERNAL' || res.code === 'DEPENDENCY_UNAVAILABLE')) {
+      await new Promise(resolve => window.setTimeout(resolve, 400))
+      if (controller.signal.aborted) return 'failed'
+      res = await callApi({
+        route: 'conversation',
+        params: { id },
+        token: accessToken,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return 'failed'
+    }
     if (!res.ok) {
       handleAuthFailure(res.code)
-      return false
+      return res.code === 'NOT_FOUND' ? 'notFound' : 'failed'
     }
     const state = res.data.data
     setTurns(
@@ -471,17 +486,23 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
       setPendingOffline(false)
       setSubmission(state.submission)
     }
-    return true
+    return 'ok'
   }, [accessToken, handleAuthFailure, pendingOffline])
 
   useEffect(() => {
     if (!shouldRestoreFromUrlRef.current || !conversationId || !accessToken || submission) return
     shouldRestoreFromUrlRef.current = false
-    void reloadConversation(conversationId).then(ok => {
-      if (!ok && !reloadAbortRef.current?.signal.aborted) {
-        setReloadRetry({ preserveLocalDraft: false, reason: 'restore' })
-        setError({ message: t('errGeneric') })
+    void reloadConversation(conversationId).then(status => {
+      if (status === 'ok' || reloadAbortRef.current?.signal.aborted) return
+      if (status === 'notFound') {
+        writeStoredPendingIntake(null)
+        setConversationId(null)
+        autoStartAttemptedRef.current = false
+        window.history.replaceState(null, '', '/citizen/new')
+        return
       }
+      setReloadRetry({ preserveLocalDraft: false, reason: 'restore' })
+      setError({ message: t('errGeneric') })
     })
   }, [conversationId, accessToken, submission, reloadConversation, t])
 
@@ -517,12 +538,17 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
   }, [conversationId, accessToken, submission, startConversation])
 
   const handleConflict = useCallback(async (convId: string, requestId: string | undefined, preserveLocalDraft: boolean) => {
-    const reloaded = await reloadConversation(convId, preserveLocalDraft)
-    if (reloaded) {
+    const status = await reloadConversation(convId, preserveLocalDraft)
+    if (status === 'ok') {
       const msg = preserveLocalDraft ? t('errConflict') : t('errConflictReloaded')
       setReloadRetry(null)
       setInfoNotice(msg)
-      setError({ message: msg, requestId })
+      setError(null)
+    } else if (status === 'notFound') {
+      writeStoredPendingIntake(null)
+      setConversationId(null)
+      autoStartAttemptedRef.current = false
+      window.history.replaceState(null, '', '/citizen/new')
     } else {
       setReloadRetry({ preserveLocalDraft, reason: 'conflict' })
       setError({ message: t('errConflictReloadFailed'), requestId })
@@ -646,11 +672,14 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     setDraftVersion(reply.draftVersion)
     setMissingFields(reply.missingFields)
     setConfirmKey(crypto.randomUUID())
+    // Adapt spoken/recognition language to whichever language the citizen & assistant actually used.
+    const detectedLang = localeTagToLanguage(detectSpeechLocale(reply.reply, activeSpeechLang))
+    setActiveSpeechLang(detectedLang)
     // Always speak AI replies when the speaker toggle is enabled (unmuted),
     // regardless of whether the citizen typed, spoke, or uploaded a photo.
     tts.speak(reply.reply, {
       id: assistantTurnId,
-      preferredLanguage: currentLang,
+      preferredLanguage: detectedLang,
       delayMs: usedVoiceInput ? 140 : 60,
     })
   }
@@ -885,6 +914,9 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
     : t('assistantGreetingAnon')
 
   const otherDrafts = openDrafts.filter(d => d.conversationId !== conversationId)
+  const resumeDraftLabel = t('resumeDraftBtn', { count: otherDrafts.length })
+    .replace(/\s*\(\d+\)\s*$/, '')
+    .trim()
 
   return (
     <div className="intake-page">
@@ -898,8 +930,9 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
               aria-expanded={draftMenuOpen}
               onClick={() => setDraftMenuOpen(prev => !prev)}
             >
-              <FileEdit size={14} aria-hidden />
-              <span>{t('resumeDraftBtn', { count: otherDrafts.length })}</span>
+              <FileText size={16} aria-hidden />
+              <span>{resumeDraftLabel}</span>
+              <span className="cz-resume-draft-badge tabular">{otherDrafts.length}</span>
             </button>
             {draftMenuOpen && (
               <ul className="cz-resume-draft-menu" role="menu">
@@ -962,8 +995,8 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
                 variant="secondary"
                 onClick={() => {
                   const { preserveLocalDraft: preserve, reason } = reloadRetry
-                  void reloadConversation(conversationId, preserve).then(ok => {
-                    if (ok) {
+                  void reloadConversation(conversationId, preserve).then(status => {
+                    if (status === 'ok') {
                       setError(null)
                       if (reason === 'conflict') {
                         setInfoNotice(preserve ? t('errConflict') : t('errConflictReloaded'))
@@ -999,11 +1032,51 @@ export function CitizenIntakeView({ navigate }: { navigate: (to: string, replace
         <section className="cz-card cz-chat-card" aria-labelledby="chat-heading">
           <div className="cz-chat-header">
             <div className="cz-assistant-identity">
-              <span className="cz-assistant-avatar" aria-hidden="true">
-                <Bot size={18} />
+              <span
+                className={`cz-assistant-avatar${
+                  tts.speakingId !== null
+                    ? ' is-speaking'
+                    : sending
+                      ? ' is-thinking'
+                      : speechState === 'recording'
+                        ? ' is-listening'
+                        : ''
+                }`}
+                aria-hidden="true"
+              >
+                {tts.speakingId !== null || sending || speechState === 'recording' ? (
+                  <span className="cz-bot-wave">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : (
+                  <Bot size={18} />
+                )}
               </span>
               <div>
-                <h1 id="chat-heading" className="cz-chat-title">{t('assistantName')}</h1>
+                <div className="cz-assistant-title-row">
+                  <h1 id="chat-heading" className="cz-chat-title">{t('assistantName')}</h1>
+                  {tts.speakingId !== null && (
+                    <span className="cz-bot-state-pill is-speaking">
+                      <span className="tts-mini-wave" aria-hidden="true"><i /><i /><i /></span>
+                      <span>{t('ttsSpeaking')}</span>
+                    </span>
+                  )}
+                  {tts.speakingId === null && sending && (
+                    <span className="cz-bot-state-pill is-thinking">
+                      <Loader2 size={12} className="spin-icon" aria-hidden />
+                      <span>{attachedImage ? t('imageAnalyzing') : t('sendingMessage')}</span>
+                    </span>
+                  )}
+                  {tts.speakingId === null && !sending && speechState === 'recording' && (
+                    <span className="cz-bot-state-pill is-listening">
+                      <span className="tts-mini-wave" aria-hidden="true"><i /><i /><i /></span>
+                      <span>{t('voiceRecording')}</span>
+                    </span>
+                  )}
+                </div>
                 <span className="cz-assistant-sub">{t('assistantRole')}</span>
               </div>
             </div>
