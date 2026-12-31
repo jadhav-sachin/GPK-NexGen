@@ -1,3 +1,46 @@
+# Private configuration and local credentials
+.env
+.env.*
+.env-*
+.env~
+*.env
+!.env.example
+.local/
+.localdemo-employees.credentials.json
+*.pem
+*.crt
+*.key
+*.p12
+*.pfx
+
+# Dependencies and build outputs
+node_modules/
+dist/
+.vite/
+.vite-temp/
+*.tsbuildinfo
+.eslintcache
+*.log
+npm-debug.log*
+
+# Test outputs
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.auth/
+playwright/.cache/
+
+# Local provider state
+supabase/.temp/
+supabase/.branches/
+.vercel/
+
+# Editor and OS files
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
 # Logs
 logs
 *.log

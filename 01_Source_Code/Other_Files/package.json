@@ -1,41 +1,41 @@
 {
-    "name":  "nivaran-os",
-    "private":  true,
-    "version":  "0.0.0",
-    "type":  "module",
-    "engines":  {
-                    "node":  "\u003e=24.18.0 \u003c25",
-                    "npm":  "\u003e=11 \u003c12"
-                },
-    "packageManager":  "npm@11.16.0",
-    "scripts":  {
-                    "dev":  "npm run build:contracts \u0026\u0026 concurrently -k -n api,web \"npm --prefix ../Backend run dev\" \"npm --prefix ../Frontend run dev\"",
-                    "lint":  "node scripts/lint.mjs",
-                    "typecheck":  "tsc -b \u0026\u0026 tsc -p tsconfig.tests.json",
-                    "test":  "tsc -b ../Backend \u0026\u0026 vitest run",
-                    "build":  "tsc -b \u0026\u0026 npm --prefix ../Frontend run build",
-                    "release":  "node scripts/release/release.mjs",
-                    "start":  "npm --prefix ../Backend run start",
-                    "test:e2e":  "playwright test",
-                    "preinstall":  "npm --prefix packages/contracts ci \u0026\u0026 npm --prefix ../Backend ci \u0026\u0026 npm --prefix ../Frontend ci",
-                    "build:contracts":  "npm --prefix packages/contracts run build"
-                },
-    "devDependencies":  {
-                            "@axe-core/playwright":  "4.14.1",
-                            "@eslint/js":  "10.0.1",
-                            "@opentelemetry/sdk-trace":  "2.12.2",
-                            "@playwright/test":  "1.66.1",
-                            "@types/node":  "24.19.5",
-                            "@types/pg":  "8.23.1",
-                            "concurrently":  "10.1.0",
-                            "eslint":  "10.17.0",
-                            "eslint-plugin-react-hooks":  "7.1.1",
-                            "pg":  "8.23.1",
-                            "typescript":  "6.0.3",
-                            "typescript-eslint":  "8.77.0",
-                            "vitest":  "5.1.2"
-                        },
-    "dependencies":  {
-                         "@nivaran/contracts":  "file:packages/contracts"
-                     }
+  "name": "nivaran-os",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.18.0 <25",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.16.0",
+  "scripts": {
+    "dev": "npm run build:contracts && concurrently -k -n api,web \"npm --prefix ../Backend run dev\" \"npm --prefix ../Frontend run dev\"",
+    "lint": "node scripts/lint.mjs",
+    "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
+    "test": "tsc -b ../Backend && vitest run",
+    "build": "tsc -b && npm --prefix ../Frontend run build && node scripts/copy-frontend.mjs",
+    "release": "node scripts/release/release.mjs",
+    "start": "npm --prefix ../Backend run start",
+    "test:e2e": "playwright test",
+    "preinstall": "npm --prefix packages/contracts ci && npm --prefix ../Backend ci --include=dev && npm --prefix ../Frontend ci --include=dev",
+    "build:contracts": "npm --prefix packages/contracts run build"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@opentelemetry/sdk-trace": "2.12.2",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "concurrently": "10.1.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "pg": "8.23.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@nivaran/contracts": "file:packages/contracts"
+  }
 }

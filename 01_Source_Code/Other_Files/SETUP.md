@@ -38,3 +38,20 @@ npm.cmd run dev
 ```
 
 Open `http://localhost:5174`. The API health endpoint is `http://127.0.0.1:3317/api/v1/health` and reports `live` when running without a database.
+## Production deployment
+
+Use Node.js 24.18.0 or newer within 24.x and npm 11.x. Both services build from the four source folders directly. No reconstruction step is required.
+
+| Setting | Vercel | Render web service |
+| --- | --- | --- |
+| Root directory | `01_Source_Code/Other_Files` | `01_Source_Code` |
+| Install command | `npm ci` | Included in build |
+| Build command | `npm run build` | `cd Other_Files && npm ci && npm run build` |
+| Output directory | `dist` | N/A |
+| Start command | N/A | `cd Other_Files && npm start` |
+
+In Vercel, select Node.js 24.x and enable **Include source files outside of the Root Directory in the Build Step** so npm can access Backend and Frontend. The build replaces `Other_Files/dist` with the contents of `Frontend/dist`. The API rewrite targets `https://nivaran-os-api.onrender.com`. Client routes fall back to `/index.html`.
+
+In Render, set `NODE_VERSION=24.18.0`, `NODE_ENV=production` and `WEB_ORIGIN` to the HTTPS site origin without a trailing slash. Use Render's assigned `PORT`. Configure `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GEMINI_API_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` as service environment variables. Set `DATABASE_CA_FILE` if the database needs a custom CA. The API reads production configuration from the environment.
+
+Install, build and startup do not migrate or seed the database. Provision the schema separately. Startup runs the workflow and SLA workers. The health endpoint `/api/v1/health` checks database connectivity in production.
