@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Nivaran OS — Team GPK-NexGen
 
 Nivaran OS is a civic grievance redressal and operations platform built for HackFusion 4.0 by **Team GPK-NexGen**.
@@ -20,3 +21,6 @@ npm run typecheck
 npm run lint
 npm run dev
 ```
+=======
+# GPK-NexGen
+>>>>>>> origin/integration
