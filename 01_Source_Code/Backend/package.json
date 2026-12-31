@@ -1,0 +1,27 @@
+{
+    "name":  "@nivaran/api",
+    "private":  true,
+    "version":  "0.0.0",
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "tsx watch src/server.ts",
+                    "start":  "node dist/server.js",
+                    "build":  "tsc -b"
+                },
+    "dependencies":  {
+                         "@nivaran/contracts":  "file:../Other_Files/packages/contracts",
+                         "zod":  "4.6.7",
+                         "@google/genai":  "3.12.0",
+                         "@supabase/supabase-js":  "2.121.0",
+                         "@langfuse/otel":  "6.2.0",
+                         "@opentelemetry/api":  "1.9.0",
+                         "@opentelemetry/sdk-trace":  "2.12.2",
+                         "express":  "5.3.0",
+                         "pg":  "8.23.1"
+                     },
+    "devDependencies":  {
+                            "@types/express":  "5.0.6",
+                            "@types/pg":  "8.23.1",
+                            "tsx":  "4.23.16"
+                        }
+}

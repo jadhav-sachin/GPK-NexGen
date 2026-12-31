@@ -1,0 +1,16 @@
+{
+    "files":  [
+
+              ],
+    "references":  [
+                       {
+                           "path":  "packages/contracts"
+                       },
+                       {
+                           "path":  "../Backend"
+                       },
+                       {
+                           "path":  "../Frontend"
+                       }
+                   ]
+}
