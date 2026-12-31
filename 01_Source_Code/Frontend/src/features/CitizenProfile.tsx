@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import {
   BadgeCheck,
   Bell,
+  Building2,
   Calendar,
   Check,
   Eye,
@@ -54,6 +55,7 @@ export function CitizenProfileView({
   const [city, setCity] = useState(profileDetails?.city ?? '')
   const [savingProfile, setSavingProfile] = useState(false)
   const [profileNotice, setProfileNotice] = useState<{ tone: 'info' | 'error'; message: string } | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<{ fullName?: string | undefined; phone?: string | undefined }>({})
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -124,6 +126,7 @@ export function CitizenProfileView({
     setLocality(profileDetails?.locality ?? '')
     setCity(profileDetails?.city ?? '')
     setProfileNotice(null)
+    setFieldErrors({})
     setEditing(true)
   }
 
@@ -133,6 +136,7 @@ export function CitizenProfileView({
     setLocality(profileDetails?.locality ?? '')
     setCity(profileDetails?.city ?? '')
     setProfileNotice(null)
+    setFieldErrors({})
     setEditing(false)
   }
 
@@ -144,14 +148,19 @@ export function CitizenProfileView({
     const trimmedLocality = locality.trim()
     const trimmedCity = city.trim()
 
+    const nextErrors: { fullName?: string | undefined; phone?: string | undefined } = {}
     if (!trimmedName) {
-      setProfileNotice({ tone: 'error', message: t('profileNameRequired') })
-      return
+      nextErrors.fullName = t('profileNameRequired')
     }
     if (trimmedPhone && !/^[+\d\s()-]{7,20}$/.test(trimmedPhone)) {
-      setProfileNotice({ tone: 'error', message: t('profilePhoneInvalid') })
+      nextErrors.phone = t('profilePhoneInvalid')
+    }
+    if (nextErrors.fullName || nextErrors.phone) {
+      setFieldErrors(nextErrors)
+      setProfileNotice({ tone: 'error', message: nextErrors.fullName ?? nextErrors.phone ?? t('errValidation') })
       return
     }
+    setFieldErrors({})
 
     const parsed = routes.updateProfile.input.safeParse({
       displayName: trimmedName,
@@ -260,10 +269,18 @@ export function CitizenProfileView({
   const initials = extractInitials(profileDetails)
   const displayName = profileDetails?.displayName?.trim() || t('roleCitizenLabel')
   const emailDisplay = profileDetails?.email || t('profileNotProvided')
+  const filledFields = [
+    profileDetails?.displayName?.trim(),
+    profileDetails?.phone?.trim(),
+    profileDetails?.locality?.trim(),
+    profileDetails?.city?.trim(),
+  ].filter(Boolean).length
+  const totalFields = 4
+  const completionPct = Math.round((filledFields / totalFields) * 100)
 
   return (
-    <div className="citizen-view">
-      <div className="view-header">
+    <div className="citizen-view cz-profile-page">
+      <div className="view-header cz-profile-page-head">
         <div>
           <h1>{t('profileTitle')}</h1>
           <p className="demo-banner">{t('profileSubtitle')}</p>
@@ -275,11 +292,11 @@ export function CitizenProfileView({
 
       {!loading && (
         <div className="cz-profile-stack">
-          {/* Profile Overview Card */}
-          <section className="cz-card cz-profile-overview" aria-labelledby="profile-overview-name">
+          {/* Compact Profile Identity Header */}
+          <section className="cz-card cz-profile-header-card" aria-labelledby="profile-overview-name">
             <div className="cz-profile-identity">
               <span className="cz-profile-avatar-lg" aria-hidden="true">
-                {initials ?? <User size={26} />}
+                {initials ?? <User size={24} />}
               </span>
               <div className="cz-profile-identity-text">
                 <div className="cz-profile-name-row">
@@ -304,22 +321,34 @@ export function CitizenProfileView({
                     </span>
                   )}
                 </div>
+                {profileDetails && (
+                  <div className="cz-profile-completion">
+                    <div className="cz-profile-completion-bar" role="progressbar" aria-valuenow={completionPct} aria-valuemin={0} aria-valuemax={100} aria-label="Profile completion">
+                      <span style={{ width: `${completionPct}%` }} />
+                    </div>
+                    <span className="cz-profile-completion-text tabular">
+                      {completionPct === 100 ? '100% complete' : `${completionPct}% complete (${filledFields}/${totalFields})`}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
+            {!editing && (
+              <div className="cz-profile-header-action">
+                <ActionButton type="button" variant="secondary" onClick={startEditing}>
+                  <Pencil size={15} aria-hidden />
+                  <span>{t('profileEditBtn')}</span>
+                </ActionButton>
+              </div>
+            )}
           </section>
 
-          {/* 60 / 40 Responsive Two-Column Layout */}
+          {/* Balanced 59 / 41 Responsive Two-Column Dashboard */}
           <div className="cz-profile-grid">
-            {/* LEFT: Personal Information (60%) */}
-            <section className="cz-card" aria-labelledby="personal-info-heading">
+            {/* LEFT: Personal Information */}
+            <section className="cz-card cz-profile-info-card" aria-labelledby="personal-info-heading">
               <div className="cz-card-head">
                 <h2 id="personal-info-heading">{t('profilePersonalInfo')}</h2>
-                {!editing && (
-                  <ActionButton type="button" variant="secondary" onClick={startEditing}>
-                    <Pencil size={15} aria-hidden />
-                    <span>{t('profileEditBtn')}</span>
-                  </ActionButton>
-                )}
               </div>
 
               {profileNotice && (
@@ -328,59 +357,73 @@ export function CitizenProfileView({
 
               {editing ? (
                 <form className="cz-profile-form" onSubmit={e => void handleSaveProfile(e)} noValidate>
-                  <Field htmlFor="profile-fullname" label={t('profileFullNameLabel')}>
-                    <input
-                      id="profile-fullname"
-                      type="text"
-                      maxLength={120}
-                      required
-                      value={fullName}
-                      onChange={e => setFullName(e.target.value)}
-                    />
-                  </Field>
+                  <div className="cz-profile-form-grid">
+                    <Field htmlFor="profile-fullname" label={`${t('profileFullNameLabel')} *`}>
+                      <input
+                        id="profile-fullname"
+                        type="text"
+                        maxLength={120}
+                        required
+                        aria-invalid={Boolean(fieldErrors.fullName)}
+                        value={fullName}
+                        onChange={e => {
+                          setFullName(e.target.value)
+                          if (fieldErrors.fullName) setFieldErrors(prev => ({ ...prev, fullName: undefined }))
+                        }}
+                      />
+                      {fieldErrors.fullName && <span className="field-error">{fieldErrors.fullName}</span>}
+                    </Field>
 
-                  <Field htmlFor="profile-email-ro" label={t('emailLabel')} hint={t('profileEmailReadOnlyHint')}>
-                    <input
-                      id="profile-email-ro"
-                      type="email"
-                      value={profileDetails?.email ?? ''}
-                      readOnly
-                      disabled
-                    />
-                  </Field>
+                    <Field htmlFor="profile-phone" label={t('profilePhoneLabel')}>
+                      <input
+                        id="profile-phone"
+                        type="tel"
+                        maxLength={32}
+                        aria-invalid={Boolean(fieldErrors.phone)}
+                        placeholder={t('profilePhonePlaceholder')}
+                        value={phone}
+                        onChange={e => {
+                          setPhone(e.target.value)
+                          if (fieldErrors.phone) setFieldErrors(prev => ({ ...prev, phone: undefined }))
+                        }}
+                      />
+                      {fieldErrors.phone && <span className="field-error">{fieldErrors.phone}</span>}
+                    </Field>
 
-                  <Field htmlFor="profile-phone" label={t('profilePhoneLabel')}>
-                    <input
-                      id="profile-phone"
-                      type="tel"
-                      maxLength={32}
-                      placeholder={t('profilePhonePlaceholder')}
-                      value={phone}
-                      onChange={e => setPhone(e.target.value)}
-                    />
-                  </Field>
+                    <Field htmlFor="profile-email-ro" label={t('emailLabel')} hint={t('profileEmailReadOnlyHint')}>
+                      <input
+                        id="profile-email-ro"
+                        type="email"
+                        value={profileDetails?.email ?? ''}
+                        readOnly
+                        disabled
+                      />
+                    </Field>
 
-                  <Field htmlFor="profile-locality" label={t('profileLocalityLabel')}>
-                    <input
-                      id="profile-locality"
-                      type="text"
-                      maxLength={200}
-                      placeholder={t('profileLocalityPlaceholder')}
-                      value={locality}
-                      onChange={e => setLocality(e.target.value)}
-                    />
-                  </Field>
+                    <Field htmlFor="profile-city" label={t('profileCityLabel')}>
+                      <input
+                        id="profile-city"
+                        type="text"
+                        maxLength={120}
+                        placeholder={t('profileCityPlaceholder')}
+                        value={city}
+                        onChange={e => setCity(e.target.value)}
+                      />
+                    </Field>
 
-                  <Field htmlFor="profile-city" label={t('profileCityLabel')}>
-                    <input
-                      id="profile-city"
-                      type="text"
-                      maxLength={120}
-                      placeholder={t('profileCityPlaceholder')}
-                      value={city}
-                      onChange={e => setCity(e.target.value)}
-                    />
-                  </Field>
+                    <div className="cz-profile-span-2">
+                      <Field htmlFor="profile-locality" label={t('profileLocalityLabel')}>
+                        <input
+                          id="profile-locality"
+                          type="text"
+                          maxLength={200}
+                          placeholder={t('profileLocalityPlaceholder')}
+                          value={locality}
+                          onChange={e => setLocality(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                  </div>
 
                   <div className="cz-profile-form-actions">
                     <ActionButton type="submit" disabled={savingProfile}>
@@ -394,78 +437,109 @@ export function CitizenProfileView({
                   </div>
                 </form>
               ) : (
-                <dl className="cz-profile-dl">
-                  <div className="cz-profile-dl-row">
-                    <dt>
-                      <User size={15} aria-hidden />
-                      <span>{t('profileFullNameLabel')}</span>
-                    </dt>
-                    <dd>{profileDetails?.displayName || t('profileNotProvided')}</dd>
+                <div className="cz-info-sections">
+                  <div className="cz-info-grid">
+                    <div className="cz-info-item">
+                      <span className="cz-info-label">
+                        <User size={14} aria-hidden />
+                        <span>{t('profileFullNameLabel')}</span>
+                      </span>
+                      <span className="cz-info-value">{profileDetails?.displayName || t('profileNotProvided')}</span>
+                    </div>
+
+                    <div className="cz-info-item">
+                      <span className="cz-info-label">
+                        <Mail size={14} aria-hidden />
+                        <span>{t('emailLabel')}</span>
+                      </span>
+                      <span className="cz-info-value cz-wrap-anywhere">{emailDisplay}</span>
+                    </div>
+
+                    <div className="cz-info-item">
+                      <span className="cz-info-label">
+                        <Phone size={14} aria-hidden />
+                        <span>{t('profilePhoneLabel')}</span>
+                      </span>
+                      <span className={`cz-info-value tabular${profileDetails?.phone ? '' : ' is-empty'}`}>
+                        {profileDetails?.phone || t('profileNotProvided')}
+                      </span>
+                    </div>
+
+                    <div className="cz-info-item">
+                      <span className="cz-info-label">
+                        <Building2 size={14} aria-hidden />
+                        <span>{t('profileCityLabel')}</span>
+                      </span>
+                      <span className={`cz-info-value${profileDetails?.city ? '' : ' is-empty'}`}>
+                        {profileDetails?.city || t('profileNotProvided')}
+                      </span>
+                    </div>
+
+                    <div className="cz-info-item cz-info-span-2">
+                      <span className="cz-info-label">
+                        <MapPin size={14} aria-hidden />
+                        <span>{t('profileLocalityLabel')}</span>
+                      </span>
+                      <span className={`cz-info-value cz-wrap-anywhere${profileDetails?.locality ? '' : ' is-empty'}`}>
+                        {profileDetails?.locality || t('profileNotProvided')}
+                      </span>
+                    </div>
                   </div>
-                  <div className="cz-profile-dl-row">
-                    <dt>
-                      <Mail size={15} aria-hidden />
-                      <span>{t('emailLabel')}</span>
-                    </dt>
-                    <dd>{emailDisplay}</dd>
-                  </div>
-                  <div className="cz-profile-dl-row">
-                    <dt>
-                      <Phone size={15} aria-hidden />
-                      <span>{t('profilePhoneLabel')}</span>
-                    </dt>
-                    <dd className="tabular">{profileDetails?.phone || t('profileNotProvided')}</dd>
-                  </div>
-                  <div className="cz-profile-dl-row">
-                    <dt>
-                      <MapPin size={15} aria-hidden />
-                      <span>{t('profileLocalityLabel')}</span>
-                    </dt>
-                    <dd>{profileDetails?.locality || t('profileNotProvided')}</dd>
-                  </div>
-                  <div className="cz-profile-dl-row">
-                    <dt>
-                      <MapPin size={15} aria-hidden />
-                      <span>{t('profileCityLabel')}</span>
-                    </dt>
-                    <dd>{profileDetails?.city || t('profileNotProvided')}</dd>
-                  </div>
-                </dl>
+                </div>
               )}
             </section>
 
-            {/* RIGHT: Account Settings (40%) */}
+            {/* RIGHT: Organized Preferences & Security Cards */}
             <aside className="cz-profile-aside">
-              {/* A. Preferences */}
-              <section className="cz-card" aria-labelledby="profile-prefs-heading">
+              {/* Combined Preferences Card (Language + Notifications) */}
+              <section className="cz-card cz-settings-card" aria-labelledby="profile-prefs-heading">
                 <div className="cz-card-head">
-                  <h2 id="profile-prefs-heading" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <h2 id="profile-prefs-heading" className="cz-card-title-icon">
                     <Globe size={16} aria-hidden />
                     <span>{t('profilePreferencesTitle')}</span>
                   </h2>
                 </div>
-                <Field htmlFor="profile-language-select" label={t('accountLanguageLabel')} hint={t('accountLanguageHint')}>
-                  <select
-                    id="profile-language-select"
-                    value={currentLang}
-                    onChange={e => {
-                      const parsed = language.safeParse(e.target.value)
-                      if (parsed.success) void handleLanguageChange(parsed.data)
-                    }}
-                  >
-                    {language.options.map(code => (
-                      <option key={code} value={code} lang={code}>
-                        {LABELS[code]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+
+                <div className="cz-settings-group">
+                  <Field htmlFor="profile-language-select" label={t('accountLanguageLabel')}>
+                    <select
+                      id="profile-language-select"
+                      value={currentLang}
+                      onChange={e => {
+                        const parsed = language.safeParse(e.target.value)
+                        if (parsed.success) void handleLanguageChange(parsed.data)
+                      }}
+                    >
+                      {language.options.map(code => (
+                        <option key={code} value={code} lang={code}>
+                          {LABELS[code]}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+
+                <div className="cz-settings-divider" />
+
+                <div className="cz-settings-group cz-notif-pref-item">
+                  <div className="cz-notif-pref-copy">
+                    <span className="cz-notif-pref-label">
+                      <Bell size={14} aria-hidden />
+                      <strong>{t('profileNotifMandatoryTitle')}</strong>
+                    </span>
+                    <p>{t('profileNotifMandatoryBody')}</p>
+                  </div>
+                  <span className="cz-verified-badge cz-shrink-0">
+                    <ShieldCheck size={13} aria-hidden />
+                    <span>{t('profileNotifActive')}</span>
+                  </span>
+                </div>
               </section>
 
-              {/* B. Account Security */}
-              <section className="cz-card" aria-labelledby="profile-security-heading">
+              {/* Combined Account Security & Session Card */}
+              <section className="cz-card cz-settings-card" aria-labelledby="profile-security-heading">
                 <div className="cz-card-head">
-                  <h2 id="profile-security-heading" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <h2 id="profile-security-heading" className="cz-card-title-icon">
                     <KeyRound size={16} aria-hidden />
                     <span>{t('profileSecurityTitle')}</span>
                   </h2>
@@ -475,52 +549,32 @@ export function CitizenProfileView({
                   <StatePanel tone={passwordNotice.tone} message={passwordNotice.message} />
                 )}
 
-                <div className="cz-profile-pw-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                <div className="cz-security-row">
                   <ActionButton type="button" variant="secondary" onClick={() => setPasswordModalOpen(true)}>
-                    {t('profileUpdatePasswordBtn')}
+                    <KeyRound size={15} aria-hidden />
+                    <span>{t('profileUpdatePasswordBtn')}</span>
                   </ActionButton>
                   <AppLink to="/forgot-password" navigate={navigate} className="cz-link-inline">
                     {t('forgotLink')}
                   </AppLink>
                 </div>
-              </section>
 
-              {/* C. Notification Preferences */}
-              <section className="cz-card" aria-labelledby="profile-notif-prefs-heading">
-                <div className="cz-card-head">
-                  <h2 id="profile-notif-prefs-heading" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <Bell size={16} aria-hidden />
-                    <span>{t('profileNotifPrefsTitle')}</span>
-                  </h2>
-                </div>
-                <div className="cz-notif-pref-item">
-                  <div>
-                    <strong>{t('profileNotifMandatoryTitle')}</strong>
-                    <p>{t('profileNotifMandatoryBody')}</p>
+                <div className="cz-settings-divider" />
+
+                <div className="cz-session-row">
+                  <div className="cz-session-copy">
+                    <strong>{t('profileSessionTitle')}</strong>
+                    <p>{t('profileSessionNote')}</p>
                   </div>
-                  <span className="cz-verified-badge">
-                    <ShieldCheck size={14} aria-hidden />
-                    <span>{t('profileNotifActive')}</span>
-                  </span>
-                </div>
-              </section>
-
-              {/* D. Session Management */}
-              <section className="cz-card" aria-labelledby="profile-session-heading">
-                <div className="cz-card-head">
-                  <h2 id="profile-session-heading">{t('profileSessionTitle')}</h2>
-                </div>
-                <p className="detail-sim-note" style={{ margin: 0 }}>{t('profileSessionNote')}</p>
-                <div>
-                  <ActionButton
+                  <button
                     type="button"
-                    variant="secondary"
+                    className="btn-danger-ghost cz-signout-btn"
                     disabled={signingOut}
                     onClick={() => void handleSignOutClick()}
                   >
                     <LogOut size={15} aria-hidden />
                     <span>{t('signOut')}</span>
-                  </ActionButton>
+                  </button>
                 </div>
               </section>
             </aside>
@@ -533,35 +587,22 @@ export function CitizenProfileView({
           role="dialog"
           aria-modal="true"
           aria-labelledby="profile-pw-modal-title"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 60,
-            background: 'rgba(23, 32, 51, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
+          className="cz-modal-backdrop"
           onClick={closePasswordModal}
         >
           <div
-            className="cz-card"
-            style={{ width: '100%', maxWidth: 440, padding: 24, display: 'grid', gap: 16 }}
+            className="cz-card cz-modal-card"
             onClick={e => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <h2 id="profile-pw-modal-title" style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>
-                {t('profileUpdatePasswordBtn')}
-              </h2>
+            <div className="cz-modal-head">
+              <h2 id="profile-pw-modal-title">{t('profileUpdatePasswordBtn')}</h2>
               <button
                 type="button"
-                className="secondary-btn"
+                className="secondary-btn cz-modal-close"
                 aria-label="Close"
                 onClick={closePasswordModal}
-                style={{ padding: 6 }}
               >
-                <X size={16} aria-hidden />
+                <X size={18} aria-hidden />
               </button>
             </div>
 

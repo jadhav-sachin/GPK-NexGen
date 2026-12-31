@@ -35,11 +35,12 @@ import {
 import { createApp } from './app.js'
 import { createTracing } from './ai/tracing/index.js'
 import { loadSettings } from './config/env.js'
-import { connectDatabase } from './lib/database.js'
+import { connectDatabase, resolveDevDatabaseHost } from './lib/database.js'
 
-function start() {
+async function start() {
   const settings = loadSettings()
-  const database = connectDatabase(settings)
+  const resolvedHost = await resolveDevDatabaseHost(settings)
+  const database = connectDatabase(settings, resolvedHost)
   const tracing = createTracing(settings)
   const { SUPABASE_URL: url, SUPABASE_ANON_KEY: key, AUTH_RECOVERY_EMAIL: email } = settings
   const profiles = database ? createPgProfileRepository(database.pool) : undefined
@@ -194,10 +195,12 @@ function start() {
             }
           } while (drainAgain && !stopping)
         } catch (error) {
-          const code =
+          const rawCode =
             error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code)
               ? error.code
-              : 'UNKNOWN'
+              : null
+          const msg = error instanceof Error ? error.message : ''
+          const code = rawCode ?? (/timeout/i.test(msg) ? 'TIMEOUT' : /terminated|closed/i.test(msg) ? 'CONN_TERMINATED' : 'UNKNOWN')
           console.warn('Workflow orchestrator drain failed', { code })
         } finally {
           draining = false
@@ -285,10 +288,8 @@ function start() {
   process.once('SIGTERM', shutdown)
 }
 
-try {
-  start()
-} catch (error) {
+start().catch(error => {
   const message = error instanceof Error ? error.message : ''
   console.error(/^Invalid configuration: [A-Z_, ]+$/.test(message) ? message : 'API configuration failed')
   process.exitCode = 1
-}
+})

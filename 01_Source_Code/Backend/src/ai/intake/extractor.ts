@@ -361,10 +361,12 @@ export function createGeminiIntakeExtractor(
               }
             : {
                 ...validated.data,
+                title: validated.data.title?.trim() || null,
                 description:
-                  validated.data.description && !/\[(EMAIL|URL|PHONE|ID)\]/.test(validated.data.description)
-                    ? validated.data.description
-                    : currentDraft.description ?? message.trim(),
+                  validated.data.description?.trim() && !/\[(EMAIL|URL|PHONE|ID)\]/.test(validated.data.description)
+                    ? validated.data.description.trim()
+                    : currentDraft.description?.trim() || (trimmedMessage || null),
+                location: validated.data.location?.trim() || null,
               }
           const { draft, categoryWasRejected } = mergeWithAllowedCategories(sanitizedCandidate, currentDraft, categories)
           // Fail closed: if categoryId was not explicitly returned on this turn, was rejected/hallucinated, or remains null, clear confidence to null.

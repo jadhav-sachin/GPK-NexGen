@@ -98,7 +98,7 @@ function ExampleWalkthrough() {
         <span className="stage-badge">{t('exampleBadge')}</span>
         <span>{t('exampleLocation')}</span>
       </div>
-      <img src="/nivaran.webp" alt="" width="88" height="88" className="stage-mark" />
+      <img src="/favicon-192x192.png" alt="" width="56" height="56" className="stage-mark" />
       <div className="stage-case">
         <h2>{t('exampleTitle')}</h2>
         <div className="stage-steps" aria-hidden="true">

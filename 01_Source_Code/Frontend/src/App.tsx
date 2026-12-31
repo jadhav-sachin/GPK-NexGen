@@ -237,7 +237,7 @@ function Shell() {
       activeController.abort()
       window.removeEventListener('nivaran:notifications-updated', fetchUnread)
     }
-  }, [ready, session, accessToken, path])
+  }, [ready, session, accessToken])
 
   async function handleSignOut() {
     await signOut()

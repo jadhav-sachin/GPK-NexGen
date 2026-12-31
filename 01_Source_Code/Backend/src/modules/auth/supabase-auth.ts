@@ -250,11 +250,32 @@ export function createAuthService(options: SupabaseAuthServiceOptions): AuthServ
     return options.gateway
   }
 
+  type CachedProfile = NonNullable<Awaited<ReturnType<ProfileRepository['findByUserId']>>>
+  const PROFILE_CACHE_TTL_MS = 30_000
+  const PROFILE_CACHE_MAX = 500
+  const profileCache = new Map<string, { profile: CachedProfile; expiresAtMs: number }>()
+
   async function authenticatePrincipal(bearerToken: string): Promise<TrustedPrincipal | null> {
     if (!bearerToken) return null
     const claims = await verifier.verify(bearerToken)
     if (!claims) return null
-    const profile = await options.profiles.findByUserId(claims.userId)
+    const nowMs = Date.now()
+    const cached = profileCache.get(claims.userId)
+    let profile: CachedProfile | null
+    if (cached && cached.expiresAtMs > nowMs) {
+      profile = cached.profile
+    } else {
+      profile = await options.profiles.findByUserId(claims.userId)
+      if (profile) {
+        if (profileCache.size >= PROFILE_CACHE_MAX) {
+          const oldestKey = profileCache.keys().next().value
+          if (oldestKey !== undefined) profileCache.delete(oldestKey)
+        }
+        profileCache.set(claims.userId, { profile, expiresAtMs: nowMs + PROFILE_CACHE_TTL_MS })
+      } else {
+        profileCache.delete(claims.userId)
+      }
+    }
     if (!profile || !profile.active) return null
     return { profile, expiresAt: claims.expiresAt }
   }
