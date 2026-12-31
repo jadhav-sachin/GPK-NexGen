@@ -1,0 +1,33 @@
+Nivaran OS | GPK-NexGen | HackFusion 4.0
+Reference revision dcff5c8
+
+RUNTIME
+Node.js >=24.18.0 and <25
+npm >=11 and <12
+Git for a repository checkout
+Windows with Git Bash or Linux with Bash for the documented commands
+Network access for package installation and configured cloud services
+
+APPLICATION
+Run npm ci --include=dev from 01_Source_Code/Other_Files.
+Use the committed package manifests and lockfiles for exact versions.
+The main dependencies include React 19, Vite 8, Express 5 and TypeScript.
+This file lists prerequisites. It is not a package-manager input file.
+
+FULL DEMONSTRATION
+PostgreSQL 17 with pgvector and the project schema
+Development Supabase Auth project and test accounts for each role
+Google Gemini credentials for live model and embedding requests
+Modern browser with JavaScript enabled
+Microphone permission and compatible speech services for voice features
+
+OPTIONAL
+Resend credentials and an authorized sender for live transactional email
+Langfuse project credentials for trace export
+Isolated test database for database integration tests
+Playwright browser binaries for end-to-end tests
+
+LOCAL DEFAULTS
+Web application    http://localhost:5173
+API                http://localhost:3000
+Health endpoint    http://localhost:3000/api/v1/health
