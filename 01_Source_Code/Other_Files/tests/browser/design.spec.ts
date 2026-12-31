@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
 import { language } from '@nivaran/contracts'
-import { reviewStrings } from '../../../Frontend/src/review/strings.js'
+import { reviewStrings } from '../../apps/web/src/review/strings.js'
 
 for (const width of [320,360,768,1440]) {
   test('review shells at '+width, async ({page}, info)=>{

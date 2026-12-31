@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { parseSettings } from '../../Backend/src/config/env.js'
-import { createClients } from '../../Backend/src/ai/providers/clients.js'
-import { createTracing } from '../../Backend/src/ai/tracing/index.js'
+import { parseSettings } from '../apps/api/src/config/env.js'
+import { createClients } from '../apps/api/src/ai/providers/clients.js'
+import { createTracing } from '../apps/api/src/ai/tracing/index.js'
 
 it('keeps local startup credential-free and external tracing off', () => {
   const config = parseSettings({})

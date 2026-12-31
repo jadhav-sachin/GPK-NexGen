@@ -2,8 +2,8 @@ import { once } from 'node:events'
 import { expect, it } from 'vitest'
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace'
 import { errorEnvelope, routes } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
-import { instrument } from '../../Backend/src/ai/tracing/index.js'
+import { createApp } from '../apps/api/src/app.js'
+import { instrument } from '../apps/api/src/ai/tracing/index.js'
 
 async function request(app: ReturnType<typeof createApp>, path = String(routes.health.path)) {
   const server = app.listen(0, '127.0.0.1')

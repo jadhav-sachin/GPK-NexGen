@@ -1,8 +1,8 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseError } from 'pg'
-import { ImportError } from '../../Backend/src/modules/data/csv.js'
-import { importPack } from '../../Backend/src/modules/data/import.js'
+import { ImportError } from '../../apps/api/src/modules/data/csv.js'
+import { importPack } from '../../apps/api/src/modules/data/import.js'
 import { migrateAll, migrateSources, sourceClient } from './database.js'
 
 async function main() {

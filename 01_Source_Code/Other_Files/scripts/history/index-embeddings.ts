@@ -1,11 +1,11 @@
 import { GoogleGenAI } from '@google/genai'
 import { Pool } from 'pg'
-import { databaseCA, loadSettings } from '../../Backend/src/config/env.js'
+import { databaseCA, loadSettings } from '../../apps/api/src/config/env.js'
 import {
   createGeminiEmbeddingProvider,
   createPgHistoryStore,
   indexHistoricalEmbeddings,
-} from '../../Backend/src/modules/history/index.js'
+} from '../../apps/api/src/modules/history/index.js'
 
 function parseFlagNumber(args: readonly string[], name: string): number | undefined {
   const idx = args.indexOf(name)

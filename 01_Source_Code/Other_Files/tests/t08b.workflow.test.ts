@@ -4,28 +4,28 @@ import {
   createInMemoryRunStore,
   createValidatedToolRegistry,
   createWorkflowOrchestrator,
-} from '../../Backend/src/ai/workflow/index.js'
-import type { SimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/ai/workflow/index.js'
+import type { SimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   type HumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   createHistoryService,
   createInMemoryHistoryStore,
-} from '../../Backend/src/modules/history/index.js'
+} from '../apps/api/src/modules/history/index.js'
 import {
   createInMemoryConversationStore,
   createIntakeService,
-} from '../../Backend/src/modules/intake/index.js'
+} from '../apps/api/src/modules/intake/index.js'
 import {
   DomainError,
   type CategoryPolicy,
   type DepartmentDetail,
   type PolicyRepository,
-} from '../../Backend/src/modules/policy/index.js'
-import type { ActiveRunSpan, TraceBoundary } from '../../Backend/src/ai/tracing/index.js'
+} from '../apps/api/src/modules/policy/index.js'
+import type { ActiveRunSpan, TraceBoundary } from '../apps/api/src/ai/tracing/index.js'
 
 const CITIZEN_CALLER: HumanCaller = {
   kind: 'human',

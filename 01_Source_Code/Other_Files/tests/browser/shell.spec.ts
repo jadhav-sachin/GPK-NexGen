@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
 import { errorEnvelope, language, routes } from '@nivaran/contracts'
-import { dictionaries } from '../../../Frontend/src/lib/locale.js'
+import { dictionaries } from '../../apps/web/src/lib/locale.js'
 
 for (const width of [320, 360, 768, 1440]) {
   test('public shell at ' + width, async ({ page }, testInfo) => {

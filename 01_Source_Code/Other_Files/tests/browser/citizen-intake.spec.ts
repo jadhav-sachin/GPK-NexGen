@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
 import { errorEnvelope, language, routes } from '@nivaran/contracts'
-import { dictionaries } from '../../../Frontend/src/lib/locale.js'
+import { dictionaries } from '../../apps/web/src/lib/locale.js'
 
 const CITIZEN_ID = '11111111-1111-4111-8111-111111111111'
 const CONVERSATION_ID = '22222222-2222-4222-8222-222222222222'

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { AxeBuilder } from '@axe-core/playwright'
 import { randomUUID } from 'node:crypto'
 import { routes } from '@nivaran/contracts'
-import { dictionaries } from '../../../Frontend/src/lib/locale.js'
+import { dictionaries } from '../../apps/web/src/lib/locale.js'
 
 const OFFICER_ID = '22222222-2222-4222-8222-222222222222'
 const DEPT_ID = 'DEPT-WATER'

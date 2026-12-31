@@ -4,7 +4,7 @@ import {
   sanitizeSpeechText,
   selectBestVoice,
   type SpeechVoiceLike,
-} from '../../Frontend/src/lib/tts.js'
+} from '../apps/web/src/lib/tts.js'
 
 const sampleVoices: SpeechVoiceLike[] = [
   { name: 'Microsoft David', lang: 'en-US', default: true },

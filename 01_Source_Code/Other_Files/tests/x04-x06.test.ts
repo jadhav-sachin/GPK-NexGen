@@ -3,8 +3,8 @@ import { once } from 'node:events'
 import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
-import { createInMemoryRunStore } from '../../Backend/src/ai/workflow/index.js'
+import { createApp } from '../apps/api/src/app.js'
+import { createInMemoryRunStore } from '../apps/api/src/ai/workflow/index.js'
 import {
   AI_SYSTEM_ACTOR,
   createAuthService,
@@ -12,28 +12,28 @@ import {
   createJwtVerifier,
   type JwkWithMeta,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createFieldVerificationService,
   createInMemoryFieldVerificationStore,
-} from '../../Backend/src/modules/field-verification/index.js'
+} from '../apps/api/src/modules/field-verification/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   makeHumanCaller,
   type SystemCaller,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   createHotspotService,
   createInMemoryHotspotStore,
   type HotspotSourceGrievance,
-} from '../../Backend/src/modules/hotspots/index.js'
+} from '../apps/api/src/modules/hotspots/index.js'
 import {
   createInMemoryPolicyRepository,
   type CategoryPolicy,
   type DepartmentDetail,
-} from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/policy/index.js'
 
 const SUPABASE_URL = 'https://isolated.supabase.co'
 const ISSUER = `${SUPABASE_URL}/auth/v1`

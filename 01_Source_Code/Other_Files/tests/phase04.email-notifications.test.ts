@@ -12,7 +12,7 @@ import {
   renderTransactionalEmail,
   sanitizeHeaderValue,
   type EmailSendRequest,
-} from '../../Backend/src/modules/notifications/index.js'
+} from '../apps/api/src/modules/notifications/index.js'
 
 const WEB_ORIGIN = 'https://nivaran.example.org'
 

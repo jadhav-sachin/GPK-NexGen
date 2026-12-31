@@ -2,21 +2,21 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
-import { importPack } from '../../Backend/src/modules/data/import.js'
-import type { TrustedProfile } from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+import { importPack } from '../apps/api/src/modules/data/import.js'
+import type { TrustedProfile } from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createPgGrievanceStore,
   makeHumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
-import { createPgPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
+import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 import {
   createEscalationsService,
   createPgExtensionStore,
   createSimulatedClock,
   createTasksService,
-} from '../../Backend/src/modules/extensions/index.js'
+} from '../apps/api/src/modules/extensions/index.js'
 import { migrateAll, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 

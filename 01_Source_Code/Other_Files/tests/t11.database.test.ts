@@ -2,17 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
-import { importPack } from '../../Backend/src/modules/data/import.js'
-import type { TrustedProfile } from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
-import { makeHumanCaller } from '../../Backend/src/modules/grievances/index.js'
-import { createPgPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+import { importPack } from '../apps/api/src/modules/data/import.js'
+import type { TrustedProfile } from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
+import { makeHumanCaller } from '../apps/api/src/modules/grievances/index.js'
+import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 import {
   ESTIMATE_LABEL,
   SLA_ADVISORY_LOCK_KEY,
   createPgSlaStore,
   createSlaService,
-} from '../../Backend/src/modules/sla/index.js'
+} from '../apps/api/src/modules/sla/index.js'
 import { migrateAll, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 

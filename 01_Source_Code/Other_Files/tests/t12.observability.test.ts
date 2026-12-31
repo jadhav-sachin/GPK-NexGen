@@ -3,45 +3,45 @@ import { once } from 'node:events'
 import { InMemorySpanExporter, SimpleSpanProcessor, type SpanProcessor } from '@opentelemetry/sdk-trace'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
+import { createApp } from '../apps/api/src/app.js'
 import {
   ALLOWED_SPAN_NAMES,
   filterAllowlistedTraceAttributes,
   instrument,
   isValidTraceId,
   sanitizeTraceSummary,
-} from '../../Backend/src/ai/tracing/index.js'
+} from '../apps/api/src/ai/tracing/index.js'
 import {
   createAssignmentOrchestrator,
   createInMemoryRunStore,
   createWorkflowOrchestrator,
-} from '../../Backend/src/ai/workflow/index.js'
+} from '../apps/api/src/ai/workflow/index.js'
 import {
   createAuthService,
   createInMemoryProfileRepository,
   createJwtVerifier,
   type JwkWithMeta,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   makeHumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   createHistoryService,
   createInMemoryHistoryStore,
-} from '../../Backend/src/modules/history/index.js'
+} from '../apps/api/src/modules/history/index.js'
 import {
   createInMemoryConversationStore,
   createIntakeService,
-} from '../../Backend/src/modules/intake/index.js'
+} from '../apps/api/src/modules/intake/index.js'
 import {
   createInMemoryPolicyRepository,
   type CategoryPolicy,
   type DepartmentDetail,
-} from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/policy/index.js'
 
 const SUPABASE_URL = 'https://isolated.supabase.co'
 const ISSUER = `${SUPABASE_URL}/auth/v1`

@@ -5,24 +5,24 @@ import { describe, expect, it } from 'vitest'
 import {
   createAssignmentOrchestrator,
   createPgRunStore,
-} from '../../Backend/src/ai/workflow/index.js'
-import { createFallbackIntakeExtractor } from '../../Backend/src/ai/intake/index.js'
+} from '../apps/api/src/ai/workflow/index.js'
+import { createFallbackIntakeExtractor } from '../apps/api/src/ai/intake/index.js'
 import {
   createPgProfileRepository,
   toHumanActor,
   type TrustedPrincipal,
-} from '../../Backend/src/modules/auth/index.js'
-import { importPack } from '../../Backend/src/modules/data/import.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { importPack } from '../apps/api/src/modules/data/import.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createPgGrievanceStore,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   createIntakeService,
   createPgConversationStore,
-} from '../../Backend/src/modules/intake/index.js'
-import { createPgPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/intake/index.js'
+import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 import { migrateAll, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 

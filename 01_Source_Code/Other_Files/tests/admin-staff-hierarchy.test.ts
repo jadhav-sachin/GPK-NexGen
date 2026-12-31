@@ -2,25 +2,25 @@ import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createApp } from '../../Backend/src/app.js'
+import { createApp } from '../apps/api/src/app.js'
 import {
   createAuthService,
   createInMemoryProfileRepository,
   type SupabaseAuthGateway,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createEscalationsService,
   createInMemoryExtensionStore,
   createSimulatedClock,
-} from '../../Backend/src/modules/extensions/index.js'
+} from '../apps/api/src/modules/extensions/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   makeHumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
-import { createInMemoryPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
+import { createInMemoryPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 
 const servers: Server[] = []
 

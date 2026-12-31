@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatIstDate, formatIstDateTime } from '../../Frontend/src/features/citizen-format.js'
+import { formatIstDate, formatIstDateTime } from '../apps/web/src/features/citizen-format.js'
 
 describe('citizen-format', () => {
   it('formats unambiguous IST dates for en, hi, mr without US MM/DD/YYYY', () => {

@@ -3,7 +3,7 @@ import {
   analyticWindow, apiPrefix, categoryPolicy, errorEnvelope, feedback, language,
   notification, pagination, profile, routes, runEvent, workOrder,
 } from '@nivaran/contracts'
-import { dictionaries } from '../../Frontend/src/lib/locale.js'
+import { dictionaries } from '../apps/web/src/lib/locale.js'
 import { citizen, confirmation, event } from './fixtures.js'
 
 describe('v1 contracts', () => {

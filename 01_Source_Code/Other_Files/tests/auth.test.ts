@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign, type JsonWebKey } from 'node:crypto'
 import { once } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { errorEnvelope, session as sessionSchema } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
+import { createApp } from '../apps/api/src/app.js'
 import {
   AI_SYSTEM_ACTOR,
   AuthAuthorizationError,
@@ -22,7 +22,7 @@ import {
   type SupabaseAuthGateway,
   type TrustedPrincipal,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
+} from '../apps/api/src/modules/auth/index.js'
 
 const SUPABASE_URL = 'https://isolated.supabase.co'
 const ISSUER = `${SUPABASE_URL}/auth/v1`

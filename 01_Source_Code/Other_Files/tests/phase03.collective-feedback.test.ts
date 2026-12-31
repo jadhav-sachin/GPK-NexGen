@@ -6,7 +6,7 @@ import {
   buildDeterministicCollectiveSummary,
   sanitizeUntrustedComment,
   type IncidentFeedbackEntry,
-} from '../../Backend/src/modules/incidents/index.js'
+} from '../apps/api/src/modules/incidents/index.js'
 
 const INCIDENT_ID = '55555555-5555-4555-8555-555555555555'
 const CYCLE_1 = 'cycle-1'

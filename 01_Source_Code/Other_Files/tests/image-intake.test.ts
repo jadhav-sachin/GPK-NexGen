@@ -3,14 +3,14 @@ import {
   createFallbackIntakeExtractor,
   createGeminiIntakeExtractor,
   validateIntakeImage,
-} from '../../Backend/src/ai/intake/index.js'
+} from '../apps/api/src/ai/intake/index.js'
 import {
   computeScaledDimensions,
   estimateBase64Bytes,
   formatFileSizeKb,
   validateImageFile,
-} from '../../Frontend/src/lib/image-intake.js'
-import type { CategoryPolicy } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/web/src/lib/image-intake.js'
+import type { CategoryPolicy } from '../apps/api/src/modules/policy/index.js'
 
 const sampleCategory: CategoryPolicy = {
   categoryId: 'CAT-ROAD',

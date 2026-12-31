@@ -2,39 +2,39 @@ import { generateKeyPairSync, randomUUID, sign, type JsonWebKey } from 'node:cry
 import { once } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
-import { createInMemoryRunStore } from '../../Backend/src/ai/workflow/index.js'
+import { createApp } from '../apps/api/src/app.js'
+import { createInMemoryRunStore } from '../apps/api/src/ai/workflow/index.js'
 import {
   createAuthService,
   createInMemoryProfileRepository,
   createJwtVerifier,
   type JwkWithMeta,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
+} from '../apps/api/src/modules/auth/index.js'
 import {
   createAnalyticsService,
   createInMemoryAnalyticsStore,
-} from '../../Backend/src/modules/analytics/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/analytics/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
-} from '../../Backend/src/modules/grievances/index.js'
-import { createFallbackIntakeExtractor } from '../../Backend/src/ai/intake/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
+import { createFallbackIntakeExtractor } from '../apps/api/src/ai/intake/index.js'
 import {
   createInMemoryConversationStore,
   createIntakeService,
-} from '../../Backend/src/modules/intake/index.js'
+} from '../apps/api/src/modules/intake/index.js'
 import {
   createInMemoryPolicyRepository,
   type CategoryPolicy,
   type DepartmentDetail,
-} from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/policy/index.js'
 import {
   createInMemorySilentCitizenStore,
   createSilentCitizenService,
   type SilentCandidate,
-} from '../../Backend/src/modules/silent-citizens/index.js'
+} from '../apps/api/src/modules/silent-citizens/index.js'
 
 const SUPABASE_URL = 'https://isolated.supabase.co'
 const ISSUER = `${SUPABASE_URL}/auth/v1`

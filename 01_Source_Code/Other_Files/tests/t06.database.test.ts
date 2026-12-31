@@ -3,19 +3,19 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
-import { importPack } from '../../Backend/src/modules/data/import.js'
+import { importPack } from '../apps/api/src/modules/data/import.js'
 import {
   AI_SYSTEM_ACTOR,
   createPgProfileRepository,
   toHumanActor,
   type TrustedPrincipal,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createPgGrievanceStore,
-} from '../../Backend/src/modules/grievances/index.js'
-import { createPgPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
+import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 import { migrateSources, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 
@@ -39,9 +39,9 @@ async function withMigratedDatabase(run: (pool: Pool) => Promise<void>) {
       await client.connect()
       try {
         await migrateSources(client)
-        const authSql = await readFile(new URL('../Database/migrations/20261227000200_auth_profiles_and_identity.sql', import.meta.url), 'utf8')
+        const authSql = await readFile(new URL('../supabase/migrations/20261227000200_auth_profiles_and_identity.sql', import.meta.url), 'utf8')
         await client.query(authSql)
-        const t06Sql = await readFile(new URL('../Database/migrations/20261227000300_grievances_policy_lifecycle.sql', import.meta.url), 'utf8')
+        const t06Sql = await readFile(new URL('../supabase/migrations/20261227000300_grievances_policy_lifecycle.sql', import.meta.url), 'utf8')
         await client.query(t06Sql)
         await importPack(client, fileURLToPath(suppliedDirectory))
       } finally {

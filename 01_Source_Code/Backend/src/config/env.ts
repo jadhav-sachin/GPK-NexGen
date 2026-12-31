@@ -4,7 +4,7 @@ import { parseEnv } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
+const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const credential = z.string().trim().min(1)
 const origin = z.url().refine(value => {
   if (!URL.canParse(value)) return false

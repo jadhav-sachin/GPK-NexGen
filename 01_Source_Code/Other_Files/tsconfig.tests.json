@@ -14,8 +14,8 @@
     "jsx": "react-jsx"
   },
   "include": [
-    "Other_Files/tests/**/*.ts",
+    "tests/**/*.ts",
     "*.config.ts",
-    "Frontend/vite.config.ts"
+    "apps/web/vite.config.ts"
   ]
 }

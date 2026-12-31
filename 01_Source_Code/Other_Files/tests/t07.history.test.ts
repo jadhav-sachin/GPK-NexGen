@@ -2,16 +2,16 @@ import { generateKeyPairSync, sign, type JsonWebKey } from 'node:crypto'
 import { once } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { routes } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
+import { createApp } from '../apps/api/src/app.js'
 import {
   createAuthService,
   createInMemoryProfileRepository,
   createJwtVerifier,
   type JwkWithMeta,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
-import { createGrievanceService, createInMemoryGrievanceStore } from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
+import { createGrievanceService, createInMemoryGrievanceStore } from '../apps/api/src/modules/grievances/index.js'
 import {
   EmbeddingError,
   buildHistoricalDocumentText,
@@ -23,8 +23,8 @@ import {
   validateEmbeddingVector,
   type EmbeddingProvider,
   type HistoricalRecord,
-} from '../../Backend/src/modules/history/index.js'
-import { createInMemoryPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/history/index.js'
+import { createInMemoryPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 
 const DIMS = 4
 const MODEL = 'gemini-embedding-001'

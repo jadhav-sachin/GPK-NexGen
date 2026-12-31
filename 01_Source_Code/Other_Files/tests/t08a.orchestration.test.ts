@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace'
 import { describe, expect, it } from 'vitest'
-import { createApp } from '../../Backend/src/app.js'
-import { instrument } from '../../Backend/src/ai/tracing/index.js'
+import { createApp } from '../apps/api/src/app.js'
+import { instrument } from '../apps/api/src/ai/tracing/index.js'
 import {
   createAssignmentOrchestrator,
   createInMemoryRunStore,
   deriveStepKey,
-} from '../../Backend/src/ai/workflow/index.js'
-import { createFallbackIntakeExtractor } from '../../Backend/src/ai/intake/index.js'
+} from '../apps/api/src/ai/workflow/index.js'
+import { createFallbackIntakeExtractor } from '../apps/api/src/ai/intake/index.js'
 import {
   AI_SYSTEM_ACTOR,
   createAuthService,
@@ -17,24 +17,24 @@ import {
   toHumanActor,
   type TrustedPrincipal,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
+} from '../apps/api/src/modules/auth/index.js'
 import {
   createSimulatedDispatchAdapter,
   type SimulatedDispatchAdapter,
-} from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   createInMemoryConversationStore,
   createIntakeService,
-} from '../../Backend/src/modules/intake/index.js'
+} from '../apps/api/src/modules/intake/index.js'
 import {
   createInMemoryPolicyRepository,
   type CategoryPolicy,
   type DepartmentDetail,
-} from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/policy/index.js'
 
 const POLICY_V1 = 'a'.repeat(64)
 const POLICY_V2 = 'b'.repeat(64)

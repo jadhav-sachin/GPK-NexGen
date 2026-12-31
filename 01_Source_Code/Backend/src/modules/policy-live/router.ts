@@ -14,7 +14,7 @@ import type { SecurityEventStore } from '../security/index.js'
 import { parseAndValidatePolicyBundle, readPolicyBundleFromDir } from './csv-bundle.js'
 import type { LivePolicyStore } from './store.js'
 
-const defaultPolicyUpdatesDir = fileURLToPath(new URL('../../../../Other_Files/data/policy-updates', import.meta.url))
+const defaultPolicyUpdatesDir = fileURLToPath(new URL('../../../../../data/policy-updates', import.meta.url))
 
 export function createPolicyLiveRouter(
   auth: Pick<AuthService, 'authenticatePrincipal'>,

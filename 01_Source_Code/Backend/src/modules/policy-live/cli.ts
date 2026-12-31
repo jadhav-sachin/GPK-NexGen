@@ -6,9 +6,9 @@ import { runBatchPolicyVerification } from './batch-verify.js'
 import { parseAndValidatePolicyBundle, readPolicyBundleFromDir } from './csv-bundle.js'
 import { createInMemoryLivePolicyStore } from './store.js'
 
-const root = fileURLToPath(new URL('../../../../', import.meta.url))
-const sourceDir = resolve(root, 'Other_Files/data/source')
-const policyDir = resolve(root, 'Other_Files/data/policy-updates')
+const root = fileURLToPath(new URL('../../../../../', import.meta.url))
+const sourceDir = resolve(root, 'data/source')
+const policyDir = resolve(root, 'data/policy-updates')
 
 async function main() {
   const command = process.argv[2] ?? 'demo-c001'

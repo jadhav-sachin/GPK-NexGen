@@ -1,5 +1,5 @@
 {
-  "extends": "../tsconfig.base.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
     "rootDir": "src",
@@ -23,7 +23,7 @@
   ],
   "references": [
     {
-      "path": "../Other_Files/contracts"
+      "path": "../../packages/contracts"
     }
   ]
 }

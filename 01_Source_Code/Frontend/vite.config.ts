@@ -8,7 +8,7 @@ const APPROVED_TRACE_URL_RE =
   /^https:\/\/cloud\.langfuse\.com\/(?:trace\/[0-9a-f]{32}|project\/[A-Za-z0-9_-]{8,64}\/traces\/[0-9a-f]{32})$/
 
 export default defineConfig(({ mode }) => {
-  const root = fileURLToPath(new URL('../', import.meta.url))
+  const root = fileURLToPath(new URL('../../', import.meta.url))
   const env = loadEnv('development', root, ['PORT', 'WEB_ORIGIN'])
   const publicEnv = loadEnv(mode, root, ['VITE_PUBLIC_TRACE_URL'])
   const rawPublicTraceUrl = (process.env.VITE_PUBLIC_TRACE_URL ?? publicEnv.VITE_PUBLIC_TRACE_URL ?? '').trim()
@@ -30,7 +30,7 @@ export default defineConfig(({ mode }) => {
       // Vite's workspace default would also expose server code and source datasets.
       fs: {
         strict: true,
-        allow: ['Frontend', 'Other_Files/contracts/dist', 'node_modules'].map(dir => resolve(root, dir)),
+        allow: ['apps/web', 'packages/contracts/dist', 'node_modules'].map(dir => resolve(root, dir)),
       },
     },
     preview: { strictPort: true, proxy },

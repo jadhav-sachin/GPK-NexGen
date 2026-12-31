@@ -3,24 +3,24 @@ import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
-import { importPack } from '../../Backend/src/modules/data/import.js'
-import { createPgRunStore } from '../../Backend/src/ai/workflow/index.js'
-import type { TrustedProfile } from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+import { importPack } from '../apps/api/src/modules/data/import.js'
+import { createPgRunStore } from '../apps/api/src/ai/workflow/index.js'
+import type { TrustedProfile } from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createFieldVerificationService,
   createPgFieldVerificationStore,
-} from '../../Backend/src/modules/field-verification/index.js'
+} from '../apps/api/src/modules/field-verification/index.js'
 import {
   createGrievanceService,
   createPgGrievanceStore,
   makeHumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   createHotspotService,
   createPgHotspotStore,
-} from '../../Backend/src/modules/hotspots/index.js'
-import { createPgPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/hotspots/index.js'
+import { createPgPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 import { migrateAll, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 

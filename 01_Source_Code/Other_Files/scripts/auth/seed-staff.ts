@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { id as uuidSchema, language, operationalLevel, sourceId } from '@nivaran/contracts'
-import { createPgProfileRepository } from '../../Backend/src/modules/auth/repository.js'
+import { createPgProfileRepository } from '../../apps/api/src/modules/auth/repository.js'
 import { sourceClient } from '../import/database.js'
 
 const staffEntry = z.discriminatedUnion('role', [

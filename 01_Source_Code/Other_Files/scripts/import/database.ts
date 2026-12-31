@@ -3,8 +3,8 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from 'pg'
-import { databaseCA, parseSettings } from '../../../Backend/src/config/env.js'
-import { ImportError } from '../../../Backend/src/modules/data/csv.js'
+import { databaseCA, parseSettings } from '../../apps/api/src/config/env.js'
+import { ImportError } from '../../apps/api/src/modules/data/csv.js'
 
 const MIGRATION_FILE_RE = /^(\d{14})_[a-z0-9_]+\.sql$/
 const MIGRATION_LOCK_KEY = 4815162342
@@ -29,7 +29,7 @@ export function sourceClient(connectionString: string | undefined) {
 }
 
 export async function migrateSources(client: Client) {
-  const migration = new URL('../../Database/migrations/20261227000100_organizer_sources.sql', import.meta.url)
+  const migration = new URL('../../supabase/migrations/20261227000100_organizer_sources.sql', import.meta.url)
   await client.query(await readFile(migration, 'utf8'))
 }
 
@@ -62,7 +62,7 @@ export function unwrapSingleTransaction(sql: string, filename: string): string {
 }
 
 /**
- * Applies all ordered timestamped SQL migrations under Database/migrations/ exactly once.
+ * Applies all ordered timestamped SQL migrations under supabase/migrations/ exactly once.
  * Uses a session advisory lock, SHA-256 checksum verification, and atomic tracking in
  * private schema nivaran_meta.schema_migrations (deny-by-default RLS).
  * If using Supabase CLI `supabase db push` on a hosted project, do not mix both runners on
@@ -70,7 +70,7 @@ export function unwrapSingleTransaction(sql: string, filename: string): string {
  */
 export async function migrateAll(
   client: Client,
-  directory = fileURLToPath(new URL('../../Database/migrations/', import.meta.url)),
+  directory = fileURLToPath(new URL('../../supabase/migrations/', import.meta.url)),
 ): Promise<MigrationResult> {
   const entries = (await readdir(directory)).filter(name => MIGRATION_FILE_RE.test(name)).sort()
   if (entries.length === 0) {

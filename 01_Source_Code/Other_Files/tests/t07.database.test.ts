@@ -3,14 +3,14 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
-import { importPack } from '../../Backend/src/modules/data/import.js'
+import { importPack } from '../apps/api/src/modules/data/import.js'
 import {
   buildHistoricalDocumentText,
   createHistoryService,
   createPgHistoryStore,
   indexHistoricalEmbeddings,
   type EmbeddingProvider,
-} from '../../Backend/src/modules/history/index.js'
+} from '../apps/api/src/modules/history/index.js'
 import { migrateSources, sourceClient } from '../scripts/import/database.js'
 import { suppliedDirectory } from './import-fixtures.js'
 
@@ -35,7 +35,7 @@ async function withMigratedDatabase(run: (pool: Pool) => Promise<void>) {
       try {
         await migrateSources(client)
         const t07Sql = await readFile(
-          new URL('../Database/migrations/20261229000200_historical_embeddings.sql', import.meta.url),
+          new URL('../supabase/migrations/20261229000200_historical_embeddings.sql', import.meta.url),
           'utf8',
         )
         await client.query(t07Sql)

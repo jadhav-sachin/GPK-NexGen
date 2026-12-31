@@ -3,24 +3,24 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createServer } from 'node:http'
-import { createApp } from '../../Backend/src/app.js'
-import { createBoundedToolSelector, selectDeterministicTool } from '../../Backend/src/ai/workflow/index.js'
+import { createApp } from '../apps/api/src/app.js'
+import { createBoundedToolSelector, selectDeterministicTool } from '../apps/api/src/ai/workflow/index.js'
 import {
   createAuthService,
   createSupabaseAuthGateway,
   type ProfileRepository,
   type TrustedPrincipal,
-} from '../../Backend/src/modules/auth/index.js'
-import { createInMemoryGrievanceStore, createGrievanceService } from '../../Backend/src/modules/grievances/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
-import { createInMemoryPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createInMemoryGrievanceStore, createGrievanceService } from '../apps/api/src/modules/grievances/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
+import { createInMemoryPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 import {
   createInMemoryLivePolicyStore,
   parseAndValidatePolicyBundle,
   readPolicyBundleFromDir,
   runBatchPolicyVerification,
   validateDynamicAnswers,
-} from '../../Backend/src/modules/policy-live/index.js'
+} from '../apps/api/src/modules/policy-live/index.js'
 import {
   authorizeToolAction,
   createBoundedRateLimiter,
@@ -29,11 +29,11 @@ import {
   redactIdentityText,
   sanitizeTraceMetadata,
   wrapUntrustedData,
-} from '../../Backend/src/modules/security/index.js'
+} from '../apps/api/src/modules/security/index.js'
 
-const root = fileURLToPath(new URL('../../', import.meta.url))
-const sourceDir = resolve(root, 'Other_Files/data/source')
-const policyUpdatesDir = resolve(root, 'Other_Files/data/policy-updates')
+const root = fileURLToPath(new URL('../', import.meta.url))
+const sourceDir = resolve(root, 'data/source')
+const policyUpdatesDir = resolve(root, 'data/policy-updates')
 
 const adminPrincipal: TrustedPrincipal = {
   profile: {

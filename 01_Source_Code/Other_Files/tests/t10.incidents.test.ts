@@ -2,21 +2,21 @@ import { generateKeyPairSync, randomUUID, sign, type JsonWebKey } from 'node:cry
 import { once } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
+import { createApp } from '../apps/api/src/app.js'
 import {
   createAuthService,
   createInMemoryProfileRepository,
   createJwtVerifier,
   type JwkWithMeta,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   makeHumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
-import type { EmbeddingProvider } from '../../Backend/src/modules/history/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
+import type { EmbeddingProvider } from '../apps/api/src/modules/history/index.js'
 import {
   DEFAULT_INCIDENT_THRESHOLDS,
   computeKeywordOverlap,
@@ -26,8 +26,8 @@ import {
   normalizeBroadLocation,
   resolveIncidentThresholds,
   type OperationalGrievance,
-} from '../../Backend/src/modules/incidents/index.js'
-import { createInMemoryPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/incidents/index.js'
+import { createInMemoryPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 
 const SUPABASE_URL = 'https://isolated.supabase.co'
 const ISSUER = `${SUPABASE_URL}/auth/v1`

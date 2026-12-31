@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "workspaces": [
-    "Other_Files/contracts",
-    "Backend",
-    "Frontend"
+    "packages/contracts",
+    "apps/api",
+    "apps/web"
   ],
   "engines": {
     "node": ">=24.18.0 <25",
@@ -17,9 +17,9 @@
     "dev": "npm run build -w @nivaran/contracts && concurrently -k -n contracts,api,web \"npm run watch -w @nivaran/contracts\" \"npm run dev -w @nivaran/api\" \"npm run dev -w @nivaran/web\"",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
-    "test": "tsc -b Backend && vitest run",
+    "test": "tsc -b apps/api && vitest run",
     "build": "tsc -b && npm run build -w @nivaran/web",
-    "release": "node Other_Files/scripts/release/release.mjs",
+    "release": "node scripts/release/release.mjs",
     "start": "npm run start -w @nivaran/api",
     "test:e2e": "playwright test"
   },

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import type { TrustedProfile } from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+import type { TrustedProfile } from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   makeHumanCaller,
-} from '../../Backend/src/modules/grievances/index.js'
-import { createInMemoryPolicyRepository } from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
+import { createInMemoryPolicyRepository } from '../apps/api/src/modules/policy/index.js'
 
 const POLICY_VERSION = 'b'.repeat(64)
 const CITIZEN_A = '11111111-1111-4111-8111-111111111111'

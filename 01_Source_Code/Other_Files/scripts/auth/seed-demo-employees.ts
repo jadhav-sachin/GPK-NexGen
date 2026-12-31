@@ -3,8 +3,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import type { OperationalLevel } from '@nivaran/contracts'
-import { loadSettings } from '../../Backend/src/config/env.js'
-import { createPgProfileRepository } from '../../Backend/src/modules/auth/repository.js'
+import { loadSettings } from '../../apps/api/src/config/env.js'
+import { createPgProfileRepository } from '../../apps/api/src/modules/auth/repository.js'
 import { sourceClient } from '../import/database.js'
 
 type DemoEmployeeSpec = {

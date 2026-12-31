@@ -2,7 +2,7 @@ import { generateKeyPairSync, randomUUID, sign, type JsonWebKey } from 'node:cry
 import { once } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import { errorEnvelope, grievance as grievanceSchema, grievanceDetail, review as reviewSchema, workOrder } from '@nivaran/contracts'
-import { createApp } from '../../Backend/src/app.js'
+import { createApp } from '../apps/api/src/app.js'
 import {
   AI_SYSTEM_ACTOR,
   createAuthService,
@@ -11,14 +11,14 @@ import {
   toHumanActor,
   type JwkWithMeta,
   type TrustedProfile,
-} from '../../Backend/src/modules/auth/index.js'
-import { createSimulatedDispatchAdapter, type SimulatedDispatchAdapter } from '../../Backend/src/modules/dispatch/index.js'
+} from '../apps/api/src/modules/auth/index.js'
+import { createSimulatedDispatchAdapter, type SimulatedDispatchAdapter } from '../apps/api/src/modules/dispatch/index.js'
 import {
   createGrievanceService,
   createInMemoryGrievanceStore,
   isLegalTransition,
   type SystemCaller,
-} from '../../Backend/src/modules/grievances/index.js'
+} from '../apps/api/src/modules/grievances/index.js'
 import {
   DomainError,
   createInMemoryPolicyRepository,
@@ -27,7 +27,7 @@ import {
   sanitizeAuditSummary,
   type CategoryPolicy,
   type DepartmentDetail,
-} from '../../Backend/src/modules/policy/index.js'
+} from '../apps/api/src/modules/policy/index.js'
 
 const SUPABASE_URL = 'https://isolated.supabase.co'
 const ISSUER = `${SUPABASE_URL}/auth/v1`

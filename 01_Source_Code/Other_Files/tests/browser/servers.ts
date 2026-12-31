@@ -23,17 +23,17 @@ type ServerSpec = {
 const servers: readonly ServerSpec[] = [
   {
     name: 'web-review',
-    args: ['node_modules/vite/bin/vite.js', 'Frontend', '--host', '127.0.0.1', '--port', '5179', '--bypass-lock'],
+    args: ['node_modules/vite/bin/vite.js', 'apps/web', '--host', '127.0.0.1', '--port', '5179', '--bypass-lock'],
     url: 'http://127.0.0.1:5179/review.html',
   },
   {
     name: 'api',
-    args: ['Backend/dist/server.js'],
+    args: ['apps/api/dist/server.js'],
     url: 'http://127.0.0.1:3173' + routes.health.path,
   },
   {
     name: 'web-preview',
-    args: ['node_modules/vite/bin/vite.js', 'preview', 'Frontend', '--host', '127.0.0.1', '--port', '4173'],
+    args: ['node_modules/vite/bin/vite.js', 'preview', 'apps/web', '--host', '127.0.0.1', '--port', '4173'],
     url: 'http://127.0.0.1:4173/',
   },
 ]
